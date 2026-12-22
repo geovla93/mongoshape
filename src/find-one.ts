@@ -19,7 +19,7 @@ export type Bound<S extends Shape> = {
 }
 
 export class MongoShapeValidationError extends Error {
-  readonly storedPath?: string
+  declare readonly storedPath?: string
 
   constructor(
     readonly operation: string,
