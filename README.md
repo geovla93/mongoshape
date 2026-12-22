@@ -142,7 +142,7 @@ Additional scalar constructors include `boolean`, `date`, `decimal128`, `binary`
 
 ## Reuse addresses and set insert defaults
 
-An address definition can be reused for shipping and billing. Defaults apply to insert input only; a full read still distinguishes an absent optional key from a key containing `null`.
+An address definition can be reused for shipping and billing. Defaults apply only to inserts. A required nullable field writes `null` when omitted, while an optional field can remain absent on a full read.
 
 ```ts
 import { collection, object, oneOf, string, number, objectId, type InferCollectionInput } from "mongoshape"
@@ -160,7 +160,7 @@ type NewOrder = InferCollectionInput<typeof orders>
 const order: NewOrder = { customerId: "c1", amount: 45, billing: { postalCode: "10001" } }
 ```
 
-On insert, the omitted status becomes `"open"`, shipping becomes `null`, and billing retains its required `postalCode` key. A supplied `"paid"` status or shipping value takes precedence. Reads return application field names such as `shipping.postalCode`; direct driver calls use stored names such as `shipping_address.postal_code`. For an older order that has no shipping key, the inferred full read type keeps `shipping` optional, so use `"shipping" in order` to distinguish absence from `null`.
+On insert, the omitted status becomes `"open"`, shipping becomes `null`, and billing retains its required `postalCode` key. A supplied `"paid"` status or shipping value takes precedence. Reads return application field names such as `shipping.postalCode`. Direct driver calls use stored names such as `shipping_address.postal_code`. For an older order with no shipping key, the inferred full read type keeps `shipping` optional. Use `"shipping" in order` to distinguish absence from `null`.
 
 ## Build and test the package
 

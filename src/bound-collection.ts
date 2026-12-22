@@ -66,7 +66,7 @@ export class MongoShapeValidationError extends Error {
     this.expected = details.expected
     this.actual = details.actual
     this.name = "MongoShapeValidationError"
-    if (details.storedPath !== undefined) this.storedPath = details.storedPath
+    if (details.storedPath !== undefined && details.storedPath !== details.path) this.storedPath = details.storedPath
   }
   readonly operation: string
   readonly phase: "input" | "default" | "result"
@@ -86,6 +86,15 @@ const actualKind = (value: unknown): string => {
   if (value instanceof Long) return "Long"
   return typeof value
 }
+const joinPath = (prefix: string, key: string): string => prefix ? `${prefix}.${key}` : key
+const typeMismatch = (
+  operation: string,
+  phase: "input" | "default" | "result",
+  path: string,
+  storedPath: string,
+  expected: string,
+  actual: string,
+): MongoShapeValidationError => new MongoShapeValidationError({ operation, phase, path, reason: "typeMismatch", expected, actual, storedPath })
 const inputError = (
   path: string,
   reason: string,
@@ -161,8 +170,8 @@ function validateStoredDocument<S extends FieldShape>(
   const outputEntries: [string, unknown][] = []
   for (const [key, field] of Object.entries(fields)) {
     const stored = field.storedName ?? key
-    const path = prefix ? `${prefix}.${key}` : key
-    const fullStored = storedPrefix ? `${storedPrefix}.${stored}` : stored
+    const path = joinPath(prefix, key)
+    const fullStored = joinPath(storedPrefix, stored)
     if (!Object.hasOwn(raw, stored)) {
       if (field.isOptional) continue
       throw new MongoShapeValidationError({
@@ -186,21 +195,12 @@ function validateStoredDocument<S extends FieldShape>(
   return Object.fromEntries(outputEntries) as DocumentOf<S>
 }
 function validateFieldValue(field: FieldShape[string], value: unknown, key: string, stored: string, operation: string, phase: "input" | "result"): unknown {
-  if (value === null && field.isNullable) return null
   if (field.kind === "object" && field.children) {
-    if (!plainRecord(value)) throw new MongoShapeValidationError({ operation, phase, path: key, reason: "typeMismatch", expected: "object", actual: actualKind(value), ...(stored === key ? {} : { storedPath: stored }) })
+    if (!plainRecord(value)) throw typeMismatch(operation, phase, key, stored, "object", actualKind(value))
     return validateStoredDocument(field.children, value, operation, phase, key, stored)
   }
   if (!matchesField(field.kind, value, field.choices)) {
-    throw new MongoShapeValidationError({
-      operation,
-      phase,
-      path: key,
-      reason: "typeMismatch",
-      expected: field.kind,
-      actual: actualKind(value),
-      ...(stored === key ? {} : { storedPath: stored }),
-    })
+    throw typeMismatch(operation, phase, key, stored, field.kind, actualKind(value))
   }
   return value
 }
@@ -218,15 +218,15 @@ function preflightDocument(
   const snapshot = ownDataSnapshot(input, operation, fullPath, phase, fullStoredPrefix, fields)
   for (const key of Object.keys(snapshot)) {
     if (!Object.hasOwn(fields, key)) {
-      const path = pathPrefix ? `${pathPrefix}.${key}` : key
+      const path = joinPath(pathPrefix, key)
       throw new MongoShapeValidationError({ operation, phase, path, reason: "unknownField", expected: "declared field", actual: actualKind(snapshot[key]) })
     }
   }
   const copy: Record<string, unknown> = Object.create(null) as Record<string, unknown>
   for (const [key, field] of Object.entries(fields)) {
-    const path = pathPrefix ? `${pathPrefix}.${key}` : key
+    const path = joinPath(pathPrefix, key)
     const stored = field.storedName ?? key
-    const storedPath = storedPrefix ? `${storedPrefix}.${stored}` : stored
+    const storedPath = joinPath(storedPrefix, stored)
     if (!Object.hasOwn(snapshot, key)) {
       if (field.hasDefault || field.isOptional || field.isNullable || (!pathPrefix && (field.storedName ?? key) === "_id")) continue
       throw new MongoShapeValidationError({ operation, phase, path, reason: "missingField", expected: field.kind, actual: "missing", ...(storedPath === path ? {} : { storedPath }) })
@@ -237,12 +237,12 @@ function preflightDocument(
       continue
     }
     if (field.kind === "object" && field.children) {
-      if (!plainRecord(value)) throw new MongoShapeValidationError({ operation, phase, path, reason: "typeMismatch", expected: "object", actual: actualKind(value), ...(storedPath === path ? {} : { storedPath }) })
+      if (!plainRecord(value)) throw typeMismatch(operation, phase, path, storedPath, "object", actualKind(value))
       copy[key] = preflightDocument(field.children, value, operation, phase, path, storedPath)
       continue
     }
     if (!matchesField(field.kind, value, field.choices)) {
-      throw new MongoShapeValidationError({ operation, phase, path, reason: "typeMismatch", expected: field.kind, actual: actualKind(value), ...(storedPath === path ? {} : { storedPath }) })
+      throw typeMismatch(operation, phase, path, storedPath, field.kind, actualKind(value))
     }
       copy[key] = phase === "default" ? cloneDefault(field, value) : value
   }

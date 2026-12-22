@@ -258,12 +258,12 @@ describe("installed application on a replica set", () => {
   })
 
   it.each([
-    ["required non-null", false, false, false, "reject", "reject"],
-    ["required nullable", false, true, false, "write-null", "require"],
-    ["optional non-null", true, false, false, "omit", "allow"],
-    ["optional nullable", true, true, false, "omit", "allow"],
-    ["optional nullable explicit null default", true, true, true, "write-null", "allow"],
-  ])("matches insert and full-read presence rules for %s", async (_label, optional, nullable, explicitNullDefault, omission, missingRead) => {
+    ["required non-null", false, false, false, "reject"],
+    ["required nullable", false, true, false, "write-null"],
+    ["optional non-null", true, false, false, "omit"],
+    ["optional nullable", true, true, false, "omit"],
+    ["optional nullable explicit null default", true, true, true, "write-null"],
+  ])("matches insert and full-read presence rules for %s", async (_label, optional, nullable, explicitNullDefault, omission) => {
     let field = api.object("shipping_address", { postalCode: api.string("postal_code") })
     if (nullable) field = field.nullable()
     if (optional) field = field.optional()
@@ -281,13 +281,17 @@ describe("installed application on a replica set", () => {
         expect(raw).not.toHaveProperty("shipping_address")
         expect(await db.findOne({ id })).not.toHaveProperty("shipping")
       }
-      const olderId = new api.ObjectId()
-      await first.collection(definition.name).insertOne({ _id: olderId })
-      if (missingRead === "require") await expect(db.findOne({ id: olderId })).rejects.toMatchObject({ phase: "result", path: "shipping", storedPath: "shipping_address" })
-      else expect(await db.findOne({ id: olderId })).not.toHaveProperty("shipping")
     }
     if (!nullable) await expect(db.insertOne({ shipping: null })).rejects.toMatchObject({ phase: "input", path: "shipping" })
+    else {
+      const nullId = await db.insertOne({ shipping: null })
+      expect(await first.collection(definition.name).findOne({ _id: nullId })).toHaveProperty("shipping_address", null)
+    }
     await expect(db.insertOne({ shipping: undefined })).rejects.toMatchObject({ phase: "input", path: "shipping" })
+    const olderId = new api.ObjectId()
+    await first.collection(definition.name).insertOne({ _id: olderId })
+    if (!optional) await expect(db.findOne({ id: olderId })).rejects.toMatchObject({ phase: "result", path: "shipping", storedPath: "shipping_address" })
+    else expect(await db.findOne({ id: olderId })).not.toHaveProperty("shipping")
   })
 
   it("clones mutable scalar values nested in a constant object default", async () => {
