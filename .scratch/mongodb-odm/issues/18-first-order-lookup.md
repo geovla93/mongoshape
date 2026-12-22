@@ -16,8 +16,6 @@
 
 ## Answer
 
-The first order lookup is implemented and all seven acceptance criteria passed. The package supports the declared Node and driver peer ranges, while this acceptance run used Node 24.18.0, TypeScript 5.9.3, MongoDB driver 8.0.0 and MongoDB Server 8.0.17. The installed tarball was `mongoshape@0.1.0` with shasum `5551f09ebd6db6b1a531efcd843319cd6e6432d4`.
+A fresh isolated ESM application installed `mongoshape@0.1.0` with shasum `5551f09ebd6db6b1a531efcd843319cd6e6432d4`. The tested combination was Node 24.18.0, TypeScript 5.9.3, MongoDB driver 8.0.0 and MongoDB Server 8.0.17. The strict ES2022 NodeNext consumer and real single-node replica set acceptance covered the mapped `_id` lookup, session forwarding, result validation and invalid inputs. The existing-application install and upgrade path is documented but was not run.
 
-The documented fresh and existing install paths, strict ES2022 NodeNext consumer, schema declarations, synchronous binding, mapped `_id` lookup, session forwarding, exact result union and runtime validation all passed against a real single-node replica set. The test confirmed the command used `_id` and the supplied session, returned a plain validated order or `null`, excluded undeclared fields and preserved storage. Invalid TypeScript and JavaScript inputs produced the expected diagnostics before driver work, and original driver errors were preserved.
-
-Rerun with `npm ci` and `npm test` while setting `MONGODB_URI` to a temporary single-node replica set. The run passed. `npm pack` produced the recorded tarball shasum, a fresh ESM install deduped to one MongoDB 8.0.0 driver, and the strict consumer and runtime acceptance passed. `git diff --check` passed.
+Rerun with `npm ci` and `npm test` while setting `MONGODB_URI` to a temporary single-node replica set. That run passed, as did `git diff --check`.
