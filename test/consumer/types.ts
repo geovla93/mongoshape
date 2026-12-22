@@ -202,6 +202,9 @@ const changedAmount = collection("changed-amount", { id: objectId("_id"), amount
 type ChangedAmount = InferCollectionInput<typeof changedAmount>
 const changedAmountExact: Equal<ChangedAmount, { id?: ObjectId; amount: string }> = true
 void changedAmountExact
+type ChangedAmountSelect = InferCollectionSelect<typeof changedAmount>
+const changedAmountSelectExact: Equal<ChangedAmountSelect, { id: ObjectId; amount: string }> = true
+void changedAmountSelectExact
 const embeddedId = collection("embedded-id", {
   id: objectId("_id"),
   address: object({ _id: objectId(), postalCode: string() }),
@@ -239,6 +242,10 @@ const nestedSelectExact: Equal<NestedSelect, { id: ObjectId; shipping: { postalC
 void nestedSelectExact
 // @ts-expect-error Root ID modifiers are forbidden.
 collection("optional-root", { id: objectId("_id").optional(), value: string() })
+// @ts-expect-error Root ID nullability is forbidden.
+collection("nullable-root", { id: objectId("_id").nullable(), value: string() })
+// @ts-expect-error Root ID defaults are forbidden.
+collection("default-root", { id: objectId("_id").default(new ObjectId()), value: string() })
 // @ts-expect-error Extra keys inside a reusable embedded document are rejected.
 void mongoshape(nativeDb, { schema: { addressed } }).addressed.insertOne({ customerId: "c1", amount: 45, billing: { postalCode: "x", extra: true } })
 // @ts-expect-error Embedded documents are not accepted as whole-object filters.
@@ -251,6 +258,10 @@ const undefinedShipping: AddressedInput = { customerId: "c1", amount: 45, billin
 void undefinedShipping
 // @ts-expect-error default values must belong to the insert type
 oneOf(["open", "paid"] as const).default("pending")
+// @ts-expect-error asynchronous factories are unsupported.
+string().default(async () => "x")
+// @ts-expect-error factories with required arguments are unsupported.
+string().default((value: string) => value)
 void amountIsNotAny
 
 // @ts-expect-error Unknown application field must be rejected at the key.

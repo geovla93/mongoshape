@@ -24,6 +24,7 @@ export type FieldValue = {
   oneOf: string
 }
 const fieldBrand = Symbol("field")
+const valueType = Symbol("field value type")
 export class Field<
   K extends FieldKind = FieldKind,
   Stored extends string | undefined = string | undefined,
@@ -34,13 +35,12 @@ export class Field<
   Children extends FieldShape | undefined = undefined,
 > {
   private readonly [fieldBrand] = true
-  declare readonly valueType: Value
+  declare readonly [valueType]: Value
   constructor(
     readonly kind: K,
     readonly storedName: Stored,
     readonly choices?: readonly string[],
     readonly children?: Children,
-    readonly element?: Field,
     readonly isOptional = false as Optional,
     readonly isNullable = false as Nullable,
     readonly hasDefault = false as HasDefault,
@@ -59,13 +59,13 @@ export class Field<
     Object.freeze(this)
   }
   optional(): Field<K, Stored, Value, true, Nullable, HasDefault, Children> {
-    return new Field(this.kind, this.storedName, this.choices, this.children, this.element, true, this.isNullable, this.hasDefault, this.defaultValue)
+    return new Field(this.kind, this.storedName, this.choices, this.children, true, this.isNullable, this.hasDefault, this.defaultValue)
   }
   nullable(): Field<K, Stored, Value, Optional, true, HasDefault, Children> {
-    return new Field(this.kind, this.storedName, this.choices, this.children, this.element, this.isOptional, true, this.hasDefault, this.defaultValue)
+    return new Field(this.kind, this.storedName, this.choices, this.children, this.isOptional, true, this.hasDefault, this.defaultValue)
   }
   default<D extends FieldInsertValue<K, Value, Children> | (Nullable extends true ? null : never)>(value: D | (() => D)): Field<K, Stored, Value, Optional, Nullable, true, Children> {
-    return new Field(this.kind, this.storedName, this.choices, this.children, this.element, this.isOptional, this.isNullable, true, value)
+    return new Field(this.kind, this.storedName, this.choices, this.children, this.isOptional, this.isNullable, true, value)
   }
 }
 export function createField<K extends FieldKind, Stored extends string | undefined>(
@@ -81,10 +81,10 @@ export function isField(value: unknown): value is Field {
 // Collection shapes contain fields with any modifier state. Keep the runtime
 // default generic arguments on Field useful for newly constructed fields, but
 // do not constrain a declared shape to those defaults.
-export type FieldShape = Readonly<
-  Record<string, Field<FieldKind, string | undefined, unknown, boolean, boolean, boolean, FieldShape | undefined>>
->
-export type FieldValueOf<F> = F extends { readonly valueType: infer Value } ? Value : never
+export interface FieldShape {
+  readonly [key: string]: Field<FieldKind, string | undefined, unknown, boolean, boolean, boolean, FieldShape | undefined>
+}
+export type FieldValueOf<F> = F extends { readonly [valueType]: infer Value } ? Value : never
 type FieldInsertValue<K, Value, Children> = K extends "object"
   ? NonNullable<Children> extends FieldShape ? InsertDocument<NonNullable<Children>, false> : Value
   : Value

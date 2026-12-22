@@ -40,6 +40,9 @@ describe("collection definitions", () => {
     expect(() => collection("orders", { customerId: string() })).toThrow()
     expect(() => collection("orders", { id: string("_id"), amount: api.number() })).toThrow()
     expect(() => collection("orders", { id: objectId("_id"), _id: objectId() })).toThrow()
+    expect(() => collection("orders", { id: objectId("_id").nullable(), value: string() })).toThrow()
+    expect(() => collection("orders", { id: objectId("_id").default(new api.ObjectId()), value: string() })).toThrow()
+    expect(() => collection("orders", { id: objectId("_id").optional(), value: string() })).toThrow()
   })
 
   it("rejects invalid fields and colliding stored names", () => {
@@ -50,6 +53,9 @@ describe("collection definitions", () => {
     expect(() => collection("orders", { id, invalid: { child: string() } })).toThrow()
     expect(() => collection("orders", { id, a: string("same"), b: number("same") })).toThrow()
     expect(() => collection("orders", { id, label: string("value"), value: number() })).toThrow()
+    expect(() => collection("orders", { id, nested: api.object({ postalCode: string("postal_code"), postal_code: string() }) })).toThrow()
+    expect(() => api.object({ postalCode: string() }, { ignored: string() })).toThrow(TypeError)
+    expect(() => api.object(new Date())).toThrow(TypeError)
   })
 
   it("snapshots embedded field maps at declaration without inspecting internals", () => {
