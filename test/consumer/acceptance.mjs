@@ -16,6 +16,10 @@ const definition = collection('orders', {
   customerId: string('customer_id'),
   amount: number(),
 })
+assert.throws(() => collection('bad', { id: definition }), /Invalid field definition/)
+assert.throws(() => collection('bad', { id: objectId(null) }), /Invalid MongoDB name/)
+assert.throws(() => collection('bad', { id: objectId('_id'), label: string('value'), value: number() }), /Duplicate stored field name/)
+assert.throws(() => mongoshape({ collection: () => ({}) }, { schema: { fake: { ...definition } } }), /Invalid collection definition/)
 await client.connect()
 try {
   const hello = await client.db('admin').command({ hello: 1 })

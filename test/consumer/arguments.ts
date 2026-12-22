@@ -19,3 +19,9 @@ void bound.findOne(savedFilter)
 const savedOptions = { session: client.startSession(), projection: { amount: 1 } }
 // @ts-expect-error saved options with an extra key
 void bound.findOne({ id }, savedOptions)
+// @ts-expect-error collection instances are not fields
+collection("bad", { id: orders })
+// @ts-expect-error spreading a collection does not create a collection definition
+mongoshape(client.db(), { schema: { fake: { ...orders } } })
+// @ts-expect-error explicit duplicate stored names include an unmapped sibling
+collection("bad", { id: objectId("_id"), label: string("value"), value: number() })
