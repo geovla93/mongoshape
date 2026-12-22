@@ -1,51 +1,64 @@
+import type { ClientSession, Db } from "mongodb"
 import { ObjectId } from "mongodb"
 
-type Scalar = string | number | boolean | Date | ObjectId
-export type Field<T = unknown, Stored extends string = string> = {
-  readonly __value?: T
+const definition = Symbol("mongoshape.definition")
+type FieldKind = "string" | "number" | "objectId"
+type KindValue = { string: string; number: number; objectId: ObjectId }
+export interface Field<K extends FieldKind, Stored extends string | undefined = string | undefined> {
+  readonly [definition]: true
+  readonly kind: K
   readonly storedName: Stored
-  readonly kind: "string" | "number" | "objectId"
-  readonly isOptional: boolean
-  readonly isNullable: boolean
-  readonly defaultValue?: unknown
-  optional(): Field<T | undefined, Stored>
-  nullable(): Field<T | null, Stored>
-  default(value: Exclude<T, undefined> | (() => Exclude<T, undefined>)): Field<T, Stored>
 }
-interface Shape { [key: string]: Field<unknown, string> | Shape }
-type InferValue<F> = F extends Field<infer T, string> ? Exclude<T, undefined> : F extends Shape ? InferSelect<F> : never
-type RequiredKeys<S extends Shape> = { [K in keyof S]-?: S[K] extends Field<infer T, string> ? undefined extends T ? never : K : K }[keyof S]
-type InferSelect<S extends Shape> = { [K in RequiredKeys<S>]: InferValue<S[K]> } & { [K in Exclude<keyof S, RequiredKeys<S>>]?: InferValue<S[K]> }
-export type InferCollectionSelect<C> = C extends Collection<infer S> ? InferSelect<S> : never
-export type InferCollectionInput<C> = C extends Collection<infer S> ? Omit<InferSelect<S>, "id" | "_id"> & Partial<Pick<InferSelect<S>, Extract<keyof InferSelect<S>, "id" | "_id">>> : never
-const field = <T, N extends string>(kind: Field<T,N>["kind"], name: N): Field<T,N> => {
-  const f: any = { kind, storedName: name, isOptional: false, isNullable: false }
-  f.optional = () => Object.assign(Object.create(Object.getPrototypeOf(f)), f, { isOptional: true })
-  f.nullable = () => Object.assign(Object.create(Object.getPrototypeOf(f)), f, { isNullable: true })
-  f.default = (value: unknown) => Object.assign(Object.create(Object.getPrototypeOf(f)), f, { defaultValue: value })
-  return f
-}
-const name = (n: string | undefined) => n ?? ""
-export const string = <N extends string = "">(storedName?: N) => field<string,N>("string", name(storedName) as N)
-export const number = <N extends string = "">(storedName?: N) => field<number,N>("number", name(storedName) as N)
-export const objectId = <N extends string = "">(storedName?: N) => field<ObjectId,N>("objectId", name(storedName) as N)
+type Shape = Readonly<Record<string, Field<FieldKind>>>
+type Value<F> = F extends Field<infer K> ? K extends FieldKind ? KindValue[K] : never : never
+type Infer<S extends Shape> = { -readonly [K in keyof S]: Value<S[K]> }
+export type InferCollectionSelect<C> = C extends Collection<string, infer F> ? Infer<F> : never
+type BadName<N> = N extends string ? N extends "" | `${string}.${string}` | `$${string}` | `${string}\0${string}` ? true : false : false
+type EffectiveName<K extends string, F> = F extends { readonly storedName: infer Stored } ? undefined extends Stored ? K : Extract<Stored, string> : K
+type DuplicateNames<S extends Shape> = { [K in keyof S]: K extends string ? { [P in Exclude<keyof S, K>]: EffectiveName<K, S[K]> extends EffectiveName<Extract<P, string>, S[P]> ? K : never }[Exclude<keyof S, K>] : never }[keyof S]
+type ValidFields<S extends Shape> = { [K in keyof S]: K extends string ? BadName<K> extends true ? never : BadName<EffectiveName<K, S[K]>> extends true ? never : S[K] : never } & (DuplicateNames<S> extends never ? unknown : never)
+type RootKeys<S extends Shape> = { [K in keyof S]: EffectiveName<Extract<K, string>, S[K]> extends "_id" ? K : never }[keyof S]
+type RootFieldsValid<S extends Shape> = { [K in keyof S]: EffectiveName<Extract<K, string>, S[K]> extends "_id" ? S[K] extends { readonly kind: "objectId" } ? K : never : never }[keyof S]
+type IsUnion<T, Whole = T> = T extends Whole ? [Whole] extends [T] ? false : true : never
+type ValidRoot<S extends Shape> = [RootKeys<S>] extends [never] ? never : IsUnion<RootKeys<S>> extends true ? never : RootKeys<S> extends RootFieldsValid<S> ? unknown : never
+type ValidCollectionName<N extends string> = BadName<N> extends true ? never : N
 
-export class Collection<S extends Shape> {
-  constructor(readonly name: string, readonly fields: S) {
-    if (!name || name.includes(".") || name.startsWith("$") || name.includes("\0")) throw new TypeError("Invalid collection name")
-    const stored = new Set<string>(); let roots = 0
-    for (const [key, f] of Object.entries(fields)) {
-      if (!key || key.includes(".") || key.startsWith("$") || key.includes("\0")) throw new TypeError(`Invalid field name: ${key}`)
-      const n = (f as Field).storedName || key
-      if (!n || n.includes(".") || n.startsWith("$") || n.includes("\0")) throw new TypeError(`Invalid stored field name: ${n}`)
-      if (stored.has(n)) throw new TypeError(`Duplicate stored field name: ${n}`)
-      stored.add(n)
-      if (n === "_id") { roots++; if ((f as Field).kind !== "objectId" || (f as Field).isOptional || (f as Field).isNullable || "defaultValue" in f) throw new TypeError("Root _id must be a required ObjectId") }
+function makeField<K extends FieldKind, N extends string | undefined>(kind: K, storedName: N): Field<K, N> {
+  return Object.freeze({ [definition]: true as const, kind, storedName }) as Field<K, N>
+}
+interface Constructor<K extends FieldKind> {
+  (): Field<K, undefined>
+  <const N extends string>(storedName: N): Field<K, N>
+}
+function constructor<K extends FieldKind>(kind: K): Constructor<K> {
+  return ((storedName?: string) => makeField(kind, storedName)) as Constructor<K>
+}
+export const string = constructor("string")
+export const number = constructor("number")
+export const objectId = constructor("objectId")
+
+class Collection<Name extends string, S extends Shape> {
+  readonly [definition] = true as const
+  constructor(readonly name: Name, readonly fields: S) {
+    validateName(name)
+    let roots = 0
+    const stored = new Set<string>()
+    for (const [key, value] of Object.entries(fields)) {
+      validateName(key); if (!(definition in value)) throw new TypeError("Invalid field definition")
+      const field = value
+      const target = field.storedName ?? key
+      validateName(target)
+      if (stored.has(target)) throw new TypeError("Duplicate stored field name")
+      stored.add(target)
+      if (target === "_id") { roots++; if (field.kind !== "objectId") throw new TypeError("Root _id must be a required ObjectId") }
     }
-    if (roots !== 1) throw new TypeError("Collection definition must declare exactly one root ObjectId stored as _id")
+    if (roots !== 1) throw new TypeError("Collection definition requires one root ObjectId")
+    Object.freeze(this.fields)
+    Object.freeze(this)
   }
 }
-export function collection<const S extends Shape>(name: string, fields: S): Collection<S> { return new Collection(name, fields) }
+function validateName(value: string): void { if (!value || value.includes(".") || value.startsWith("$") || value.includes("\0")) throw new TypeError("Invalid MongoDB name") }
+export function collection<const N extends string, const S extends Shape>(name: N & ValidCollectionName<N>, fields: S & ValidFields<S> & ValidRoot<S>): Collection<N, S> { return new Collection(name, fields) }
 
 export class MongoShapeValidationError extends Error {
   constructor(readonly operation: string, readonly phase: "input" | "result", readonly path: string, readonly reason: string, readonly expected: string, readonly actual: string, readonly storedPath?: string) {
@@ -53,47 +66,59 @@ export class MongoShapeValidationError extends Error {
     this.name = "MongoShapeValidationError"
   }
 }
-const kind = (v: unknown) => v === null ? "null" : Array.isArray(v) ? "array" : v instanceof ObjectId ? "ObjectId" : typeof v
-function mapFilter(filter: Record<string, unknown>, fields: Shape): Record<string, unknown> {
-  const out: Record<string,unknown> = {}
-  for (const [k,v] of Object.entries(filter)) {
-    if (k.startsWith("$")) out[k] = Array.isArray(v) ? v.map(x => mapFilter(x as Record<string,unknown>, fields)) : v
-    else { const f=fields[k]; if (!f || !("storedName" in f)) throw new MongoShapeValidationError("findOne","input",k,"unknownField","declared field",kind(v)); const descriptor = f as Field
-      if (v !== null && typeof v !== "object") {
-        const valid = descriptor.kind === "objectId" ? v instanceof ObjectId : typeof v === descriptor.kind
-        if (!valid) throw new MongoShapeValidationError("findOne", "input", k, "typeMismatch", descriptor.kind, kind(v), descriptor.storedName && descriptor.storedName !== k ? descriptor.storedName : undefined)
+type Filter<S extends Shape> = Partial<{ [K in keyof S]: Value<S[K]> }>
+type FindOptions = { readonly session?: ClientSession }
+type ExactOptions<O extends FindOptions> = O & Record<Exclude<keyof O, keyof FindOptions>, never>
+type Bound<S extends Shape> = { findOne<const F extends Filter<S>, const O extends FindOptions = FindOptions>(filter: F, options?: ExactOptions<O>): Promise<Infer<S> | null> }
+type DuplicateCollections<S extends Readonly<Record<string, object>>> = { [K in keyof S]: S[K] extends Collection<infer N, Shape> ? { [P in Exclude<keyof S, K>]: S[P] extends Collection<N, Shape> ? K : never }[Exclude<keyof S, K>] : never }[keyof S]
+type CollectionSchema<S extends Readonly<Record<string, object>>> = DuplicateCollections<S> extends never ? { [K in keyof S]: S[K] extends Collection<string, Shape> ? S[K] : never } : never
+export function mongoshape<const S extends Readonly<Record<string, object>>>(nativeDb: Db, options: { readonly schema: S & CollectionSchema<S> }): { readonly [K in keyof S]: S[K] extends Collection<string, infer F> ? Bound<F> : never } {
+  const names = new Set<string>()
+  const result: Record<string, Bound<Shape>> = Object.create(null) as Record<string, Bound<Shape>>
+  for (const [key, def] of Object.entries(options.schema)) {
+    if (!def || def[definition] !== true || !(def instanceof Collection)) throw new TypeError("Invalid collection definition")
+    if (names.has(def.name)) throw new TypeError("Duplicate stored collection")
+    names.add(def.name)
+    const native = nativeDb.collection(def.name)
+    const bound: Bound<Shape> = { async findOne(filter, opts) {
+      const mapped = mapFilter(filter, def.fields)
+      if (opts && Object.keys(opts).some(keyName => keyName !== "session")) {
+        const keyName = Object.keys(opts).find(item => item !== "session") ?? ""
+        throw new MongoShapeValidationError("findOne", "input", keyName, "unsupportedOption", "session", "present")
       }
-      out[descriptor.storedName || k]=v }
+      if (opts?.session !== undefined && (typeof opts.session !== "object" || opts.session === null || typeof opts.session.endSession !== "function")) {
+        throw new MongoShapeValidationError("findOne", "input", "session", "invalidSession", "ClientSession", kind(opts.session))
+      }
+      const raw = await native.findOne(mapped, opts?.session ? { session: opts.session } : {})
+      if (raw === null) return null
+      return mapResult(raw, def.fields) as Infer<Shape>
+    } }
+    result[key] = bound
+  }
+  return Object.freeze(result) as { readonly [K in keyof S]: S[K] extends Collection<string, infer F> ? Bound<F> : never }
+}
+function kind(value: unknown): string { return value === null ? "null" : Array.isArray(value) ? "array" : value instanceof ObjectId ? "ObjectId" : typeof value }
+function mapFilter(filter: unknown, fields: Shape): Record<string, unknown> {
+  if (typeof filter !== "object" || filter === null || Array.isArray(filter)) throw new MongoShapeValidationError("findOne", "input", "", "invalidShape", "filter object", kind(filter))
+  const out: Record<string, unknown> = {}
+  for (const [key, value] of Object.entries(filter)) {
+    const field = fields[key]
+    if (!field) throw new MongoShapeValidationError("findOne", "input", key, "unknownField", "declared field", kind(value))
+    const stored = field.storedName ?? key
+    if (value !== null && typeof value === "object" && !(value instanceof ObjectId) && !(value instanceof Date)) throw new MongoShapeValidationError("findOne", "input", key, "unsupportedValue", field.kind, kind(value), stored !== key ? stored : undefined)
+    if (value !== null && kind(value) !== field.kind && !(field.kind === "objectId" && value instanceof ObjectId)) throw new MongoShapeValidationError("findOne", "input", key, "typeMismatch", field.kind, kind(value), stored !== key ? stored : undefined)
+    out[stored] = value
   }
   return out
 }
-export function mongoshape<DB>(nativeDb: DB, options: { schema: Record<string, Collection<Shape>> }): Record<string, any> {
-  const seen = new Set<string>(), result: Record<string,any> = {}
-  for (const [key, def] of Object.entries(options.schema)) {
-    if (!(def instanceof Collection)) throw new TypeError(`Invalid collection definition: ${key}`)
-    if (seen.has(def.name)) throw new TypeError(`Duplicate stored collection: ${def.name}`)
-    seen.add(def.name)
-    const native = (nativeDb as any).collection(def.name)
-    result[key] = {
-      findOne: async function (filter: Record<string,unknown>, opts?: {session?: unknown}) {
-        if (arguments.length === 0) throw new TypeError("findOne requires a filter")
-        if (opts && Object.keys(opts).some(k => k !== "session")) throw new MongoShapeValidationError("findOne","input",Object.keys(opts).find(k=>k!=="session")!,"unsupportedOption","session", "object")
-        const mapped=mapFilter(filter, def.fields)
-        const raw=await native.findOne(mapped, opts?.session ? {session:opts.session}: {})
-        if (raw === null) return null
-        const output: Record<string,unknown> = {}
-        for (const [k,f] of Object.entries(def.fields)) {
-          const sf=(f as Field).storedName || k
-          if (!(sf in raw)) { if (!(f as Field).isOptional) throw new MongoShapeValidationError("findOne","result",k,"missingField",(f as Field).kind,"missing", sf===k?undefined:sf); continue }
-          const value=raw[sf]
-          const expected=(f as Field).kind
-          const valid=expected==="objectId" ? value instanceof ObjectId : typeof value===expected
-          if (!valid && !(value===null && (f as Field).isNullable)) throw new MongoShapeValidationError("findOne","result",k,"typeMismatch",expected,kind(value),sf===k?undefined:sf)
-          output[k]=value
-        }
-        return output
-      }
-    }
+function mapResult(raw: Record<string, unknown>, fields: Shape): Record<string, unknown> {
+  const out: Record<string, unknown> = {}
+  for (const [key, field] of Object.entries(fields)) {
+    const stored = field.storedName ?? key
+    if (!Object.hasOwn(raw, stored)) throw new MongoShapeValidationError("findOne", "result", key, "missingField", field.kind, "missing", stored !== key ? stored : undefined)
+    const value = raw[stored]
+    if (kind(value) !== field.kind && !(field.kind === "objectId" && value instanceof ObjectId)) throw new MongoShapeValidationError("findOne", "result", key, "typeMismatch", field.kind, kind(value), stored !== key ? stored : undefined)
+    out[key] = value
   }
-  return result
+  return out
 }
