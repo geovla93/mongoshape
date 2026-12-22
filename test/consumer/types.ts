@@ -178,7 +178,7 @@ const standardOrders = collection("standard-orders", {
   id: objectId("_id"),
   customerId: string("customer_id"),
   amount: number(),
-  status: oneOf(["open", "paid"] as const).default("open"),
+  status: oneOf(["open", "paid"]).default("open"),
   shipping: object("shipping_address", address).nullable(),
 })
 type StandardInput = InferCollectionInput<typeof standardOrders>
@@ -192,6 +192,8 @@ const savedStandardInput = { customerId: "c1", amount: 45, shipping: { postalCod
 // @ts-expect-error Saved optional nullable embedded inputs reject nested extra keys.
 void mongoshape(nativeDb, { schema: { standardOrders } }).standardOrders.insertOne(savedStandardInput)
 type StandardSelect = InferCollectionSelect<typeof standardOrders>
+const postalCodeIsNotAny: Equal<IsAny<NonNullable<StandardSelect["shipping"]>["postalCode"]>, false> = true
+void postalCodeIsNotAny
 const standardSelectExact: Equal<StandardSelect, {
   id: ObjectId; customerId: string; amount: number; status: "open" | "paid"; shipping: { postalCode: string } | null
 }> = true
@@ -212,7 +214,7 @@ const addressed = collection("addressed", {
   id: objectId("_id"),
   customerId: string("customer_id"),
   amount: number(),
-  status: oneOf(["open", "paid"] as const).default("open"),
+  status: oneOf(["open", "paid"]).default("open"),
   shipping: object("shipping_address", address).nullable().optional().default(null),
   billing: object(address),
 })

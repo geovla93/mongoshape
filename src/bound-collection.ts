@@ -322,7 +322,7 @@ function prepareDocument(
         output[stored] = field.kind === "object" && field.children && plainRecord(preparedValue)
           ? prepareDocument(field.children, preparedValue, operation, path, storedPath)
           : preparedValue
-      } else if (stored === "_id" || field.isOptional) continue
+      } else if ((!pathPrefix && stored === "_id") || field.isOptional) continue
       else if (field.isNullable) output[stored] = null
       continue
     }

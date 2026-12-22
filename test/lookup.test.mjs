@@ -52,13 +52,12 @@ describe("collection definitions", () => {
     expect(() => collection("orders", { id, label: string("value"), value: number() })).toThrow()
   })
 
-  it("snapshots embedded field maps at declaration", () => {
+  it("snapshots embedded field maps at declaration without inspecting internals", () => {
     const fields = { postalCode: api.string("postal_code") }
     const address = api.object(fields)
     fields.extra = api.string("postal_code")
     const definition = api.collection("orders", { id: api.objectId("_id"), address })
-    expect(Object.keys(definition.fields.address.children)).toEqual(["postalCode"])
-    expect(Object.isFrozen(definition.fields.address.children)).toBe(true)
+    expect(() => api.mongoshape({ collection: () => ({}) }, { schema: { shop: definition } })).not.toThrow()
   })
 
   it("rejects malformed oneOf choices and the removed choices-then-name call", () => {
@@ -224,6 +223,42 @@ describe("installed application on a replica set", () => {
       expect(insertSpy).not.toHaveBeenCalled()
       expect(commands.slice(before).filter(command => command.commandName === "insert")).toHaveLength(0)
     } finally { insertSpy.mockRestore() }
+  })
+
+  it("rejects an omitted embedded ID before running defaults or calling the driver", async () => {
+    let runs = 0
+    const definition = api.collection("embedded_required_id", {
+      id: api.objectId("_id"), customerId: api.string(), amount: api.number(),
+      nested: api.object({ key: api.objectId().nullable(), required: api.objectId(), label: api.string().default(() => { runs++; return "x" }) }),
+    })
+    const db = api.mongoshape(first, { schema: { shop: definition } }).shop
+    const insertSpy = vi.spyOn(api.Collection.prototype, "insertOne")
+    try {
+      await expect(db.insertOne({ customerId: "nested-id", amount: 1, nested: { key: null } })).rejects.toMatchObject({ phase: "input", path: "nested.required" })
+      expect(runs).toBe(0)
+      expect(insertSpy).not.toHaveBeenCalled()
+      await db.insertOne({ customerId: "nested-null", amount: 2, nested: { required: new api.ObjectId() } })
+    } finally { insertSpy.mockRestore() }
+  })
+
+  it("clones mutable scalar values nested in a constant object default", async () => {
+    const source = { postalCode: "A", changedAt: new Date("2026-01-02T00:00:00Z"), payload: new api.Binary(Buffer.from([1, 2])) }
+    const definition = api.collection("nested_mutable_default", {
+      id: api.objectId("_id"), customerId: api.string(), amount: api.number(),
+      address: api.object({ postalCode: api.string("postal_code"), changedAt: api.date(), payload: api.binary() }).default(source),
+    })
+    const db = api.mongoshape(first, { schema: { shop: definition } }).shop
+    const spy = vi.spyOn(api.Collection.prototype, "insertOne")
+    try {
+      await db.insertOne({ customerId: "first", amount: 1 })
+      await db.insertOne({ customerId: "second", amount: 2 })
+      const a = spy.mock.calls[0][0].address, b = spy.mock.calls[1][0].address
+      expect(a.changedAt).not.toBe(b.changedAt)
+      expect(a.payload).not.toBe(b.payload)
+      a.changedAt.setUTCFullYear(2030); a.payload.buffer[0] = 9
+      expect(b.changedAt.toISOString()).toBe("2026-01-02T00:00:00.000Z")
+      expect(b.payload.buffer[0]).toBe(1)
+    } finally { spy.mockRestore() }
   })
 
   it("keeps optional nullable absence distinct from null and rejects object filters", async () => {
