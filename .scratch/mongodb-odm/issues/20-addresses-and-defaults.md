@@ -4,7 +4,7 @@
 
 **Blocked by:** 19 (Insert and read scalar values)
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 - [ ] The standard orders definition infers a required customer ID and amount on insert, with ID, status and shipping omittable. A full read requires all five keys. Status retains the open and paid literals. Shipping accepts an address or null. Changing a field changes both inferred types.
 - [ ] Reuse the address with `object`. A direct read shows `shipping_address.postal_code`. A typed read restores `shipping.postalCode`. Billing keeps the postal code mapping while remaining required and non-nullable. Embedded documents receive no automatic ID. Check name collisions at every level.
