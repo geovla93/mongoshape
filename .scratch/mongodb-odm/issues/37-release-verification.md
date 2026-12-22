@@ -1,0 +1,16 @@
+# 37: Verify the release tarball
+
+**What to build:** Give a release maintainer reproducible evidence for one npm tarball in a fresh application and an existing shop. Record every acceptance example, the expected behavior and the actual outcome. Any missing or failed check or unresolved editor regression blocks release.
+
+**Blocked by:** 26 (Sort and page projected orders), 28 (Import ordered batches), 30 (Guard nested address changes), 31 (Delete one or many orders), 35 (Rank customers on independent branches), 36 (Adopt MongoShape on existing orders)
+
+**Status:** ready-for-agent
+
+- [ ] Record the tarball identity, Node engine and driver peer ranges, exact component versions and results per combination. Install identical bytes in two isolated ESM applications outside the repository. Use only public imports from `mongoshape` and the application’s `mongodb`. Keep the existing shop’s driver unchanged and run its full suites.
+- [ ] In both applications compile at ES2022 with matching Node types explicitly included. Enable `strict`, `exactOptionalPropertyTypes` and `noUncheckedIndexedAccess`. Disable `skipLibCheck`. Verify one shared driver and round trips of ObjectId, Decimal128, Binary and UUID without a separate BSON install. Compile and run the paid-order example and reject a discarded field. For every driver 8 combination, including the minimum run, install the tarball and driver together in the fresh application and repeat these checks.
+- [ ] Run the full type suite in all 16 combinations of TypeScript 5.9, 6.0, 7.0 and 7.1, NodeNext/NodeNext and ESNext/bundler, and drivers 7 and 8. Run each emitted paid-order example on a supported Node and server pair.
+- [ ] Run the full runtime suite against real replica sets in all 18 combinations of Node 22, 24 and 26, drivers 7 and 8, and Server 8.0, 8.3 and 9.0. Compile each with a supported configuration. Use the latest supported patches for both matrices. A shared run counts toward both only if both suites execute.
+- [ ] Add two end-to-end minimum runs on Node 22.24.0 with the earliest supported stable TypeScript 5.9 and Server 8.0 patches, first with driver 7.6.0 and then 8.0.0. Include installation, compilation, BSON and paid orders.
+- [ ] Assert exact keys, literals, optionality, nullability, complete alternatives and independent array and async row types. Prove the assertions reject `any` at every depth with controls for `total` and `shipping.postalCode`. Preserve known fields and reserve `unknown` for genuinely opaque values. Pair every narrow result with an invalid access and every rejected call with a valid counterpart.
+- [ ] Automate completions and diagnostic locations on all four compiler lines. Reject unrelated diagnostics. Record manual responsiveness and clarity reviews on 5.9 and 7.1 for inline, saved and function-returned calls, including grouping, renaming, copied fields, widened inputs and missing parent conditions.
+- [ ] Account for every agreed example from planning issue 14 and the release specification. Observe real commands, sessions, default invocations, cursor cleanup, stored data and zero driver calls on invalid inputs or defaults. Reserve controlled failures for hard-to-produce responses. Record remaining failures explicitly.
