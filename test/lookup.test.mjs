@@ -167,6 +167,47 @@ describe("installed application on a replica set", () => {
     expect(commands.filter(event => event.commandName === "insert")).toHaveLength(before)
   })
 
+  it("generates distinct IDs without mutating frozen input and accepts an unmapped root spelling", async () => {
+    const scalar = api.collection("scalar_unmapped_root", { _id: api.objectId(), label: api.string() })
+    const bound = api.mongoshape(first, { schema: { scalar } }).scalar
+    const inputA = Object.freeze({ label: "a" })
+    const inputB = Object.freeze({ label: "b" })
+    const [a, b] = await Promise.all([bound.insertOne(inputA), bound.insertOne(inputB)])
+    expect(a).toBeInstanceOf(api.ObjectId)
+    expect(b).toBeInstanceOf(api.ObjectId)
+    expect(a.equals(b)).toBe(false)
+    expect(inputA).toStrictEqual({ label: "a" })
+    expect(inputB).toStrictEqual({ label: "b" })
+    expect(await bound.findOne({ _id: a })).toStrictEqual({ _id: a, label: "a" })
+    const imported = new api.ObjectId()
+    expect(await bound.insertOne({ _id: imported, label: "imported" })).toBe(imported)
+    expect(await bound.findOne({ _id: imported })).toStrictEqual({ _id: imported, label: "imported" })
+  })
+
+  it("does not call the driver for hidden keys, invalid scalar values or unsupported options", async () => {
+    const scalar = api.collection("scalar_invalid_inputs", {
+      id: api.objectId("_id"), label: api.string(), amount: api.number(), status: api.oneOf(["open", "paid"]), token: api.uuid(),
+    })
+    const bound = api.mongoshape(first, { schema: { scalar } }).scalar
+    const spy = vi.spyOn(api.Collection.prototype, "insertOne")
+    const hidden = { label: "x", amount: 1, status: "open", token: new api.UUID() }
+    Object.defineProperty(hidden, "hidden", { value: true, enumerable: false })
+    const symbol = Symbol("hidden")
+    const cases = [
+      { label: "x", amount: "1", status: "open", token: new api.UUID() },
+      { label: "x", amount: 1, status: "pending", token: new api.UUID() },
+      { label: "x", amount: 1, status: "open", token: new api.Binary() },
+      { label: "x", amount: 1, status: "open", token: new api.UUID(), id: undefined },
+      hidden,
+      Object.assign({ label: "x", amount: 1, status: "open", token: new api.UUID() }, { [symbol]: true }),
+    ]
+    try {
+      for (const input of cases) await expect(bound.insertOne(input)).rejects.toBeInstanceOf(api.MongoShapeValidationError)
+      await expect(bound.insertOne({ label: "x", amount: 1, status: "open", token: new api.UUID() }, { projection: {} })).rejects.toBeInstanceOf(api.MongoShapeValidationError)
+      expect(spy).not.toHaveBeenCalled()
+    } finally { spy.mockRestore() }
+  })
+
   it("maps two application names to distinct stored scalar fields exactly once", async () => {
     const mapped = api.collection("mapped_scalar", {
       id: api.objectId("_id"), customerId: api.string("customer_id"), customer_id: api.string("legacy_id"),
@@ -182,7 +223,13 @@ describe("installed application on a replica set", () => {
     const bound = bind(first)
     const session = client.startSession()
     try {
+      const driverInsert = api.Collection.prototype.insertOne
+      const identitySpy = vi.spyOn(api.Collection.prototype, "insertOne").mockImplementation(function (document, options) {
+        expect(options.session).toBe(session)
+        return driverInsert.call(this, document, options)
+      })
       await bound.insertOne({ customerId: "session-customer", amount: 1 }, { session })
+      identitySpy.mockRestore()
       const event = commands.findLast(item => item.commandName === "insert")
       expect(event.command.lsid).toEqual(session.id)
       const before = commands.filter(item => item.commandName === "insert").length
@@ -196,25 +243,36 @@ describe("installed application on a replica set", () => {
   })
 
   it("rejects inherited unacknowledged writes and controlled unacknowledged results", async () => {
-    const unackDb = client.db(first.databaseName, { writeConcern: { w: 0 } })
+    const unackClient = new api.MongoClient(process.env.MONGODB_URI, { writeConcern: { w: 0 } })
+    await unackClient.connect()
+    const unackDb = unackClient.db(first.databaseName)
     const unack = api.mongoshape(unackDb, { schema: { shopOrders: orders } }).shopOrders
-    const error = await validationError(unack.insertOne({ customerId: "never", amount: 2 }))
-    expect(error).toMatchObject({ operation: "insertOne", phase: "input", path: "writeConcern" })
-    expect(await unack.findOne({ id: new api.ObjectId() })).toBeNull()
-    const acknowledgedDb = client.db(first.databaseName, { writeConcern: { w: 1 } })
-    const acknowledged = api.mongoshape(acknowledgedDb, { schema: { shopOrders: orders } }).shopOrders
-    expect(await acknowledged.insertOne({ customerId: "acknowledged", amount: 3 })).toBeInstanceOf(api.ObjectId)
-    const transactionSession = client.startSession()
+    const insertSpy = vi.spyOn(api.Collection.prototype, "insertOne")
     try {
-      transactionSession.startTransaction()
-      await unack.insertOne({ customerId: "transaction-ack", amount: 4 }, { session: transactionSession })
-      await transactionSession.commitTransaction()
-    } finally { await transactionSession.endSession() }
-    const insertSpy = vi.spyOn(api.Collection.prototype, "insertOne").mockResolvedValueOnce({ acknowledged: false })
+      const error = await validationError(unack.insertOne({ customerId: "never", amount: 2 }))
+      expect(error).toMatchObject({ operation: "insertOne", phase: "input", path: "writeConcern" })
+      expect(insertSpy).not.toHaveBeenCalled()
+      expect(await unack.findOne({ id: new api.ObjectId() })).toBeNull()
+      const acknowledgedDb = unackClient.db(first.databaseName, { writeConcern: { w: 1 } })
+      const acknowledged = api.mongoshape(acknowledgedDb, { schema: { shopOrders: orders } }).shopOrders
+      const acknowledgedId = await acknowledged.insertOne({ customerId: "acknowledged", amount: 3 })
+      expect(await acknowledged.findOne({ id: acknowledgedId })).toMatchObject({ customerId: "acknowledged", amount: 3 })
+      const transactionSession = unackClient.startSession()
+      try {
+        transactionSession.startTransaction({ writeConcern: { w: "majority" } })
+        const transactionId = await unack.insertOne({ customerId: "transaction-ack", amount: 4 }, { session: transactionSession })
+        await transactionSession.commitTransaction()
+        expect(await acknowledged.findOne({ id: transactionId })).toMatchObject({ customerId: "transaction-ack", amount: 4 })
+      } finally { await transactionSession.endSession() }
+    } finally {
+      insertSpy.mockRestore()
+      await unackClient.close()
+    }
+    const resultSpy = vi.spyOn(api.Collection.prototype, "insertOne").mockResolvedValueOnce({ acknowledged: false })
     try {
       const controlled = await validationError(bind(first).insertOne({ customerId: "never", amount: 2 }))
       expect(controlled).toMatchObject({ operation: "insertOne", phase: "result", reason: "unacknowledged" })
-    } finally { insertSpy.mockRestore() }
+    } finally { resultSpy.mockRestore() }
   })
 
   it("propagates original insert driver errors unchanged", async () => {

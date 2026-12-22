@@ -98,6 +98,17 @@ const ownDataSnapshot = (value: Record<string, unknown>, operation: string, labe
   }
   return snapshot
 }
+function validateStoredDocument<S extends FieldShape>(fields: S, raw: Record<string, unknown>, operation: string, phase: "input" | "result"): DocumentOf<S> {
+  const outputEntries: [string, unknown][] = []
+  for (const [key, field] of Object.entries(fields)) {
+    const stored = field.storedName ?? key
+    if (!Object.hasOwn(raw, stored)) throw new MongoShapeValidationError({ operation, phase, path: key, reason: "missingField", expected: field.kind, actual: "missing", ...(stored === key ? {} : { storedPath: stored }) })
+    const value: unknown = raw[stored]
+    if (!matchesField(field.kind, value, field.choices)) throw new MongoShapeValidationError({ operation, phase, path: key, reason: "typeMismatch", expected: field.kind, actual: actualKind(value), ...(stored === key ? {} : { storedPath: stored }) })
+    outputEntries.push([key, value])
+  }
+  return Object.fromEntries(outputEntries) as DocumentOf<S>
+}
 
 export function createFindOne<S extends FieldShape>(
   fields: S,
@@ -115,7 +126,6 @@ export function createFindOne<S extends FieldShape>(
       const session = optionValues?.session as ClientSession | undefined
       if (concern?.w === 0 && !session?.inTransaction()) inputError("writeConcern", "unacknowledgedWrite", "acknowledged write concern", "unacknowledged", undefined, "insertOne")
       const entries: [string, unknown][] = []
-      const idField = Object.entries(fields).find(([, f]) => f.storedName === "_id" || (f.storedName === undefined && f === fields._id))
       let id: ObjectId | undefined
       const supplied = ownDataSnapshot(input as Record<string, unknown>, "insertOne", "input")
       for (const key of Object.keys(supplied)) {
@@ -126,7 +136,7 @@ export function createFindOne<S extends FieldShape>(
       }
       for (const [key, field] of Object.entries(fields)) {
         const stored = field.storedName ?? key
-        if (!Object.hasOwn(input, key)) {
+        if (!Object.hasOwn(supplied, key)) {
           if (stored === "_id") continue
           inputError(key, "missingField", field.kind, "missing", stored === key ? undefined : stored, "insertOne")
         }
@@ -137,6 +147,7 @@ export function createFindOne<S extends FieldShape>(
       id ??= new ObjectId()
       if (!entries.some(([key]) => key === "_id")) entries.push(["_id", id])
       const document = Object.fromEntries(entries)
+      validateStoredDocument(fields, document, "insertOne", "input")
       const result = session
         ? await native.insertOne(document, { session })
         : await native.insertOne(document)
@@ -200,34 +211,7 @@ export function createFindOne<S extends FieldShape>(
         raw: false,
       })
       if (raw === null) return null
-      const outputEntries: [string, unknown][] = []
-      for (const [key, field] of Object.entries(fields)) {
-        const stored = field.storedName ?? key
-        if (!Object.hasOwn(raw, stored)) {
-          throw new MongoShapeValidationError({
-            operation: "findOne",
-            phase: "result",
-            path: key,
-            reason: "missingField",
-            expected: field.kind,
-            actual: "missing",
-            ...(stored === key ? {} : { storedPath: stored }),
-          })
-        }
-        const value: unknown = raw[stored]
-        if (!matchesField(field.kind, value, field.choices))
-          throw new MongoShapeValidationError({
-            operation: "findOne",
-            phase: "result",
-            path: key,
-            reason: "typeMismatch",
-            expected: field.kind,
-            actual: actualKind(value),
-            ...(stored === key ? {} : { storedPath: stored }),
-          })
-        outputEntries.push([key, value])
-      }
-      return Object.fromEntries(outputEntries) as DocumentOf<S>
+      return validateStoredDocument(fields, raw, "findOne", "result")
     },
   }
 }
