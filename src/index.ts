@@ -60,6 +60,18 @@ interface Constructor<K extends FieldKind> {
 function constructor<K extends FieldKind>(kind: K): Constructor<K> {
   return ((storedName?: string) => createField(kind, storedName)) as Constructor<K>
 }
+function validateFieldMap(fields: Shape): void {
+  const stored = new Set<string>()
+  for (const [key, value] of Object.entries(fields)) {
+    validateName(key)
+    if (!isField(value)) throw new TypeError("Invalid field definition")
+    const target = value.storedName ?? key
+    validateName(target)
+    if (stored.has(target)) throw new TypeError("Duplicate stored field name")
+    stored.add(target)
+    if (value.kind === "object" && value.children) validateFieldMap(value.children)
+  }
+}
 export const string = constructor("string")
 export const number = constructor("number")
 export const objectId = constructor("objectId")
@@ -68,10 +80,13 @@ export const date = constructor("date")
 export const decimal128 = constructor("decimal128")
 export const binary = constructor("binary")
 export const uuid = constructor("uuid")
-export function object<const S extends Shape>(fields: S): Field<"object", undefined, ObjectDocument<S>>
-export function object<const N extends string, const S extends Shape>(storedName: N & ValidCollectionName<N>, fields: S): Field<"object", N, ObjectDocument<S>>
-export function object(first: string | Shape, second?: Shape): Field<"object", string | undefined, Record<string, unknown>> {
-  return new Field("object", typeof first === "string" ? first : undefined, undefined, (typeof first === "string" ? second : first) as Shape)
+export function object<const S extends Shape>(fields: S & ValidFields<S>): Field<"object", undefined, ObjectDocument<S>, false, false, false, S>
+export function object<const N extends string, const S extends Shape>(storedName: N & ValidCollectionName<N>, fields: S & ValidFields<S>): Field<"object", N, ObjectDocument<S>, false, false, false, S>
+export function object(first: string | Shape, second?: Shape): Field<"object", string | undefined, Record<string, unknown>, false, false, false, Shape> {
+  const fields = (typeof first === "string" ? second : first) as Shape
+  if (!fields || typeof fields !== "object") throw new TypeError("object requires a field map")
+  validateFieldMap(fields)
+  return new Field("object", typeof first === "string" ? first : undefined, undefined, fields) as Field<"object", string | undefined, Record<string, unknown>, false, false, false, Shape>
 }
 export function oneOf<const Values extends readonly [string, ...string[]]>(
   values: Values,
@@ -112,18 +127,14 @@ class Collection<Name extends string, S extends Shape> {
   ) {
     validateName(name)
     let roots = 0
-    const stored = new Set<string>()
+    validateFieldMap(fields)
     for (const [key, value] of Object.entries(fields)) {
-      validateName(key)
-      if (!isField(value)) throw new TypeError("Invalid field definition")
       const field = value
       const target = field.storedName ?? key
-      validateName(target)
-      if (stored.has(target)) throw new TypeError("Duplicate stored field name")
-      stored.add(target)
       if (target === "_id") {
         roots++
-        if (field.kind !== "objectId") throw new TypeError("Root _id must be a required ObjectId")
+        if (field.kind !== "objectId" || field.isOptional || field.isNullable || field.hasDefault)
+          throw new TypeError("Root _id must be an unmodified ObjectId")
       }
     }
     if (roots !== 1) throw new TypeError("Collection definition requires one root ObjectId")

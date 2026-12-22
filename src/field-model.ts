@@ -31,6 +31,7 @@ export class Field<
   Optional extends boolean = false,
   Nullable extends boolean = false,
   HasDefault extends boolean = false,
+  Children extends FieldShape | undefined = undefined,
 > {
   private readonly [fieldBrand] = true
   declare readonly valueType: Value
@@ -38,7 +39,7 @@ export class Field<
     readonly kind: K,
     readonly storedName: Stored,
     readonly choices?: readonly string[],
-    readonly children?: FieldShape,
+    readonly children?: Children,
     readonly element?: Field,
     readonly isOptional = false as Optional,
     readonly isNullable = false as Nullable,
@@ -57,18 +58,18 @@ export class Field<
     }
     Object.freeze(this)
   }
-  optionalField(): Field<K, Stored, Value, true, Nullable, HasDefault> {
+  optionalField(): Field<K, Stored, Value, true, Nullable, HasDefault, Children> {
     return new Field(this.kind, this.storedName, this.choices, this.children, this.element, true, this.isNullable, this.hasDefault, this.defaultValue)
   }
-  nullableField(): Field<K, Stored, Value, Optional, true, HasDefault> {
+  nullableField(): Field<K, Stored, Value, Optional, true, HasDefault, Children> {
     return new Field(this.kind, this.storedName, this.choices, this.children, this.element, this.isOptional, true, this.hasDefault, this.defaultValue)
   }
-  defaultField<D extends Value | (Nullable extends true ? null : never)>(value: D | (() => D)): Field<K, Stored, Value, Optional, Nullable, true> {
+  defaultField<D extends FieldInsertValue<K, Value, Children> | (Nullable extends true ? null : never)>(value: D | (() => D)): Field<K, Stored, Value, Optional, Nullable, true, Children> {
     return new Field(this.kind, this.storedName, this.choices, this.children, this.element, this.isOptional, this.isNullable, true, value)
   }
-  optional(): Field<K, Stored, Value, true, Nullable, HasDefault> { return this.optionalField() }
-  nullable(): Field<K, Stored, Value, Optional, true, HasDefault> { return this.nullableField() }
-  default<D extends Value | (Nullable extends true ? null : never)>(value: D | (() => D)): Field<K, Stored, Value, Optional, Nullable, true> { return this.defaultField(value) }
+  optional(): Field<K, Stored, Value, true, Nullable, HasDefault, Children> { return this.optionalField() }
+  nullable(): Field<K, Stored, Value, Optional, true, HasDefault, Children> { return this.nullableField() }
+  default<D extends FieldInsertValue<K, Value, Children> | (Nullable extends true ? null : never)>(value: D | (() => D)): Field<K, Stored, Value, Optional, Nullable, true, Children> { return this.defaultField(value) }
 }
 export function createField<K extends FieldKind, Stored extends string | undefined>(
   kind: K,
@@ -84,13 +85,19 @@ export function isField(value: unknown): value is Field {
 // default generic arguments on Field useful for newly constructed fields, but
 // do not constrain a declared shape to those defaults.
 export type FieldShape = Readonly<
-  Record<string, Field<FieldKind, string | undefined, unknown, boolean, boolean, boolean>>
+  Record<string, Field<FieldKind, string | undefined, unknown, boolean, boolean, boolean, FieldShape | undefined>>
 >
 export type FieldValueOf<F> = F extends { readonly valueType: infer Value } ? Value : never
+type FieldInsertValue<K, Value, Children> = K extends "object"
+  ? Children extends FieldShape ? InsertDocument<Children> : Value
+  : Value
 type IsOptional<F> = F extends { readonly isOptional: infer O } ? O : false
 type IsNullable<F> = F extends { readonly isNullable: infer N } ? N : false
 type HasInsertDefault<F> = F extends { readonly hasDefault: infer D } ? D : false
 type FullValue<F> = FieldValueOf<F> | (IsNullable<F> extends true ? null : never)
+type InsertValueOf<F> = F extends { readonly kind: "object"; readonly children: infer C }
+  ? NonNullable<C> extends FieldShape ? InsertDocument<NonNullable<C>> : FieldValueOf<F>
+  : FieldValueOf<F>
 type Simplify<T> = { [K in keyof T]: T[K] }
 export type DocumentOf<S extends FieldShape> = Simplify<{
   -readonly [K in keyof S as IsOptional<S[K]> extends true ? never : K]: FullValue<S[K]>
@@ -107,9 +114,9 @@ export type RootKey<S extends FieldShape> = {
       : never
 }[keyof S]
 export type InsertDocument<S extends FieldShape> = {
-  -readonly [K in Exclude<keyof S, RootKey<S>> as IsOptional<S[K]> extends true ? never : HasInsertDefault<S[K]> extends true ? never : K]: FullValue<S[K]>
+  -readonly [K in Exclude<keyof S, RootKey<S>> as IsOptional<S[K]> extends true ? never : HasInsertDefault<S[K]> extends true ? never : K]: InsertValueOf<S[K]> | (IsNullable<S[K]> extends true ? null : never)
 } & {
-  -readonly [K in keyof S as K extends RootKey<S> ? K : IsOptional<S[K]> extends true ? K : HasInsertDefault<S[K]> extends true ? K : never]?: FullValue<S[K]>
+  -readonly [K in keyof S as K extends RootKey<S> ? K : IsOptional<S[K]> extends true ? K : HasInsertDefault<S[K]> extends true ? K : never]?: InsertValueOf<S[K]> | (IsNullable<S[K]> extends true ? null : never)
 }
 export function matchesField(kind: FieldKind, value: unknown, choices?: readonly string[]): boolean {
   if (kind === "object") return value !== null && typeof value === "object" && !Array.isArray(value)

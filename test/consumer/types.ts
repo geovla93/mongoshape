@@ -185,6 +185,24 @@ const addressed = collection("addressed", {
 type AddressedInput = InferCollectionInput<typeof addressed>
 const addressedInput: AddressedInput = { customerId: "c1", amount: 45, billing: { postalCode: "x" } }
 void addressedInput
+type AddressedSelect = InferCollectionSelect<typeof addressed>
+const addressedSelectExact: Equal<AddressedSelect, {
+  id: ObjectId; customerId: string; amount: number; status: "open" | "paid"
+  shipping?: { postalCode: string } | null; billing: { postalCode: string }
+}> = true
+void addressedSelectExact
+const nestedDefaults = collection("nested-defaults", {
+  id: objectId("_id"),
+  shipping: object({ postalCode: string("postal_code"), country: string().default("US") }),
+})
+type NestedInput = InferCollectionInput<typeof nestedDefaults>
+const nestedInput: NestedInput = { shipping: { postalCode: "x" } }
+void nestedInput
+type NestedSelect = InferCollectionSelect<typeof nestedDefaults>
+const nestedSelectExact: Equal<NestedSelect, { id: ObjectId; shipping: { postalCode: string; country: string } }> = true
+void nestedSelectExact
+// @ts-expect-error Root ID modifiers are forbidden.
+collection("optional-root", { id: objectId("_id").optional(), value: string() })
 // @ts-expect-error Extra keys inside a reusable embedded document are rejected.
 void mongoshape(nativeDb, { schema: { addressed } }).addressed.insertOne({ customerId: "c1", amount: 45, billing: { postalCode: "x", extra: true } })
 // @ts-expect-error Embedded documents are not accepted as whole-object filters.
