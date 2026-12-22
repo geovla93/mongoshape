@@ -15,10 +15,20 @@ import {
   type InsertDocument,
 } from "./field-model.js"
 
-type Filter<S extends FieldShape> = { readonly [K in keyof S]?: FieldValueOf<S[K]> }
+type Filter<S extends FieldShape> = {
+  readonly [K in keyof S as S[K] extends { readonly kind: "object" } ? never : K]?: FieldValueOf<S[K]>
+}
 type OperationOptions = { readonly session?: ClientSession }
 type KeysOfUnion<T> = T extends unknown ? keyof T : never
-type Exact<T, Allowed> = T & Record<Exclude<KeysOfUnion<T>, keyof Allowed>, never>
+type Exact<T, Allowed> = T &
+  Record<Exclude<KeysOfUnion<T>, keyof Allowed>, never> &
+  (T extends Record<string, unknown>
+    ? { [K in keyof T & keyof Allowed]?: T[K] extends Record<string, unknown>
+        ? Allowed[K] extends Record<string, unknown>
+          ? Exact<T[K], Allowed[K]>
+          : T[K]
+        : T[K] }
+    : unknown)
 type ExactOptions<Args extends [] | [OperationOptions]> = Args extends []
   ? []
   : Args extends [infer Option]

@@ -33,7 +33,7 @@ export class Field<
   HasDefault extends boolean = false,
 > {
   private readonly [fieldBrand] = true
-  declare private readonly valueType: Value
+  declare readonly valueType: Value
   constructor(
     readonly kind: K,
     readonly storedName: Stored,
@@ -80,19 +80,23 @@ export function createField<K extends FieldKind, Stored extends string | undefin
 export function isField(value: unknown): value is Field {
   return value instanceof Field
 }
-export type FieldShape = Readonly<Record<string, Field<FieldKind>>>
-export type FieldValueOf<F> = F extends Field<FieldKind, string | undefined, infer Value>
-  ? Value
-  : never
-type IsOptional<F> = F extends Field<FieldKind, string | undefined, unknown, infer O, boolean, boolean> ? O : false
-type IsNullable<F> = F extends Field<FieldKind, string | undefined, unknown, boolean, infer N, boolean> ? N : false
-type HasInsertDefault<F> = F extends Field<FieldKind, string | undefined, unknown, boolean, boolean, infer D> ? D : false
+// Collection shapes contain fields with any modifier state. Keep the runtime
+// default generic arguments on Field useful for newly constructed fields, but
+// do not constrain a declared shape to those defaults.
+export type FieldShape = Readonly<
+  Record<string, Field<FieldKind, string | undefined, unknown, boolean, boolean, boolean>>
+>
+export type FieldValueOf<F> = F extends { readonly valueType: infer Value } ? Value : never
+type IsOptional<F> = F extends { readonly isOptional: infer O } ? O : false
+type IsNullable<F> = F extends { readonly isNullable: infer N } ? N : false
+type HasInsertDefault<F> = F extends { readonly hasDefault: infer D } ? D : false
 type FullValue<F> = FieldValueOf<F> | (IsNullable<F> extends true ? null : never)
-export type DocumentOf<S extends FieldShape> = {
+type Simplify<T> = { [K in keyof T]: T[K] }
+export type DocumentOf<S extends FieldShape> = Simplify<{
   -readonly [K in keyof S as IsOptional<S[K]> extends true ? never : K]: FullValue<S[K]>
 } & {
   -readonly [K in keyof S as IsOptional<S[K]> extends true ? K : never]?: FullValue<S[K]>
-}
+}>
 export type RootKey<S extends FieldShape> = {
   [K in keyof S]: S[K] extends { readonly storedName: "_id" }
     ? K

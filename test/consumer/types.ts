@@ -183,8 +183,12 @@ const addressed = collection("addressed", {
   billing: object(address),
 })
 type AddressedInput = InferCollectionInput<typeof addressed>
-const addressedInput: AddressedInput = { customerId: "c1", amount: 45 }
+const addressedInput: AddressedInput = { customerId: "c1", amount: 45, billing: { postalCode: "x" } }
 void addressedInput
+// @ts-expect-error Extra keys inside a reusable embedded document are rejected.
+void mongoshape(nativeDb, { schema: { addressed } }).addressed.insertOne({ customerId: "c1", amount: 45, billing: { postalCode: "x", extra: true } })
+// @ts-expect-error Embedded documents are not accepted as whole-object filters.
+void mongoshape(nativeDb, { schema: { addressed } }).addressed.findOne({ billing: { postalCode: "x" } })
 // @ts-expect-error required billing is not made optional by reusing its shape
 const missingBilling: AddressedInput = { customerId: "c1", amount: 45 }
 void missingBilling
