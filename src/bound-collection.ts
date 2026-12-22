@@ -208,6 +208,103 @@ function validateFieldValue(field: FieldShape[string], value: unknown, key: stri
   return value
 }
 
+function preflightDocument(
+  fields: FieldShape,
+  input: Record<string, unknown>,
+  operation: string,
+  phase: "input" | "default",
+  pathPrefix = "",
+  storedPrefix = "",
+): Record<string, unknown> {
+  let snapshot: Record<string, unknown>
+  try {
+    snapshot = ownDataSnapshot(input, operation, pathPrefix || "input")
+  } catch (error) {
+    if (phase !== "default" || !(error instanceof MongoShapeValidationError)) throw error
+    throw new MongoShapeValidationError({
+      operation,
+      phase: "default",
+      path: pathPrefix ? `${pathPrefix}.${error.path}` : error.path,
+      reason: error.reason,
+      expected: error.expected,
+      actual: error.actual,
+      ...(error.storedPath === undefined ? {} : { storedPath: error.storedPath }),
+    })
+  }
+  for (const key of Object.keys(snapshot)) {
+    if (!Object.hasOwn(fields, key)) {
+      const path = pathPrefix ? `${pathPrefix}.${key}` : key
+      throw new MongoShapeValidationError({ operation, phase, path, reason: "unknownField", expected: "declared field", actual: actualKind(snapshot[key]) })
+    }
+  }
+  const copy: Record<string, unknown> = Object.create(null) as Record<string, unknown>
+  for (const [key, field] of Object.entries(fields)) {
+    const path = pathPrefix ? `${pathPrefix}.${key}` : key
+    const stored = field.storedName ?? key
+    const storedPath = storedPrefix ? `${storedPrefix}.${stored}` : stored
+    if (!Object.hasOwn(snapshot, key)) {
+      if (field.hasDefault || field.isOptional || field.isNullable || (field.storedName ?? key) === "_id") continue
+      throw new MongoShapeValidationError({ operation, phase, path, reason: "missingField", expected: field.kind, actual: "missing", ...(storedPath === path ? {} : { storedPath }) })
+    }
+    const value = snapshot[key]
+    if (value === null && field.isNullable) {
+      copy[key] = null
+      continue
+    }
+    if (field.kind === "object" && field.children) {
+      if (!plainRecord(value)) throw new MongoShapeValidationError({ operation, phase, path, reason: "typeMismatch", expected: "object", actual: actualKind(value), ...(field.storedName === undefined ? {} : { storedPath: field.storedName }) })
+      copy[key] = preflightDocument(field.children, value, operation, phase, path, storedPath)
+      continue
+    }
+    if (!matchesField(field.kind, value, field.choices)) {
+      throw new MongoShapeValidationError({ operation, phase, path, reason: "typeMismatch", expected: field.kind, actual: actualKind(value), ...(storedPath === path ? {} : { storedPath }) })
+    }
+    copy[key] = value
+  }
+  return copy
+}
+
+function cloneDefault(field: FieldShape[string], value: unknown): unknown {
+  if (value === null || typeof value !== "object") return value
+  if (field.kind === "date" && value instanceof Date) return new Date(value.getTime())
+  if (field.kind === "objectId" && value instanceof ObjectId) return new ObjectId(value)
+  if (field.kind === "decimal128" && value instanceof Decimal128) return Decimal128.fromString(value.toString())
+  if (field.kind === "binary" && value instanceof Binary) return new Binary(Buffer.from(value.buffer), value.sub_type)
+  if (field.kind === "uuid" && value instanceof UUID) return new UUID(value)
+  return value
+}
+
+function prepareDocument(
+  fields: FieldShape,
+  input: Record<string, unknown>,
+  operation: string,
+  pathPrefix = "",
+): Record<string, unknown> {
+  const output: Record<string, unknown> = Object.create(null) as Record<string, unknown>
+  for (const [key, field] of Object.entries(fields)) {
+    const path = pathPrefix ? `${pathPrefix}.${key}` : key
+    const stored = field.storedName ?? key
+    if (!Object.hasOwn(input, key)) {
+      if (field.hasDefault) {
+        const raw = typeof field.defaultValue === "function" ? (field.defaultValue as () => unknown)() : field.defaultValue
+        const value = cloneDefault(field, raw)
+        const checked = preflightDocument({ [key]: field } as FieldShape, { [key]: value }, operation, "default", pathPrefix)
+        const preparedValue = checked[key]
+        output[stored] = field.kind === "object" && field.children && plainRecord(preparedValue)
+          ? prepareDocument(field.children, preparedValue, operation, path)
+          : preparedValue
+      } else if (stored === "_id" || field.isOptional) continue
+      else if (field.isNullable) output[stored] = null
+      continue
+    }
+    const value = input[key]
+    if (value === null) output[stored] = null
+    else if (field.kind === "object" && field.children && plainRecord(value)) output[stored] = prepareDocument(field.children, value, operation, path)
+    else output[stored] = value
+  }
+  return output
+}
+
 export function createBoundCollection<S extends FieldShape>(
   fields: S,
   native: Pick<DriverCollection, "findOne" | "insertOne" | "writeConcern">,
@@ -230,49 +327,15 @@ export function createBoundCollection<S extends FieldShape>(
           "insertOne",
         )
       }
-      const entries: [string, unknown][] = []
-      let id: ObjectId | undefined
-      let hasRootId = false
-      const supplied = ownDataSnapshot(input as Record<string, unknown>, "insertOne", "input")
-      for (const key of Object.keys(supplied)) {
-        const field = Object.hasOwn(fields, key) ? fields[key] : undefined
-        const candidate = supplied[key]
-        if (!field) return inputError(key, "unknownField", "declared field", actualKind(candidate), undefined, "insertOne")
-        validateFieldValue(field, candidate, key, field.storedName ?? key, "insertOne", "input")
-      }
-      for (const [key, field] of Object.entries(fields)) {
-        if (Object.hasOwn(supplied, key) || (field.storedName ?? key) === "_id") continue
-        if (!field.hasDefault && !field.isOptional && !field.isNullable) {
-          inputError(key, "missingField", field.kind, "missing", field.storedName === key ? undefined : field.storedName, "insertOne")
-        }
-      }
-      for (const [key, field] of Object.entries(fields)) {
-        const stored = field.storedName ?? key
-        if (!Object.hasOwn(supplied, key)) {
-          if (stored === "_id") continue
-          if (field.hasDefault) {
-            const rawDefault = typeof field.defaultValue === "function" ? (field.defaultValue as () => unknown)() : field.defaultValue
-            const value = validateFieldValue(field, rawDefault, key, stored, "insertOne", "default")
-            entries.push([stored, value])
-            continue
-          }
-          if (field.isOptional) continue
-          if (field.isNullable) {
-            entries.push([stored, null])
-            continue
-          }
-          inputError(key, "missingField", field.kind, "missing", stored === key ? undefined : stored, "insertOne")
-        }
-        const value = supplied[key]
-        entries.push([stored, validateFieldValue(field, value, key, stored, "insertOne", "input")])
-        if (stored === "_id") {
-          id = value as ObjectId
-          hasRootId = true
-        }
-      }
-      id ??= new ObjectId()
-      if (!hasRootId) entries.push(["_id", id])
-      const document = Object.fromEntries(entries)
+      const supplied = preflightDocument(fields, input as Record<string, unknown>, "insertOne", "input")
+      const prepared = prepareDocument(fields, supplied, "insertOne")
+      const idField = Object.entries(fields).find(([key, field]) => (field.storedName ?? key) === "_id")
+      if (!idField) throw new TypeError("Collection definition has no root ID")
+      const rootKey = idField[0]
+      const rootId = Object.hasOwn(supplied, rootKey) ? supplied[rootKey] as ObjectId : new ObjectId()
+      prepared._id = rootId
+      const document = prepared
+      validateStoredDocument(fields, document, "insertOne", "result")
       const result = session
         ? await native.insertOne(document, { session })
         : await native.insertOne(document)
@@ -286,7 +349,7 @@ export function createBoundCollection<S extends FieldShape>(
           actual: "unacknowledged",
         })
       }
-      return id
+      return rootId
     },
     async findOne(filter: Filter<S>, options?: OperationOptions): Promise<DocumentOf<S> | null> {
       if (arguments.length > 2)
