@@ -1,1 +1,29 @@
-{"name":"mongoshape","version":"0.1.0","type":"module","exports":{".":{"types":"./dist/index.d.ts","import":"./dist/index.js"}},"files":["dist"],"engines":{"node":"^22.24.0 || ^24.0.0 || ^26.0.0"},"peerDependencies":{"mongodb":"^7.6.0 || ^8.0.0"},"scripts":{"build":"tsc -p tsconfig.json"},"devDependencies":{"typescript":"^5.9.3","@types/node":"^24.0.0"}}
+{
+  "name": "mongoshape",
+  "version": "0.1.0",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": "^22.24.0 || ^24.0.0 || ^26.0.0"
+  },
+  "peerDependencies": {
+    "mongodb": "^7.6.0 || ^8.0.0"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "prepack": "npm run build",
+    "test": "node test/run-consumer.mjs"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.3",
+    "@types/node": "^24.0.0"
+  }
+}

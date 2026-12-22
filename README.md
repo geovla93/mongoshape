@@ -1,14 +1,37 @@
 # MongoShape
 
-MongoShape provides typed collection definitions and validated reads for MongoDB applications.
+MongoShape provides typed collection definitions and validated reads for MongoDB applications. It is an ESM package. The application owns its MongoDB client, database and session, and MongoShape uses the application's MongoDB driver installation.
 
 ## Install
 
-For a new application, install MongoShape with MongoDB 8: `npm install mongoshape mongodb@^8`. An existing application with a compatible MongoDB Node.js driver can add `npm install mongoshape`; MongoShape declares that driver as a peer dependency so the application keeps one driver installation. Supported Node versions are `^22.24.0 || ^24.0.0 || ^26.0.0`; supported driver versions are `^7.6.0 || ^8.0.0`. Upgrade Node or the driver to a supported version before installing if your package manager reports an incompatible peer or engine. Do not override that mismatch for a supported installation.
+For a fresh application, install MongoShape with MongoDB 8:
 
-Use TypeScript 5.9 or newer with `target: ES2022`, `module` and `moduleResolution` set to `NodeNext` (or `ESNext` and `bundler`), and `strict`, `exactOptionalPropertyTypes`, `noUncheckedIndexedAccess` enabled. Include `node` in `types` and keep `skipLibCheck` disabled to check the package declarations.
+```sh
+npm install mongoshape mongodb@^8
+```
 
-## First lookup
+An existing application can add `npm install mongoshape` when its driver is supported. MongoShape declares MongoDB as a peer dependency, so the existing application retains its driver installation. Supported Node versions are `^22.24.0 || ^24.0.0 || ^26.0.0`; supported MongoDB driver versions are `^7.6.0 || ^8.0.0`. Upgrade an unsupported Node or driver version before installing. Overriding an engine or peer conflict is outside the support range.
+
+Use a supported TypeScript release (5.9.x, 6.0.x, 7.0.x or 7.1.x), matching `@types/node` for the Node major in use, and these compiler settings:
+
+```json
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "strict": true,
+    "exactOptionalPropertyTypes": true,
+    "noUncheckedIndexedAccess": true,
+    "skipLibCheck": false,
+    "types": ["node"]
+  }
+}
+```
+
+For bundler resolution, pair `module: "ESNext"` with `moduleResolution: "bundler"`. Include the application’s `@types/node` package and keep declaration checking enabled (`skipLibCheck: false`).
+
+## Find an order
 
 ```ts
 import { MongoClient, ObjectId } from "mongodb"
@@ -27,11 +50,37 @@ try {
   const orderId = new ObjectId()
   await nativeDb.collection("orders").insertOne({ _id: orderId, customer_id: "c1", amount: 65 })
   const found = await db.shopOrders.findOne({ id: orderId })
-  // found: { id: ObjectId; customerId: string; amount: number } | null
+  // { id: ObjectId; customerId: string; amount: number } | null
   const missing = await db.shopOrders.findOne({ id: new ObjectId() }) // null
 } finally {
   await client.close()
 }
 ```
 
-The application owns the client, database and session. The schema key `shopOrders` is the bound collection name in application code; its collection definition targets stored collection `orders`. Field names in filters and returned documents use application names. Direct driver calls use stored names such as `_id` and `customer_id`.
+`shopOrders` is the application’s bound collection name and targets stored collection `orders`. Filters and results use application field names; direct driver calls use stored names such as `_id` and `customer_id`. Pass a session as the optional final options argument to `findOne`.
+
+A malformed input or returned document throws `MongoShapeValidationError`, which can be identified with `instanceof`. It reports the operation, phase, application path, reason, expected type and actual kind (plus a stored path when it differs). For example:
+
+```ts
+import { MongoShapeValidationError } from "mongoshape"
+
+try {
+  await db.shopOrders.findOne({ id: orderId })
+} catch (error) {
+  if (error instanceof MongoShapeValidationError) {
+    console.error(error.operation, error.phase, error.path, error.reason, error.expected, error.actual)
+  } else {
+    throw error
+  }
+}
+```
+
+## Verify the package
+
+Set `MONGODB_URI` to an isolated MongoDB replica set, then run:
+
+```sh
+MONGODB_URI='mongodb://127.0.0.1:27017/?replicaSet=rs0' npm test
+```
+
+The test builds and packs the package, installs that tarball in a fresh temporary ESM application with MongoDB 8, TypeScript 5.9 and matching Node types, compiles the consumer under strict settings, runs its emitted example and acceptance checks, checks package ranges and confirms a single application driver. Temporary app files are removed after the run.
