@@ -18,9 +18,25 @@ _Avoid_ calling a document a model instance.
 
 The application's single description of the fields and values it expects in a **Collection**. It describes the common structure behind reads, writes and queries, even when those operations use different subsets of fields.
 
+**Database schema**
+
+The application's set of **Collection definitions**, each named for use in the application. For example, `shopOrders` can refer to the **Collection** stored as `orders`.
+
+**Bound collection**
+
+A **Collection definition** paired with a particular database. The same **Database schema** can describe the orders in two databases, each with its own bound collection.
+
 **Field name mapping**
 
-The association between the name an application uses for a field and the name stored in a **Document**. For example, an order's application field `id` can correspond to the stored field `_id`.
+The pairing of an application name and a stored name for a field in a **Document**. For example, an order's application field `id` can correspond to the stored field `_id`.
+
+**Field path**
+
+The sequence of field names leading to a field in a **Document**. With **Field name mapping**, the application path `shipping.postalCode` and the stored path `shipping_address.postal_code` identify the same postal code.
+
+**Scalar field**
+
+A field that holds a single value such as an amount, date or identifier. Arrays and embedded **Documents** are separate kinds of fields.
 
 **Insert default**
 
@@ -48,7 +64,7 @@ A change to selected fields of an existing **Document**. Fields outside the chan
 
 **Projection**
 
-A selection of fields to include in or exclude from the returned **Documents**.
+A selection of fields to include in or exclude from the output **Documents**. In an **Aggregation pipeline**, a projection can also copy fields under new names.
 
 **Full read**
 
@@ -62,6 +78,22 @@ A read that checks the returned **Documents** against the shape expected for tha
 
 An ordered sequence of **Stages** that processes **Documents** to produce a result.
 
+**Pipeline branch**
+
+An **Aggregation pipeline** that continues an existing pipeline with additional **Stages**. For example, one branch can filter customer totals while another ranks all customers. Neither changes the original pipeline.
+
 **Stage**
 
 One operation in an **Aggregation pipeline**. The documents a stage emits determine which fields the next stage can use.
+
+**Group key**
+
+The value that determines which **Documents** belong to the same group. For example, grouping orders by customer gives each customer one group.
+
+**Accumulator**
+
+A calculation that combines the **Documents** in one group into a single value, such as a total amount or a count of orders.
+
+**Output alias**
+
+The name a **Stage** gives a copied field or an **Accumulator** result in both the application and the output **Document**. A copied **Document** keeps its inner **Field name mapping**.

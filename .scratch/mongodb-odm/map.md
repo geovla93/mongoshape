@@ -26,12 +26,19 @@ An implementation-ready specification for the first npm release of a MongoDB lib
 - [How do insert and read documents differ?](issues/06-document-shapes.md) — Insert defaults fill omitted values on creation. Optional fields allow missing keys and nullable fields allow `null`, independently.
 - [When should the library validate data?](issues/07-runtime-validation.md) — Always check typed inputs and returned documents without coercion. Reject extra input fields, omit extra output fields and report the first failure.
 - [How should developers declare a collection?](issues/08-collection-definition.md) — Use named constructors, optional stored names and chained modifiers. Explicitly declare the root ObjectId and infer insert and full read types from the field map.
+- [Which read and write operations belong in the first release?](issues/09-operation-coverage.md) — Support four reads including scalar `distinct`, plus single and multi-document inserts, updates and deletes. Require explicit conditions for changes under optional or nullable parents.
+- [How should applications use the MongoDB driver alongside the library?](issues/10-driver-integration.md) — Bind the whole schema to an application-owned `Db`. Pass sessions per operation, consume lazy reads as arrays or async iterables and preserve driver errors.
+- [What is the smallest useful typed aggregation pipeline?](issues/12-aggregation-coverage.md) — Support six repeatable stages. Infer group keys, sums, counts and projected aliases, then validate the final rows.
+- [How can an application adopt MongoShape while older orders lack declared fields?](issues/16-existing-orders.md) — Keep shipping optional for older orders and default it to `null` on insert. Adopt projections and status updates before all orders can pass a full read.
+- [How should field name mapping work across operations?](issues/17-field-name-mapping.md) — Resolve application names in the current document and report both paths when they differ. New aliases use literal names and copied documents keep their inner mappings.
+- [How should a typed query or write read at the call site?](issues/11-query-api.md) — Use plain MongoDB-shaped objects, inline projections and a final options argument. Empty filters target every document on multi-document updates and deletes.
+- [How should a pipeline expose fields after each stage?](issues/13-pipeline-api.md) — Chain stage methods from `aggregate({ session })`. Each stage offers the fields emitted by the previous stage, even when the caller saves the chain.
+- [Which forms of query reuse must preserve inference?](issues/15-query-reuse.md) — Ordinary functions can share filters, projections, stage arguments and pipelines. Preserve complete alternatives, check every possible filter and keep pipeline branches independent.
+- [What evidence will demonstrate the first release's guarantees?](issues/14-acceptance.md) — Test one npm tarball in a fresh application and an existing shop. Require exact type checks, editor review and real MongoDB results across the agreed version matrices.
 
 ## Fog
 
 ### Not yet specified
-
-- Any additional compatibility or adoption constraints that emerge when the proposed API is tried inside an existing TypeScript application.
 
 ## Out of scope
 
