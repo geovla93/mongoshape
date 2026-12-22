@@ -48,13 +48,7 @@ type RootKeys<S extends Shape> = {
 }[keyof S]
 type ValidRoot<S extends Shape> = [RootKeys<S>] extends [never]
   ? never
-  : {
-      [K in keyof S]: EffectiveName<Extract<K, string>, S[K]> extends "_id"
-        ? S[K] extends Field<"objectId">
-          ? unknown
-          : never
-        : unknown
-    }[keyof S]
+  : { [K in RootKeys<S>]: S[K] extends Field<"objectId"> ? unknown : never }
 type ValidCollectionName<N extends string> = BadName<N> extends true ? never : N
 
 interface Constructor<K extends FieldKind> {

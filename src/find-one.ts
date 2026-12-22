@@ -3,11 +3,12 @@ import { matchesField, type FieldShape, type DocumentOf, type FieldValueOf } fro
 
 type Filter<S extends FieldShape> = { readonly [K in keyof S]?: FieldValueOf<S[K]> }
 type FindOptions = { readonly session?: ClientSession }
-type Exact<T, Allowed> = T & Record<Exclude<keyof T, keyof Allowed>, never>
+type KeysOfUnion<T> = T extends unknown ? keyof T : never
+type Exact<T, Allowed> = T & Record<Exclude<KeysOfUnion<T>, keyof Allowed>, never>
 export type Bound<S extends FieldShape> = {
-  findOne<const F extends Filter<S>, const O extends FindOptions = FindOptions>(
+  findOne<const F extends Filter<S>, const O extends object>(
     filter: Exact<F, Filter<S>>,
-    options?: Exact<O, FindOptions>,
+    options?: O & FindOptions & NoInfer<Record<Exclude<KeysOfUnion<O>, keyof FindOptions>, never>>,
   ): Promise<DocumentOf<S> | null>
 }
 
@@ -101,9 +102,9 @@ export function createFindOne<S extends FieldShape>(
         }
       }
 
-      const mapped: Record<string, unknown> = {}
+      const mappedEntries: [string, unknown][] = []
       for (const [key, value] of Object.entries(filter)) {
-        const field = fields[key]
+        const field = Object.hasOwn(fields, key) ? fields[key] : undefined
         const candidate: unknown = value
         if (field === undefined)
           return inputError(key, "unknownField", "declared field", actualKind(candidate))
@@ -117,12 +118,15 @@ export function createFindOne<S extends FieldShape>(
               ? field.storedName
               : undefined,
           )
-        mapped[field.storedName ?? key] = candidate
+        mappedEntries.push([field.storedName ?? key, candidate])
       }
 
-      const raw = await native.findOne(mapped, options?.session ? { session: options.session } : {})
+      const raw = await native.findOne(
+        Object.fromEntries(mappedEntries),
+        options?.session ? { session: options.session } : {},
+      )
       if (raw === null) return null
-      const output: Record<string, unknown> = {}
+      const outputEntries: [string, unknown][] = []
       for (const [key, field] of Object.entries(fields)) {
         const stored = field.storedName ?? key
         if (!Object.hasOwn(raw, stored)) {
@@ -147,9 +151,9 @@ export function createFindOne<S extends FieldShape>(
             actual: actualKind(value),
             ...(stored === key ? {} : { storedPath: stored }),
           })
-        output[key] = value
+        outputEntries.push([key, value])
       }
-      return output as DocumentOf<S>
+      return Object.fromEntries(outputEntries) as DocumentOf<S>
     },
   }
 }

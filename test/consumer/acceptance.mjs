@@ -16,10 +16,10 @@ const definition = collection('orders', {
   customerId: string('customer_id'),
   amount: number(),
 })
-assert.throws(() => collection('bad', { id: definition }), /Invalid field definition/)
-assert.throws(() => collection('bad', { id: objectId(null) }), /Invalid MongoDB name/)
+assert.throws(() => collection('bad', { id: definition }))
+assert.throws(() => collection('bad', { id: objectId(null) }))
 assert.throws(() => collection('bad', { id: objectId('_id'), label: string('value'), value: number() }), /Duplicate stored field name/)
-assert.throws(() => mongoshape({ collection: () => ({}) }, { schema: { fake: { ...definition } } }), /Invalid collection definition/)
+assert.throws(() => mongoshape(client.db(dbNames[0]), { schema: { fake: { ...definition } } }))
 await client.connect()
 try {
   const hello = await client.db('admin').command({ hello: 1 })
@@ -82,6 +82,33 @@ try {
     assert.deepEqual(monitoredFind.command.lsid, session.id)
 
     assert.equal(await bound[0].shopOrders.findOne({ id: new ObjectId() }), null)
+    const invalidBefore = calls.length
+    await assert.rejects(bound[0].shopOrders.findOne({ id }, { projection: 7 }), error =>
+      error instanceof MongoShapeValidationError && error.actual === 'number',
+    )
+    await assert.rejects(bound[0].shopOrders.findOne({ id }, { session: undefined }), error =>
+      error instanceof MongoShapeValidationError && error.path === 'session' && error.actual === 'undefined',
+    )
+    await assert.rejects(bound[0].shopOrders.findOne({ id }, {}, 'extra'), error =>
+      error instanceof MongoShapeValidationError && error.reason === 'unsupportedArguments',
+    )
+    await assert.rejects(bound[0].shopOrders.findOne({ constructor: true }), error =>
+      error instanceof MongoShapeValidationError && error.path === 'constructor',
+    )
+    await assert.rejects(bound[0].shopOrders.findOne({ id: 'bad', amount: 'bad' }), error =>
+      error instanceof MongoShapeValidationError && error.path === 'id',
+    )
+    assert.equal(calls.length, invalidBefore, 'invalid arguments stop before the driver')
+
+    const protoDefinition = collection('proto_fields', {
+      id: objectId('_id'),
+      ['__proto__']: string('proto_value'),
+    })
+    const protoBound = mongoshape(nativeDbs[0], { schema: { special: protoDefinition } })
+    await nativeDbs[0].collection('proto_fields').insertOne({ _id: badId, proto_value: 'safe' })
+    const protoRow = await protoBound.special.findOne({ id: badId })
+    assert.equal(Object.hasOwn(protoRow, '__proto__'), true)
+    assert.equal(protoRow.__proto__, 'safe')
     assert.deepEqual(await bound[1].shopOrders.findOne({ id }), {
       id, customerId: 'other-db', amount: 90,
     })

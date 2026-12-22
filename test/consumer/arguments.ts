@@ -19,6 +19,19 @@ void bound.findOne(savedFilter)
 const savedOptions = { session: client.startSession(), projection: { amount: 1 } }
 // @ts-expect-error saved options with an extra key
 void bound.findOne({ id }, savedOptions)
+const branchFilter: { id: typeof id } | { id: typeof id; typo: true } = Math.random()
+  ? { id }
+  : { id, typo: true }
+// @ts-expect-error Extra key on one saved filter union member must be rejected.
+void bound.findOne(branchFilter)
+const branchOptions:
+  | { session: ReturnType<typeof client.startSession>; tag: "valid" }
+  | { session: ReturnType<typeof client.startSession>; projection: object; tag: "invalid" } =
+  Math.random()
+    ? { session: client.startSession(), tag: "valid" }
+    : { session: client.startSession(), projection: {}, tag: "invalid" }
+// @ts-expect-error Extra key on one saved options union member must be rejected.
+void bound.findOne({ id }, branchOptions)
 // @ts-expect-error collection instances are not fields
 collection("bad", { id: orders })
 // @ts-expect-error spreading a collection does not create a collection definition
