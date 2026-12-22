@@ -15,6 +15,6 @@
 
 ## Answer
 
-At `a71b727`, the frozen install, build and `git diff --check main..HEAD` passed. The installed ESM consumer passed all 54 tests against MongoDB Server 8.0.17 in an isolated single-node replica set. Verified versions were Node 24.18.0, pnpm 12.10.1, TypeScript 5.9.3, MongoDB driver 8.0.0, MongoDB Server 8.0.17 and Vitest 5.1.2. A follow-up test attempt with a fresh URI could not connect because the local replica set was unavailable.
+At `a71b727`, the frozen install, build and `git diff --check main..HEAD` passed. The installed ESM consumer passed all 54 tests against MongoDB Server 8.0.17 in an isolated single-node replica set. Verified versions were Node 24.18.0, pnpm 12.10.1, TypeScript 5.9.3, MongoDB driver 8.0.0, MongoDB Server 8.0.17 and Vitest 5.1.2. A repeat run at `6246cde` passed all 54 tests on a fresh replica set.
 
 Rerun with `pnpm install --frozen-lockfile` and `pnpm build`, then set `MONGODB_URI` to a fresh temporary single-node replica set URI and run `CI=true MONGODB_URI='<fresh replica set URI>' pnpm test`.
