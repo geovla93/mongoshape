@@ -1,52 +1,55 @@
+import type { Db } from "mongodb"
 import { ObjectId } from "mongodb"
 import { createFindOne, type Bound } from "./find-one.js"
 
-type Scalar = string | number | boolean | Date | ObjectId
-export type Field<T = unknown, Stored extends string = string> = {
-  readonly __value?: T
+const definition = Symbol("mongoshape.definition")
+type FieldKind = "string" | "number" | "objectId"
+type KindValue = { string: string; number: number; objectId: ObjectId }
+export interface Field<K extends FieldKind, Stored extends string | undefined = string | undefined> {
+  readonly [definition]: true
+  readonly kind: K
   readonly storedName: Stored
-  readonly kind: "string" | "number" | "objectId"
-  readonly isOptional: boolean
-  readonly isNullable: boolean
+  readonly optional: boolean
+  readonly nullable: boolean
   readonly defaultValue?: unknown
-  optional(): Field<T | undefined, Stored>
-  nullable(): Field<T | null, Stored>
-  default(value: Exclude<T, undefined> | (() => Exclude<T, undefined>)): Field<T, Stored>
 }
-interface Shape { [key: string]: Field<unknown, string> | Shape }
-type InferValue<F> = F extends Field<infer T, string> ? Exclude<T, undefined> : F extends Shape ? InferSelect<F> : never
-type RequiredKeys<S extends Shape> = { [K in keyof S]-?: S[K] extends Field<infer T, string> ? undefined extends T ? never : K : K }[keyof S]
-type InferSelect<S extends Shape> = { [K in RequiredKeys<S>]: InferValue<S[K]> } & { [K in Exclude<keyof S, RequiredKeys<S>>]?: InferValue<S[K]> }
-export type InferCollectionSelect<C> = C extends Collection<infer S> ? InferSelect<S> : never
-export type InferCollectionInput<C> = C extends Collection<infer S> ? Omit<InferSelect<S>, "id" | "_id"> & Partial<Pick<InferSelect<S>, Extract<keyof InferSelect<S>, "id" | "_id">>> : never
-const field = <T, N extends string>(kind: Field<T,N>["kind"], name: N): Field<T,N> => {
-  const f: any = { kind, storedName: name, isOptional: false, isNullable: false }
-  f.optional = () => Object.assign(Object.create(Object.getPrototypeOf(f)), f, { isOptional: true })
-  f.nullable = () => Object.assign(Object.create(Object.getPrototypeOf(f)), f, { isNullable: true })
-  f.default = (value: unknown) => Object.assign(Object.create(Object.getPrototypeOf(f)), f, { defaultValue: value })
-  return f
+type Shape = Readonly<Record<string, Field<FieldKind>>>
+interface CollectionShape { readonly [definition]: true; readonly fields: Shape; readonly name: string }
+type Value<F> = F extends Field<infer K> ? K extends FieldKind ? KindValue[K] : never : never
+type Infer<S extends Shape> = { -readonly [K in keyof S]: Value<S[K]> }
+export type InferCollectionSelect<C> = C extends Collection<infer F> ? Infer<F> : never
+export type InferCollectionInput<C> = C extends Collection<infer F> ? Omit<Infer<F>, "id" | "_id"> & Partial<Pick<Infer<F>, Extract<keyof Infer<F>, "id" | "_id">>> : never
+type ValidNames<S extends Record<string, unknown>> = { [K in keyof S]: K extends string ? K extends "" | `${string}.${string}` | `$${string}` | `${string}\0${string}` ? never : S[K] : never }
+
+function makeField<K extends FieldKind, N extends string | undefined>(kind: K, storedName: N): Field<K, N> {
+  return Object.freeze({ [definition]: true as const, kind, storedName, optional: false, nullable: false }) as Field<K, N>
 }
-const name = (n: string | undefined) => n ?? ""
-export const string = <N extends string = "">(storedName?: N) => field<string,N>("string", name(storedName) as N)
-export const number = <N extends string = "">(storedName?: N) => field<number,N>("number", name(storedName) as N)
-export const objectId = <N extends string = "">(storedName?: N) => field<ObjectId,N>("objectId", name(storedName) as N)
+export const string = <const N extends string | undefined = undefined>(storedName?: N): Field<"string", N | undefined> => makeField("string", storedName)
+export const number = <const N extends string | undefined = undefined>(storedName?: N): Field<"number", N | undefined> => makeField("number", storedName)
+export const objectId = <const N extends string | undefined = undefined>(storedName?: N): Field<"objectId", N | undefined> => makeField("objectId", storedName)
 
 export class Collection<S extends Shape> {
+  readonly [definition] = true as const
   constructor(readonly name: string, readonly fields: S) {
-    if (!name || name.includes(".") || name.startsWith("$") || name.includes("\0")) throw new TypeError("Invalid collection name")
-    const stored = new Set<string>(); let roots = 0
-    for (const [key, f] of Object.entries(fields)) {
-      if (!key || key.includes(".") || key.startsWith("$") || key.includes("\0")) throw new TypeError(`Invalid field name: ${key}`)
-      const n = (f as Field).storedName || key
-      if (!n || n.includes(".") || n.startsWith("$") || n.includes("\0")) throw new TypeError(`Invalid stored field name: ${n}`)
-      if (stored.has(n)) throw new TypeError(`Duplicate stored field name: ${n}`)
-      stored.add(n)
-      if (n === "_id") { roots++; if ((f as Field).kind !== "objectId" || (f as Field).isOptional || (f as Field).isNullable || "defaultValue" in f) throw new TypeError("Root _id must be a required ObjectId") }
+    validateName(name)
+    let roots = 0
+    const stored = new Set<string>()
+    for (const [key, value] of Object.entries(fields)) {
+      validateName(key); if (!(definition in value)) throw new TypeError("Invalid field definition")
+      const field = value
+      const target = field.storedName ?? key
+      validateName(target)
+      if (stored.has(target)) throw new TypeError("Duplicate stored field name")
+      stored.add(target)
+      if (target === "_id") { roots++; if (field.kind !== "objectId" || field.optional || field.nullable || field.defaultValue !== undefined) throw new TypeError("Root _id must be a required ObjectId") }
     }
-    if (roots !== 1) throw new TypeError("Collection definition must declare exactly one root ObjectId stored as _id")
+    if (roots !== 1) throw new TypeError("Collection definition requires one root ObjectId")
+    Object.freeze(this.fields)
+    Object.freeze(this)
   }
 }
-export function collection<const S extends Shape>(name: string, fields: S): Collection<S> { return new Collection(name, fields) }
+function validateName(value: string): void { if (!value || value.includes(".") || value.startsWith("$") || value.includes("\0")) throw new TypeError("Invalid MongoDB name") }
+export function collection<const N extends string, const S extends Shape>(name: N, fields: S & ValidNames<S>): Collection<S> { return new Collection(name, fields) }
 
 export class MongoShapeValidationError extends Error {
   readonly storedPath?: string
@@ -56,15 +59,14 @@ export class MongoShapeValidationError extends Error {
     if (storedPath !== undefined) this.storedPath = storedPath
   }
 }
-export function mongoshape<DB>(nativeDb: DB, options: { schema: Record<string, Collection<Shape>> }): Record<string, Bound<Shape>> {
-  const seen = new Set<string>()
+export function mongoshape<const S extends Readonly<Record<string, Collection<Shape>>>>(nativeDb: Db, options: { readonly schema: S }): { readonly [K in keyof S]: S[K] extends Collection<infer F> ? Bound<F> : never } {
+  const names = new Set<string>()
   const result: Record<string, Bound<Shape>> = Object.create(null) as Record<string, Bound<Shape>>
   for (const [key, def] of Object.entries(options.schema)) {
-    if (!(def instanceof Collection)) throw new TypeError(`Invalid collection definition: ${key}`)
-    if (seen.has(def.name)) throw new TypeError(`Duplicate stored collection: ${def.name}`)
-    seen.add(def.name)
-    const native = (nativeDb as { collection(name: string): import("mongodb").Collection }).collection(def.name)
-    result[key] = createFindOne(def.fields, native)
+    if (!def || def[definition] !== true || !(def instanceof Collection)) throw new TypeError(`Invalid collection definition: ${key}`)
+    if (names.has(def.name)) throw new TypeError(`Duplicate stored collection: ${def.name}`)
+    names.add(def.name)
+    result[key] = createFindOne(def.fields, nativeDb.collection(def.name))
   }
-  return result
+  return Object.freeze(result) as { readonly [K in keyof S]: S[K] extends Collection<infer F> ? Bound<F> : never }
 }
