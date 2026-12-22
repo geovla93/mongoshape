@@ -64,7 +64,11 @@ export class Field<
   nullable(): Field<K, Stored, Value, Optional, true, HasDefault, Children> {
     return new Field(this.kind, this.storedName, this.choices, this.children, this.isOptional, true, this.hasDefault, this.defaultValue)
   }
-  default<D extends FieldInsertValue<K, Value, Children> | (Nullable extends true ? null : never)>(value: D | (() => D)): Field<K, Stored, Value, Optional, Nullable, true, Children> {
+  default<
+    D extends FieldInsertValue<K, Value, Children> | (Nullable extends true ? null : never),
+  >(
+    value: D | (() => D),
+  ): Field<K, Stored, Value, Optional, Nullable, true, Children> {
     return new Field(this.kind, this.storedName, this.choices, this.children, this.isOptional, this.isNullable, true, value)
   }
 }

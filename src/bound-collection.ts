@@ -130,14 +130,30 @@ const ownDataSnapshot = (
   const snapshot: Record<string, unknown> = Object.create(null) as Record<string, unknown>
   for (const key of ownKeys(value)) {
     if (typeof key !== "string") {
-      throw new MongoShapeValidationError({ operation, phase, path: label, reason: "unsupportedKey", expected: "string keys", actual: "symbol", ...(storedPath ? { storedPath } : {}) })
+      throw new MongoShapeValidationError({
+        operation,
+        phase,
+        path: label,
+        reason: "unsupportedKey",
+        expected: "string keys",
+        actual: "symbol",
+        ...(storedPath ? { storedPath } : {}),
+      })
     }
     const descriptor = Object.getOwnPropertyDescriptor(value, key)
     if (!descriptor || !("value" in descriptor)) {
       const path = label === "input" ? key : `${label}.${key}`
       const mapped = fields?.[key]?.storedName ?? key
       const fullStored = storedPath ? `${storedPath}.${mapped}` : mapped
-      throw new MongoShapeValidationError({ operation, phase, path, reason: "invalidInput", expected: "data property", actual: "accessor", ...(fullStored === path ? {} : { storedPath: fullStored }) })
+      throw new MongoShapeValidationError({
+        operation,
+        phase,
+        path,
+        reason: "invalidInput",
+        expected: "data property",
+        actual: "accessor",
+        ...(fullStored === path ? {} : { storedPath: fullStored }),
+      })
     }
     snapshot[key] = descriptor.value
   }
@@ -194,7 +210,14 @@ function validateStoredDocument<S extends FieldShape>(
   }
   return Object.fromEntries(outputEntries) as DocumentOf<S>
 }
-function validateFieldValue(field: FieldShape[string], value: unknown, key: string, stored: string, operation: string, phase: "input" | "result"): unknown {
+function validateFieldValue(
+  field: FieldShape[string],
+  value: unknown,
+  key: string,
+  stored: string,
+  operation: string,
+  phase: "input" | "result",
+): unknown {
   if (field.kind === "object" && field.children) {
     if (!plainRecord(value)) throw typeMismatch(operation, phase, key, stored, "object", actualKind(value))
     return validateStoredDocument(field.children, value, operation, phase, key, stored)
@@ -219,7 +242,14 @@ function preflightDocument(
   for (const key of Object.keys(snapshot)) {
     if (!Object.hasOwn(fields, key)) {
       const path = joinPath(pathPrefix, key)
-      throw new MongoShapeValidationError({ operation, phase, path, reason: "unknownField", expected: "declared field", actual: actualKind(snapshot[key]) })
+      throw new MongoShapeValidationError({
+        operation,
+        phase,
+        path,
+        reason: "unknownField",
+        expected: "declared field",
+        actual: actualKind(snapshot[key]),
+      })
     }
   }
   const copy: Record<string, unknown> = Object.create(null) as Record<string, unknown>
@@ -229,7 +259,15 @@ function preflightDocument(
     const storedPath = joinPath(storedPrefix, stored)
     if (!Object.hasOwn(snapshot, key)) {
       if (field.hasDefault || field.isOptional || field.isNullable || (!pathPrefix && (field.storedName ?? key) === "_id")) continue
-      throw new MongoShapeValidationError({ operation, phase, path, reason: "missingField", expected: field.kind, actual: "missing", ...(storedPath === path ? {} : { storedPath }) })
+      throw new MongoShapeValidationError({
+        operation,
+        phase,
+        path,
+        reason: "missingField",
+        expected: field.kind,
+        actual: "missing",
+        ...(storedPath === path ? {} : { storedPath }),
+      })
     }
     const value = snapshot[key]
     if (value === null && field.isNullable) {
@@ -268,23 +306,47 @@ function prepareDocument(
 ): Record<string, unknown> {
   const output: Record<string, unknown> = Object.create(null) as Record<string, unknown>
   for (const [key, field] of Object.entries(fields)) {
-    const path = pathPrefix ? `${pathPrefix}.${key}` : key
+    const path = joinPath(pathPrefix, key)
     const stored = field.storedName ?? key
-    const storedPath = storedPrefix ? `${storedPrefix}.${stored}` : stored
+    const storedPath = joinPath(storedPrefix, stored)
     if (!Object.hasOwn(input, key)) {
       if (field.hasDefault) {
         let raw = field.defaultValue
         if (typeof raw === "function") {
           if (raw.constructor?.name === "AsyncFunction") {
-            throw new MongoShapeValidationError({ operation, phase: "default", path, reason: "invalidDefault", expected: "synchronous default", actual: "async factory", ...(storedPath === path ? {} : { storedPath }) })
+            throw new MongoShapeValidationError({
+              operation,
+              phase: "default",
+              path,
+              reason: "invalidDefault",
+              expected: "synchronous default",
+              actual: "async factory",
+              ...(storedPath === path ? {} : { storedPath }),
+            })
           }
           if (raw.length !== 0) {
-            throw new MongoShapeValidationError({ operation, phase: "default", path, reason: "invalidDefault", expected: "zero-argument synchronous factory", actual: "factory with required arguments", ...(storedPath === path ? {} : { storedPath }) })
+            throw new MongoShapeValidationError({
+              operation,
+              phase: "default",
+              path,
+              reason: "invalidDefault",
+              expected: "zero-argument synchronous factory",
+              actual: "factory with required arguments",
+              ...(storedPath === path ? {} : { storedPath }),
+            })
           }
           raw = (raw as () => unknown)()
           if (raw instanceof Promise) {
             void raw.catch(() => {})
-            throw new MongoShapeValidationError({ operation, phase: "default", path, reason: "invalidDefault", expected: "synchronous default", actual: "promise", ...(storedPath === path ? {} : { storedPath }) })
+            throw new MongoShapeValidationError({
+              operation,
+              phase: "default",
+              path,
+              reason: "invalidDefault",
+              expected: "synchronous default",
+              actual: "promise",
+              ...(storedPath === path ? {} : { storedPath }),
+            })
           }
         }
         const checked = preflightDocument({ [key]: field } as FieldShape, { [key]: raw }, operation, "default", pathPrefix, storedPrefix)
@@ -298,7 +360,9 @@ function prepareDocument(
     }
     const value = input[key]
     if (value === null) output[stored] = null
-    else if (field.kind === "object" && field.children && plainRecord(value)) output[stored] = prepareDocument(field.children, value, operation, path, storedPath)
+    else if (field.kind === "object" && field.children && plainRecord(value)) {
+      output[stored] = prepareDocument(field.children, value, operation, path, storedPath)
+    }
     else output[stored] = value
   }
   return output

@@ -81,14 +81,31 @@ export const decimal128 = constructor("decimal128")
 export const binary = constructor("binary")
 export const uuid = constructor("uuid")
 export function object<const S extends Shape>(fields: S & ValidFields<S>): Field<"object", undefined, ObjectDocument<S>, false, false, false, S>
-export function object<const N extends string, const S extends Shape>(storedName: N & ValidCollectionName<N>, fields: S & ValidFields<S>): Field<"object", N, ObjectDocument<S>, false, false, false, S>
-export function object(first: string | Shape, second?: Shape): Field<"object", string | undefined, Record<string, unknown>, false, false, false, Shape> {
+export function object<const N extends string, const S extends Shape>(
+  storedName: N & ValidCollectionName<N>,
+  fields: S & ValidFields<S>,
+): Field<"object", N, ObjectDocument<S>, false, false, false, S>
+export function object(
+  first: string | Shape,
+  second?: Shape,
+): Field<"object", string | undefined, Record<string, unknown>, false, false, false, Shape> {
   if (typeof first !== "string" && second !== undefined) throw new TypeError("object expects a field map or stored name followed by a field map")
   const fields = (typeof first === "string" ? second : first) as Shape
-  if (!fields || typeof fields !== "object" || Array.isArray(fields) || (Object.getPrototypeOf(fields) !== Object.prototype && Object.getPrototypeOf(fields) !== null)) throw new TypeError("object requires a plain field map")
+  const prototype = fields && typeof fields === "object" ? Object.getPrototypeOf(fields) : undefined
+  if (!fields || typeof fields !== "object" || Array.isArray(fields) || (prototype !== Object.prototype && prototype !== null)) {
+    throw new TypeError("object requires a plain field map")
+  }
   validateFieldMap(fields)
   const snapshot = Object.freeze(Object.fromEntries(Object.entries(fields))) as Shape
-  return new Field("object", typeof first === "string" ? first : undefined, undefined, snapshot) as Field<"object", string | undefined, Record<string, unknown>, false, false, false, Shape>
+  return new Field("object", typeof first === "string" ? first : undefined, undefined, snapshot) as Field<
+    "object",
+    string | undefined,
+    Record<string, unknown>,
+    false,
+    false,
+    false,
+    Shape
+  >
 }
 export function oneOf<const Values extends readonly [string, ...string[]]>(
   values: Values,
