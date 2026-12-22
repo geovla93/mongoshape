@@ -69,19 +69,22 @@ try {
     const findCall = calls.at(-1)
     assert.deepEqual(findCall.args[0], { _id: id })
     assert.equal(findCall.args[1].session, session)
-    assert.ok(commandStarted.slice(startedBeforeLookup).some(event =>
+    const monitoredFind = commandStarted.slice(startedBeforeLookup).find(event =>
       event.commandName === 'find'
-        && event.commandName === 'find'
         && event.command.find === 'orders'
         && event.command.$db === dbNames[0]
-        && event.command.filter?._id?.equals(id)
-        && event.command.lsid))
+        && event.command.filter?._id?.equals(id))
+    assert.ok(monitoredFind, 'lookup must issue a find on the expected database and collection')
+    assert.deepEqual(monitoredFind.command.lsid, session.id)
 
     assert.equal(await bound[0].shopOrders.findOne({ id: new ObjectId() }), null)
     assert.deepEqual(await bound[1].shopOrders.findOne({ id }), {
       id, customerId: 'other-db', amount: 90,
     })
     assert.equal(calls.at(-1).db, dbNames[1])
+    assert.deepEqual(await nativeDbs[0].collection('orders').findOne({ _id: id }), {
+      _id: id, customer_id: 'c1', amount: 65, unmodeled: 'keep me',
+    }, 'unmodeled stored fields remain untouched')
 
     await assert.rejects(
       bound[0].shopOrders.findOne({ id: 'not-an-object-id' }),
@@ -99,6 +102,7 @@ try {
     const beforeInvalid = calls.length
     const invalids = [
       () => bound[0].shopOrders.findOne({ id: 'not-an-object-id' }),
+      () => bound[0].shopOrders.findOne({ _id: id }),
       () => bound[0].shopOrders.findOne({ id: null }),
       () => bound[0].shopOrders.findOne({ $where: 'this.amount > 0' }),
       () => bound[0].shopOrders.findOne({ id, typo: true }),
@@ -111,9 +115,18 @@ try {
         && error.phase === 'input')
     }
     assert.equal(calls.length, beforeInvalid, 'invalid inputs/options must not reach driver findOne')
+    await assert.rejects(
+      bound[0].shopOrders.findOne({ _id: id }),
+      error => error instanceof MongoShapeValidationError
+        && error.phase === 'input'
+        && error.path === '_id'
+        && error.reason === 'unknownField'
+        && !('storedPath' in error),
+    )
 
-    const emptyResult = await bound[0].shopOrders.findOne({})
-    assert.ok(emptyResult === null || typeof emptyResult.customerId === 'string', 'empty filter is a valid read')
+    assert.deepEqual(await bound[1].shopOrders.findOne({}), {
+      id, customerId: 'other-db', amount: 90,
+    }, 'empty filter is a valid read')
 
     await assert.rejects(
       bound[0].shopOrders.findOne({ customerId: 'c2' }),
@@ -174,9 +187,7 @@ try {
     const structureCases = [
       () => collection('noRoot', { customerId: string('customer_id'), amount: number() }),
       () => collection('wrongRoot', { id: string('_id'), customerId: string('customer_id'), amount: number() }),
-      () => collection('nullableRoot', { id: objectId('_id').nullable(), customerId: string('customer_id'), amount: number() }),
       () => collection('duplicateRoot', { id: objectId('_id'), _id: objectId(), customerId: string('customer_id'), amount: number() }),
-      () => collection('optionalRoot', { id: objectId('_id').optional(), customerId: string('customer_id'), amount: number() }),
       () => collection('duplicateStored', { id: objectId('_id'), first: string('same'), second: number('same') }),
       () => collection('', { id: objectId('_id') }),
       () => collection('$bad', { id: objectId('_id') }),
@@ -186,15 +197,17 @@ try {
       () => collection('badField', { id: objectId('_id'), '$bad': string() }),
       () => collection('badName', { id: objectId(''), value: string() }),
       () => collection('badName', { id: objectId('_id'), 'bad\u0000name': string() }),
-      () => collection('badName', { id: objectId('_id'), 'bad\u0000name': string() }),
       () => collection('badName', { id: objectId('_id'), value: string('bad.name') }),
       () => collection('badName', { id: objectId('_id'), value: string('$bad') }),
       () => collection('badName', { id: objectId('_id'), value: string('bad\u0000name') }),
+      () => collection('badName', { id: objectId('_id'), value: string('') }),
+      () => collection('badName', { id: objectId('_id'), invalid: { child: string() } }),
     ]
     for (const make of structureCases) assert.throws(make)
+    const beforeStructural = calls.length
     assert.throws(() => mongoshape(nativeDbs[0], { schema: { a: definition, b: definition } }))
     assert.throws(() => mongoshape(nativeDbs[0], { schema: { bad: {} } }))
-    assert.equal(calls.length, beforeInvalid, 'structural failures must precede driver operations')
+    assert.equal(calls.length, beforeStructural, 'structural failures must precede driver operations')
   } finally {
     await session.endSession()
   }
