@@ -337,6 +337,19 @@ describe("installed application on a replica set", () => {
     } finally { insertSpy.mockRestore() }
   })
 
+  it("reports mapped paths for nested default accessors and hidden symbol keys", async () => {
+    const accessor = Object.defineProperty({}, "postalCode", { enumerable: true, get() { return "x" } })
+    const symbolValue = { postalCode: "x", [Symbol("hidden")]: true }
+    for (const [value, reason] of [[accessor, "invalidInput"], [symbolValue, "unsupportedKey"]]) {
+      const definition = api.collection(`bad_nested_default_${reason}`, {
+        id: api.objectId("_id"), customerId: api.string(), amount: api.number(),
+        billing: api.object("billing_address", { postalCode: api.string("postal_code") }).default(() => value),
+      })
+      const db = api.mongoshape(first, { schema: { shop: definition } }).shop
+      await expect(db.insertOne({ customerId: "bad", amount: 1 })).rejects.toMatchObject({ phase: "default", path: reason === "invalidInput" ? "billing.postalCode" : "billing", reason, storedPath: reason === "invalidInput" ? "billing_address.postal_code" : "billing_address" })
+    }
+  })
+
   it("runs factories once per omission and prepares independent mutable address values", async () => {
     let runs = 0
     const definition = api.collection("fresh_defaults", {
