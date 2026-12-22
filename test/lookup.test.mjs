@@ -433,6 +433,32 @@ describe("installed application on a replica set", () => {
     } finally { insertSpy.mockRestore() }
   })
 
+  it("copies only Binary bytes through position and rejects invalid factories before writes", async () => {
+    const binary = new api.Binary()
+    binary.put(7)
+    expect(binary.buffer.length).toBeGreaterThan(binary.position)
+    for (const [factory, actual] of [[async () => "open", "async factory"], [(value) => value, "factory with required arguments"]]) {
+      const definition = api.collection(`invalid_factory_${actual.replaceAll(" ", "_")}`, {
+        id: api.objectId("_id"), customerId: api.string(), amount: api.number(), status: api.string().default(factory),
+      })
+      const db = api.mongoshape(first, { schema: { shop: definition } }).shop
+      const spy = vi.spyOn(api.Collection.prototype, "insertOne")
+      try {
+        await expect(db.insertOne({ customerId: "bad", amount: 1 })).rejects.toMatchObject({ phase: "default", reason: "invalidDefault", actual })
+        expect(spy).not.toHaveBeenCalled()
+      } finally { spy.mockRestore() }
+    }
+    const definition = api.collection("binary_position_default", { id: api.objectId("_id"), customerId: api.string(), amount: api.number(), payload: api.binary().default(binary) })
+    const db = api.mongoshape(first, { schema: { shop: definition } }).shop
+    const spy = vi.spyOn(api.Collection.prototype, "insertOne")
+    try {
+      await db.insertOne({ customerId: "binary", amount: 1 })
+      const payload = spy.mock.calls[0][0].payload
+      expect(payload.position).toBe(1)
+      expect([...payload.value()]).toEqual([7])
+    } finally { spy.mockRestore() }
+  })
+
   it("reports mapped nested result paths and omits undeclared stored keys", async () => {
     const address = { postalCode: api.string("postal_code") }
     const definition = api.collection("address_result", {

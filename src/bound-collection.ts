@@ -244,7 +244,7 @@ function preflightDocument(
     if (!matchesField(field.kind, value, field.choices)) {
       throw new MongoShapeValidationError({ operation, phase, path, reason: "typeMismatch", expected: field.kind, actual: actualKind(value), ...(storedPath === path ? {} : { storedPath }) })
     }
-    copy[key] = value
+      copy[key] = phase === "default" ? cloneDefault(field, value) : value
   }
   return copy
 }
@@ -252,18 +252,10 @@ function preflightDocument(
 function cloneDefault(field: FieldShape[string], value: unknown): unknown {
   if (value === null || typeof value !== "object") return value
   if (field.kind === "date" && value instanceof Date) return new Date(value.getTime())
-  if (field.kind === "objectId" && value instanceof ObjectId) return new ObjectId(value)
-  if (field.kind === "decimal128" && value instanceof Decimal128) return Decimal128.fromString(value.toString())
-  if (field.kind === "binary" && value instanceof Binary) return new Binary(Buffer.from(value.buffer), value.sub_type)
-  if (field.kind === "uuid" && value instanceof UUID) return new UUID(value)
-  if (field.kind === "object" && field.children && plainRecord(value)) {
-    const copy: Record<string, unknown> = Object.create(null) as Record<string, unknown>
-    for (const [key, childValue] of Object.entries(value)) {
-      const child = field.children[key]
-      copy[key] = child ? cloneDefault(child, childValue) : childValue
-    }
-    return copy
-  }
+  if (field.kind === "objectId" && value instanceof ObjectId) return new ObjectId(Buffer.from(value.id))
+  if (field.kind === "decimal128" && value instanceof Decimal128) return new Decimal128(Buffer.from(value.bytes))
+  if (field.kind === "binary" && value instanceof Binary) return new Binary(Buffer.from(value.buffer.subarray(0, value.position)), value.sub_type)
+  if (field.kind === "uuid" && value instanceof UUID) return new UUID(Buffer.from(value.id))
   return value
 }
 
@@ -283,20 +275,23 @@ function prepareDocument(
       if (field.hasDefault) {
         let raw = field.defaultValue
         if (typeof raw === "function") {
+          if (raw.constructor?.name === "AsyncFunction") {
+            throw new MongoShapeValidationError({ operation, phase: "default", path, reason: "invalidDefault", expected: "synchronous default", actual: "async factory", ...(storedPath === path ? {} : { storedPath }) })
+          }
           if (raw.length !== 0) {
             throw new MongoShapeValidationError({ operation, phase: "default", path, reason: "invalidDefault", expected: "zero-argument synchronous factory", actual: "factory with required arguments", ...(storedPath === path ? {} : { storedPath }) })
           }
           raw = (raw as () => unknown)()
-          if (raw !== null && typeof raw === "object" && typeof (raw as { then?: unknown }).then === "function") {
+          if (raw instanceof Promise) {
+            void raw.catch(() => {})
             throw new MongoShapeValidationError({ operation, phase: "default", path, reason: "invalidDefault", expected: "synchronous default", actual: "promise", ...(storedPath === path ? {} : { storedPath }) })
           }
         }
         const checked = preflightDocument({ [key]: field } as FieldShape, { [key]: raw }, operation, "default", pathPrefix, storedPrefix)
         const preparedValue = checked[key]
-        const cloned = cloneDefault(field, preparedValue)
-        output[stored] = field.kind === "object" && field.children && plainRecord(cloned)
-          ? prepareDocument(field.children, cloned, operation, path, storedPath)
-          : cloned
+        output[stored] = field.kind === "object" && field.children && plainRecord(preparedValue)
+          ? prepareDocument(field.children, preparedValue, operation, path, storedPath)
+          : preparedValue
       } else if ((!pathPrefix && stored === "_id") || field.isOptional) continue
       else if (field.isNullable) output[stored] = null
       continue
