@@ -4,7 +4,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 - [ ] An isolated Node application installs a local npm tarball of `mongoshape` with driver 8, uses only public imports and runs the lookup against a real MongoDB replica set. The package declares Node `^22.24.0 || ^24.0.0 || ^26.0.0` and driver peer `^7.6.0 || ^8.0.0`. The application owns the client, database and single driver installation.
 - [ ] Document fresh and existing installations, upgrading unsupported versions and using the driver directly with stored names. Compile at ES2022 with matching Node types, strict checking, exact optional properties, checked indexed access and full declaration checking.
