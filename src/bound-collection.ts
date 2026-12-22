@@ -139,59 +139,73 @@ function validateStoredDocument<S extends FieldShape>(
   raw: Record<string, unknown>,
   operation: string,
   phase: "input" | "default" | "result",
+  prefix = "",
+  storedPrefix = "",
 ): DocumentOf<S> {
   const outputEntries: [string, unknown][] = []
+  if (phase !== "result") {
+    for (const key of Object.keys(raw)) {
+      if (!Object.hasOwn(fields, key)) {
+        const path = prefix ? `${prefix}.${key}` : key
+        inputError(path, "unknownField", "declared field", actualKind(raw[key]), undefined, operation)
+      }
+    }
+  }
   for (const [key, field] of Object.entries(fields)) {
     const stored = field.storedName ?? key
-    if (!Object.hasOwn(raw, stored)) {
-      if (field.isOptional) continue
-      if (phase === "input" && field.hasDefault) {
+    const path = prefix ? `${prefix}.${key}` : key
+    const fullStored = storedPrefix ? `${storedPrefix}.${stored}` : stored
+    const sourceKey = phase === "result" ? stored : key
+    if (!Object.hasOwn(raw, sourceKey)) {
+      if (phase !== "result" && field.hasDefault) {
         const def = typeof field.defaultValue === "function" ? (field.defaultValue as () => unknown)() : field.defaultValue
-        const value = validateFieldValue(field, def, key, stored, operation, "default")
+        const value = validateFieldValue(field, def, path, fullStored, operation, "default")
         outputEntries.push([stored, value])
         continue
       }
-      if (phase === "input" && field.isNullable) {
+      if (phase !== "result" && field.isNullable) {
         outputEntries.push([stored, null])
         continue
       }
+      if (field.isOptional) continue
       throw new MongoShapeValidationError({
         operation,
         phase,
-        path: key,
+        path,
         reason: "missingField",
         expected: field.kind,
         actual: "missing",
-        ...(stored === key ? {} : { storedPath: stored }),
+        ...(fullStored === path ? {} : { storedPath: fullStored }),
       })
     }
-    const value: unknown = raw[stored]
+    const value: unknown = raw[sourceKey]
     if (value === null && field.isNullable) {
       outputEntries.push([phase === "result" ? key : stored, null])
       continue
     }
-    const checked = validateFieldValue(field, value, key, stored, operation, phase)
+    const checked = validateFieldValue(field, value, path, fullStored, operation, phase)
     outputEntries.push([phase === "result" ? key : stored, checked])
   }
   return Object.fromEntries(outputEntries) as DocumentOf<S>
 }
 function validateFieldValue(field: FieldShape[string], value: unknown, key: string, stored: string, operation: string, phase: "input" | "result" | "default"): unknown {
-    if (field.kind === "object" && field.children && plainRecord(value)) {
-      const nested = validateStoredDocument(field.children, value, operation, phase === "default" ? "input" : phase)
-      return nested
-    }
-    if (!matchesField(field.kind, value, field.choices)) {
-      throw new MongoShapeValidationError({
-        operation,
-        phase,
-        path: key,
-        reason: "typeMismatch",
-        expected: field.kind,
-        actual: actualKind(value),
-        ...(stored === key ? {} : { storedPath: stored }),
-      })
-    }
-    return value
+  if (value === null && field.isNullable) return null
+  if (field.kind === "object" && field.children) {
+    if (!plainRecord(value)) throw new MongoShapeValidationError({ operation, phase, path: key, reason: "typeMismatch", expected: "object", actual: actualKind(value), ...(stored === key ? {} : { storedPath: stored }) })
+    return validateStoredDocument(field.children, value, operation, phase, key, stored)
+  }
+  if (!matchesField(field.kind, value, field.choices)) {
+    throw new MongoShapeValidationError({
+      operation,
+      phase,
+      path: key,
+      reason: "typeMismatch",
+      expected: field.kind,
+      actual: actualKind(value),
+      ...(stored === key ? {} : { storedPath: stored }),
+    })
+  }
+  return value
 }
 
 export function createBoundCollection<S extends FieldShape>(
@@ -224,15 +238,12 @@ export function createBoundCollection<S extends FieldShape>(
         const field = Object.hasOwn(fields, key) ? fields[key] : undefined
         const candidate = supplied[key]
         if (!field) return inputError(key, "unknownField", "declared field", actualKind(candidate), undefined, "insertOne")
-        if (!matchesField(field.kind, candidate, field.choices)) {
-          inputError(
-            key,
-            "typeMismatch",
-            field.kind,
-            actualKind(candidate),
-            field.storedName && field.storedName !== key ? field.storedName : undefined,
-            "insertOne",
-          )
+        validateFieldValue(field, candidate, key, field.storedName ?? key, "insertOne", "input")
+      }
+      for (const [key, field] of Object.entries(fields)) {
+        if (Object.hasOwn(supplied, key) || (field.storedName ?? key) === "_id") continue
+        if (!field.hasDefault && !field.isOptional && !field.isNullable) {
+          inputError(key, "missingField", field.kind, "missing", field.storedName === key ? undefined : field.storedName, "insertOne")
         }
       }
       for (const [key, field] of Object.entries(fields)) {
@@ -262,7 +273,6 @@ export function createBoundCollection<S extends FieldShape>(
       id ??= new ObjectId()
       if (!hasRootId) entries.push(["_id", id])
       const document = Object.fromEntries(entries)
-      validateStoredDocument(fields, document, "insertOne", "input")
       const result = session
         ? await native.insertOne(document, { session })
         : await native.insertOne(document)
@@ -296,6 +306,7 @@ export function createBoundCollection<S extends FieldShape>(
         const candidate: unknown = value
         if (field === undefined)
           return inputError(key, "unknownField", "declared field", actualKind(candidate))
+        if (field.kind === "object") inputError(key, "unsupportedFilter", "scalar field", actualKind(candidate), field.storedName ?? key, "findOne")
         if (!matchesField(field.kind, candidate, field.choices))
           inputError(
             key,

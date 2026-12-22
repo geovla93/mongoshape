@@ -179,6 +179,109 @@ describe("installed application on a replica set", () => {
     })
   })
 
+  it("reuses mapped address fields on insert and full read", async () => {
+    const address = { postalCode: api.string("postal_code") }
+    const addressOrders = api.collection("address_orders", {
+      id: api.objectId("_id"), customerId: api.string("customer_id"), amount: api.number(),
+      status: api.oneOf(["open", "paid"]).default("open"),
+      shipping: api.object("shipping_address", address).nullable().optional().default(null),
+      billing: api.object(address),
+    })
+    const db = api.mongoshape(first, { schema: { shop: addressOrders } }).shop
+    const inserted = await db.insertOne({ customerId: "address-c1", amount: 45, billing: { postalCode: "B1" } })
+    expect(await first.collection("address_orders").findOne({ _id: inserted })).toMatchObject({
+      status: "open", shipping_address: null, billing: { postal_code: "B1" },
+    })
+    const row = await db.findOne({ id: inserted })
+    expect(row).toMatchObject({ status: "open", shipping: null, billing: { postalCode: "B1" } })
+    expect(await db.insertOne({ customerId: "address-c2", amount: 46, status: "paid", billing: { postalCode: "B2" }, shipping: { postalCode: "S2" } })).toBeInstanceOf(api.ObjectId)
+  })
+
+  it("checks supplied nested input before invoking any insert default", async () => {
+    let runs = 0
+    const addressOrders = api.collection("address_preflight", {
+      id: api.objectId("_id"), customerId: api.string("customer_id"), amount: api.number(),
+      status: api.oneOf(["open", "paid"]).default(() => { runs++; return "open" }),
+      billing: api.object({ postalCode: api.string("postal_code") }),
+    })
+    const db = api.mongoshape(first, { schema: { shop: addressOrders } }).shop
+    const before = commands.length
+    const error = await validationError(db.insertOne({ customerId: "bad", amount: 1, billing: { postalCode: 42 } }))
+    expect(error.path).toBe("billing.postalCode")
+    expect(error.storedPath).toBe("billing.postal_code")
+    expect(runs).toBe(0)
+    expect(commands.slice(before).filter(command => command.commandName === "insert")).toHaveLength(0)
+  })
+
+  it("keeps optional nullable absence distinct from null and rejects object filters", async () => {
+    const address = { postalCode: api.string("postal_code") }
+    const definition = api.collection("address_optional", {
+      id: api.objectId("_id"), customerId: api.string(), amount: api.number(),
+      shipping: api.object("shipping_address", address).nullable().optional(),
+      billing: api.object(address),
+    })
+    const db = api.mongoshape(first, { schema: { shop: definition } }).shop
+    const absentId = await db.insertOne({ customerId: "absent", amount: 1, billing: { postalCode: "A" } })
+    const nullId = await db.insertOne({ customerId: "null", amount: 2, billing: { postalCode: "B" }, shipping: null })
+    expect(await first.collection("address_optional").findOne({ _id: absentId })).not.toHaveProperty("shipping_address")
+    expect(await db.findOne({ id: absentId })).not.toHaveProperty("shipping")
+    expect(await db.findOne({ id: nullId })).toHaveProperty("shipping", null)
+    await expect(db.findOne({ billing: { postalCode: "A" } })).rejects.toMatchObject({ reason: "unsupportedFilter", phase: "input" })
+  })
+
+  it("rejects an invalid factory result before any write with default phase", async () => {
+    const definition = api.collection("bad_default", {
+      id: api.objectId("_id"), customerId: api.string(), amount: api.number(),
+      status: api.oneOf(["open", "paid"]).default(() => "pending"),
+    })
+    const db = api.mongoshape(first, { schema: { shop: definition } }).shop
+    const before = commands.length
+    const error = await validationError(db.insertOne({ customerId: "invalid-default", amount: 4 }))
+    expect(error.phase).toBe("default")
+    expect(error.path).toBe("status")
+    expect(commands.slice(before).filter(command => command.commandName === "insert")).toHaveLength(0)
+  })
+
+  it("runs factories once per omission and prepares independent mutable address values", async () => {
+    let runs = 0
+    const definition = api.collection("fresh_defaults", {
+      id: api.objectId("_id"), customerId: api.string(), amount: api.number(),
+      shipping: api.object({ postalCode: api.string("postal_code") }).default(() => {
+        runs++
+        return { postalCode: `P${runs}` }
+      }),
+    })
+    const db = api.mongoshape(first, { schema: { shop: definition } }).shop
+    const one = await db.insertOne({ customerId: "one", amount: 1 })
+    const two = await db.insertOne({ customerId: "two", amount: 2 })
+    expect(runs).toBe(2)
+    const firstAddress = (await db.findOne({ id: one })).shipping
+    const secondAddress = (await db.findOne({ id: two })).shipping
+    expect(firstAddress).toEqual({ postalCode: "P1" })
+    expect(secondAddress).toEqual({ postalCode: "P2" })
+    firstAddress.postalCode = "mutated"
+    expect((await db.findOne({ id: two })).shipping.postalCode).toBe("P2")
+  })
+
+  it("reports mapped nested result paths and omits undeclared stored keys", async () => {
+    const address = { postalCode: api.string("postal_code") }
+    const definition = api.collection("address_result", {
+      id: api.objectId("_id"), customerId: api.string("customer_id"), amount: api.number(),
+      billing: api.object(address),
+    })
+    const db = api.mongoshape(first, { schema: { shop: definition } }).shop
+    const validId = new api.ObjectId()
+    const invalidId = new api.ObjectId()
+    await first.collection("address_result").insertMany([
+      { _id: validId, customerId: "legacy-extra", customer_id: "good", amount: 4, billing: { postal_code: "A", stray: 1 }, stray: true },
+      { _id: invalidId, customer_id: "bad", amount: 5, billing: { postal_code: 9 } },
+    ])
+    expect(await db.findOne({ id: validId })).toStrictEqual({ id: validId, customerId: "good", amount: 4, billing: { postalCode: "A" } })
+    const error = await validationError(db.findOne({ id: invalidId }))
+    expect(error.path).toBe("billing.postalCode")
+    expect(error.storedPath).toBe("billing.postal_code")
+  })
+
   it("preserves a supplied ID, requires ordinary ObjectId fields and validates before a driver call", async () => {
     const scalar = api.collection("scalar_ids", { id: api.objectId("_id"), reference: api.objectId("reference_id"), label: api.string() })
     const bound = api.mongoshape(first, { schema: { scalar } }).scalar

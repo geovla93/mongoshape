@@ -140,6 +140,28 @@ if (
 
 Additional scalar constructors include `boolean`, `date`, `decimal128`, `binary`, `uuid`, and `oneOf(["open", "paid"])`. BSON constructors accept the application's values from its `mongodb` package.
 
+## Reuse addresses and set insert defaults
+
+An address definition can be reused for shipping and billing. Defaults apply to insert input only; a full read still distinguishes an absent optional key from a key containing `null`.
+
+```ts
+import { collection, object, oneOf, string, number, objectId, type InferCollectionInput } from "mongoshape"
+
+const address = { postalCode: string("postal_code") }
+const orders = collection("orders", {
+  id: objectId("_id"),
+  customerId: string("customer_id"),
+  amount: number(),
+  status: oneOf(["open", "paid"]).default("open"),
+  shipping: object("shipping_address", address).nullable().optional().default(null),
+  billing: object(address),
+})
+type NewOrder = InferCollectionInput<typeof orders>
+const order: NewOrder = { customerId: "c1", amount: 45, billing: { postalCode: "10001" } }
+```
+
+On insert, the omitted status becomes `"open"`, shipping becomes `null`, and billing retains its required `postalCode` key. A supplied `"paid"` status or shipping value takes precedence. Reads return application field names such as `shipping.postalCode`; direct driver calls use stored names such as `shipping_address.postal_code`. For an older order that has no shipping key, the inferred full read type keeps `shipping` optional, so use `"shipping" in order` to distinguish absence from `null`.
+
 ## Build and test the package
 
 Use the pnpm version pinned in `package.json` and run `pnpm install --frozen-lockfile` in the checkout. Use `pnpm typecheck` to check the source without emitting files. `pnpm build` runs that check and bundles the ESM entry point and declarations with tsdown. MongoDB stays external so the application supplies the driver.
