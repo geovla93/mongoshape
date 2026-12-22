@@ -84,10 +84,14 @@ export type FieldShape = Readonly<Record<string, Field<FieldKind>>>
 export type FieldValueOf<F> = F extends Field<FieldKind, string | undefined, infer Value>
   ? Value
   : never
+type IsOptional<F> = F extends Field<FieldKind, string | undefined, unknown, infer O, boolean, boolean> ? O : false
+type IsNullable<F> = F extends Field<FieldKind, string | undefined, unknown, boolean, infer N, boolean> ? N : false
+type HasInsertDefault<F> = F extends Field<FieldKind, string | undefined, unknown, boolean, boolean, infer D> ? D : false
+type FullValue<F> = FieldValueOf<F> | (IsNullable<F> extends true ? null : never)
 export type DocumentOf<S extends FieldShape> = {
-  -readonly [K in keyof S as S[K] extends Field<FieldKind, string | undefined, unknown, true> ? never : K]: FieldValueOf<S[K]> | (S[K] extends Field<FieldKind, string | undefined, unknown, boolean, true> ? null : never)
+  -readonly [K in keyof S as IsOptional<S[K]> extends true ? never : K]: FullValue<S[K]>
 } & {
-  -readonly [K in keyof S as S[K] extends Field<FieldKind, string | undefined, unknown, true> ? K : never]?: FieldValueOf<S[K]> | (S[K] extends Field<FieldKind, string | undefined, unknown, boolean, true> ? null : never)
+  -readonly [K in keyof S as IsOptional<S[K]> extends true ? K : never]?: FullValue<S[K]>
 }
 export type RootKey<S extends FieldShape> = {
   [K in keyof S]: S[K] extends { readonly storedName: "_id" }
@@ -99,9 +103,9 @@ export type RootKey<S extends FieldShape> = {
       : never
 }[keyof S]
 export type InsertDocument<S extends FieldShape> = {
-  -readonly [K in Exclude<keyof S, RootKey<S>> as S[K] extends Field<FieldKind, string | undefined, unknown, true> ? never : K]: FieldValueOf<S[K]> | (S[K] extends Field<FieldKind, string | undefined, unknown, boolean, true> ? null : never)
+  -readonly [K in Exclude<keyof S, RootKey<S>> as IsOptional<S[K]> extends true ? never : HasInsertDefault<S[K]> extends true ? never : K]: FullValue<S[K]>
 } & {
-  -readonly [K in keyof S as K extends RootKey<S> ? K : S[K] extends Field<FieldKind, string | undefined, unknown, true> | Field<FieldKind, string | undefined, unknown, boolean, boolean, true> ? K : never]?: FieldValueOf<S[K]> | (S[K] extends Field<FieldKind, string | undefined, unknown, boolean, true> ? null : never)
+  -readonly [K in keyof S as K extends RootKey<S> ? K : IsOptional<S[K]> extends true ? K : HasInsertDefault<S[K]> extends true ? K : never]?: FullValue<S[K]>
 }
 export function matchesField(kind: FieldKind, value: unknown, choices?: readonly string[]): boolean {
   if (kind === "object") return value !== null && typeof value === "object" && !Array.isArray(value)
