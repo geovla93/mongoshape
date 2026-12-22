@@ -22,10 +22,10 @@ type OperationOptions = { readonly session?: ClientSession }
 type KeysOfUnion<T> = T extends unknown ? keyof T : never
 type Exact<T, Allowed> = T &
   Record<Exclude<KeysOfUnion<T>, keyof Allowed>, never> &
-  (T extends Record<string, unknown>
-    ? { [K in keyof T & keyof Allowed]?: T[K] extends Record<string, unknown>
-        ? Allowed[K] extends Record<string, unknown>
-          ? Exact<T[K], Allowed[K]>
+  (NonNullable<T> extends Record<string, unknown>
+    ? { [K in keyof T & keyof Allowed]?: NonNullable<T[K]> extends Record<string, unknown>
+        ? NonNullable<Allowed[K]> extends Record<string, unknown>
+          ? Exact<NonNullable<T[K]>, NonNullable<Allowed[K]>> | Extract<T[K], null | undefined>
           : T[K]
         : T[K] }
     : unknown)

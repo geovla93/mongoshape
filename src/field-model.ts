@@ -89,14 +89,14 @@ export type FieldShape = Readonly<
 >
 export type FieldValueOf<F> = F extends { readonly valueType: infer Value } ? Value : never
 type FieldInsertValue<K, Value, Children> = K extends "object"
-  ? Children extends FieldShape ? InsertDocument<Children> : Value
+  ? NonNullable<Children> extends FieldShape ? InsertDocument<NonNullable<Children>, false> : Value
   : Value
 type IsOptional<F> = F extends { readonly isOptional: infer O } ? O : false
 type IsNullable<F> = F extends { readonly isNullable: infer N } ? N : false
 type HasInsertDefault<F> = F extends { readonly hasDefault: infer D } ? D : false
 type FullValue<F> = FieldValueOf<F> | (IsNullable<F> extends true ? null : never)
-type InsertValueOf<F> = F extends { readonly kind: "object"; readonly children: infer C }
-  ? NonNullable<C> extends FieldShape ? InsertDocument<NonNullable<C>> : FieldValueOf<F>
+type InsertValueOf<F> = F extends { readonly kind: "object"; readonly children?: infer C }
+  ? NonNullable<C> extends FieldShape ? InsertDocument<NonNullable<C>, false> : FieldValueOf<F>
   : FieldValueOf<F>
 type Simplify<T> = { [K in keyof T]: T[K] }
 export type DocumentOf<S extends FieldShape> = Simplify<{
@@ -113,11 +113,22 @@ export type RootKey<S extends FieldShape> = {
         : never
       : never
 }[keyof S]
-export type InsertDocument<S extends FieldShape> = {
-  -readonly [K in Exclude<keyof S, RootKey<S>> as IsOptional<S[K]> extends true ? never : HasInsertDefault<S[K]> extends true ? never : K]: InsertValueOf<S[K]> | (IsNullable<S[K]> extends true ? null : never)
+type InsertOptionalKeys<S extends FieldShape, Root extends boolean> = {
+  [K in keyof S]: IsOptional<S[K]> extends true
+    ? K
+    : IsNullable<S[K]> extends true
+      ? K
+      : HasInsertDefault<S[K]> extends true
+        ? K
+        : Root extends true
+          ? K extends RootKey<S> ? K : never
+          : never
+}[keyof S]
+export type InsertDocument<S extends FieldShape, Root extends boolean = true> = Simplify<{
+  -readonly [K in Exclude<keyof S, InsertOptionalKeys<S, Root>>]: InsertValueOf<S[K]>
 } & {
-  -readonly [K in keyof S as K extends RootKey<S> ? K : IsOptional<S[K]> extends true ? K : HasInsertDefault<S[K]> extends true ? K : never]?: InsertValueOf<S[K]> | (IsNullable<S[K]> extends true ? null : never)
-}
+  -readonly [K in InsertOptionalKeys<S, Root>]?: InsertValueOf<S[K]> | (IsNullable<S[K]> extends true ? null : never)
+}>
 export function matchesField(kind: FieldKind, value: unknown, choices?: readonly string[]): boolean {
   if (kind === "object") return value !== null && typeof value === "object" && !Array.isArray(value)
   if (kind === "objectId") return value instanceof ObjectId

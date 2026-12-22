@@ -52,6 +52,15 @@ describe("collection definitions", () => {
     expect(() => collection("orders", { id, label: string("value"), value: number() })).toThrow()
   })
 
+  it("snapshots embedded field maps at declaration", () => {
+    const fields = { postalCode: api.string("postal_code") }
+    const address = api.object(fields)
+    fields.extra = api.string("postal_code")
+    const definition = api.collection("orders", { id: api.objectId("_id"), address })
+    expect(Object.keys(definition.fields.address.children)).toEqual(["postalCode"])
+    expect(Object.isFrozen(definition.fields.address.children)).toBe(true)
+  })
+
   it("rejects malformed oneOf choices and the removed choices-then-name call", () => {
     const sparseChoices = new Array(2)
     sparseChoices[0] = "open"

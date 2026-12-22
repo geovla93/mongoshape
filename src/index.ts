@@ -86,7 +86,8 @@ export function object(first: string | Shape, second?: Shape): Field<"object", s
   const fields = (typeof first === "string" ? second : first) as Shape
   if (!fields || typeof fields !== "object") throw new TypeError("object requires a field map")
   validateFieldMap(fields)
-  return new Field("object", typeof first === "string" ? first : undefined, undefined, fields) as Field<"object", string | undefined, Record<string, unknown>, false, false, false, Shape>
+  const snapshot = Object.freeze(Object.fromEntries(Object.entries(fields))) as Shape
+  return new Field("object", typeof first === "string" ? first : undefined, undefined, snapshot) as Field<"object", string | undefined, Record<string, unknown>, false, false, false, Shape>
 }
 export function oneOf<const Values extends readonly [string, ...string[]]>(
   values: Values,

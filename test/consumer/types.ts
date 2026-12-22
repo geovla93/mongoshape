@@ -174,6 +174,40 @@ void selectedIsNotAny
 void customerIsNotAny
 
 const address = { postalCode: string("postal_code") }
+const standardOrders = collection("standard-orders", {
+  id: objectId("_id"),
+  customerId: string("customer_id"),
+  amount: number(),
+  status: oneOf(["open", "paid"] as const).default("open"),
+  shipping: object("shipping_address", address).nullable(),
+})
+type StandardInput = InferCollectionInput<typeof standardOrders>
+const standardInputExact: Equal<StandardInput, {
+  id?: ObjectId; customerId: string; amount: number; status?: "open" | "paid"; shipping?: { postalCode: string } | null
+}> = true
+void standardInputExact
+const standardInput: StandardInput = { customerId: "c1", amount: 45 }
+void standardInput
+const savedStandardInput = { customerId: "c1", amount: 45, shipping: { postalCode: "x", extra: true } }
+// @ts-expect-error Saved optional nullable embedded inputs reject nested extra keys.
+void mongoshape(nativeDb, { schema: { standardOrders } }).standardOrders.insertOne(savedStandardInput)
+type StandardSelect = InferCollectionSelect<typeof standardOrders>
+const standardSelectExact: Equal<StandardSelect, {
+  id: ObjectId; customerId: string; amount: number; status: "open" | "paid"; shipping: { postalCode: string } | null
+}> = true
+void standardSelectExact
+const changedAmount = collection("changed-amount", { id: objectId("_id"), amount: string() })
+type ChangedAmount = InferCollectionInput<typeof changedAmount>
+const changedAmountExact: Equal<ChangedAmount, { id?: ObjectId; amount: string }> = true
+void changedAmountExact
+const embeddedId = collection("embedded-id", {
+  id: objectId("_id"),
+  address: object({ _id: objectId(), postalCode: string() }),
+})
+type EmbeddedIdInput = InferCollectionInput<typeof embeddedId>
+// @ts-expect-error Embedded documents do not receive automatic IDs.
+const missingEmbeddedId: EmbeddedIdInput = { address: { postalCode: "x" } }
+void missingEmbeddedId
 const addressed = collection("addressed", {
   id: objectId("_id"),
   customerId: string("customer_id"),
