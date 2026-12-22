@@ -282,7 +282,7 @@ function preflightDocument(
     if (!matchesField(field.kind, value, field.choices)) {
       throw typeMismatch(operation, phase, path, storedPath, field.kind, actualKind(value))
     }
-      copy[key] = phase === "default" ? cloneDefault(field, value) : value
+    copy[key] = phase === "default" ? cloneDefault(field, value) : value
   }
   return copy
 }
