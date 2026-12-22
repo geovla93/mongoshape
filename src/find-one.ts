@@ -11,11 +11,15 @@ type ExactOptions<Args extends [] | [FindOptions]> = Args extends []
     ? [Option & FindOptions & Record<Exclude<KeysOfUnion<Option>, keyof FindOptions>, never>]
     : never
 export type Bound<S extends FieldShape> = {
+  insertOne(input: InsertInput<S>, options?: FindOptions): Promise<ObjectId>
   findOne<const F extends Filter<S>, const Args extends [] | [FindOptions] = []>(
     filter: Exact<F, Filter<S>>,
     ...options: Args & NoInfer<ExactOptions<Args>>
   ): Promise<DocumentOf<S> | null>
 }
+
+type RootName<S extends FieldShape> = { [K in keyof S]: S[K] extends import("./field-model.js").Field<"objectId"> ? K : never }[keyof S]
+type InsertInput<S extends FieldShape> = { [K in Exclude<keyof S, RootName<S>>]: FieldValueOf<S[K]> } & { [K in RootName<S>]?: ObjectId }
 
 export class MongoShapeValidationError extends Error {
   declare readonly storedPath?: string
@@ -63,9 +67,10 @@ const inputError = (
   expected: string,
   actual: string,
   storedPath?: string,
+  operation = "findOne",
 ): never => {
   throw new MongoShapeValidationError({
-    operation: "findOne",
+    operation,
     phase: "input",
     path,
     reason,
@@ -82,9 +87,40 @@ const plainRecord = (value: unknown): value is Record<string, unknown> => {
 
 export function createFindOne<S extends FieldShape>(
   fields: S,
-  native: Pick<DriverCollection, "findOne">,
+  native: Pick<DriverCollection, "findOne" | "insertOne">,
 ): Bound<S> {
   return {
+    async insertOne(input: InsertInput<S>, options?: FindOptions): Promise<ObjectId> {
+      if (!plainRecord(input)) inputError("input", "invalidInput", "plain object", actualKind(input), undefined, "insertOne")
+      if (options !== undefined && !plainRecord(options)) inputError("options", "invalidOptions", "plain object", actualKind(options), undefined, "insertOne")
+      if (options) for (const key of Object.keys(options)) if (key !== "session") inputError(key, "unsupportedOption", "session", actualKind((options as Record<string, unknown>)[key]), undefined, "insertOne")
+      const entries: [string, unknown][] = []
+      const idField = Object.entries(fields).find(([, f]) => f.storedName === "_id" || (f.storedName === undefined && f === fields._id))
+      let id: ObjectId | undefined
+      const supplied = input as Record<string, unknown>
+      for (const key of Object.keys(supplied)) {
+        const field = Object.hasOwn(fields, key) ? fields[key] : undefined
+        const candidate = supplied[key]
+        if (!field) return inputError(key, "unknownField", "declared field", actualKind(candidate), undefined, "insertOne")
+        if (!matchesField(field.kind, candidate, field.choices)) inputError(key, "typeMismatch", field.kind, actualKind(candidate), field.storedName && field.storedName !== key ? field.storedName : undefined, "insertOne")
+      }
+      for (const [key, field] of Object.entries(fields)) {
+        const stored = field.storedName ?? key
+        if (!Object.hasOwn(input, key)) {
+          if (stored === "_id") continue
+          inputError(key, "missingField", field.kind, "missing", stored === key ? undefined : stored, "insertOne")
+        }
+        const value = supplied[key]
+        entries.push([stored, value])
+        if (stored === "_id") id = value as ObjectId
+      }
+      id ??= new ObjectId()
+      if (!entries.some(([key]) => key === "_id")) entries.push(["_id", id])
+      const document = Object.fromEntries(entries)
+      if (options?.session) await native.insertOne(document, { session: options.session })
+      else await native.insertOne(document)
+      return id
+    },
     async findOne(filter: Filter<S>, options?: FindOptions): Promise<DocumentOf<S> | null> {
       if (arguments.length > 2)
         inputError(
@@ -118,7 +154,7 @@ export function createFindOne<S extends FieldShape>(
         const candidate: unknown = value
         if (field === undefined)
           return inputError(key, "unknownField", "declared field", actualKind(candidate))
-        if (!matchesField(field.kind, candidate))
+        if (!matchesField(field.kind, candidate, field.choices))
           inputError(
             key,
             "typeMismatch",
@@ -151,7 +187,7 @@ export function createFindOne<S extends FieldShape>(
           })
         }
         const value: unknown = raw[stored]
-        if (!matchesField(field.kind, value))
+        if (!matchesField(field.kind, value, field.choices))
           throw new MongoShapeValidationError({
             operation: "findOne",
             phase: "result",

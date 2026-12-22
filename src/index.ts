@@ -4,14 +4,23 @@ import {
   createField,
   isField,
   type FieldKind,
-  type Field,
+  Field,
+  type FieldValueOf,
   type FieldShape,
   type DocumentOf,
+  type FieldValue,
 } from "./field-model.js"
 export { MongoShapeValidationError } from "./find-one.js"
 
 type Shape = FieldShape
 export type InferCollectionSelect<C> = C extends Collection<string, infer F> ? DocumentOf<F> : never
+type RootKey<S extends Shape> = RootKeys<S>
+type InputValue<F> = FieldValueOf<F>
+type RequiredInsertKeys<S extends Shape> = Exclude<keyof S, RootKey<S>>
+type OptionalInsertKeys<S extends Shape> = RootKey<S>
+type InsertDocument<S extends Shape> = { -readonly [K in RequiredInsertKeys<S>]: InputValue<S[K]> } & { -readonly [K in OptionalInsertKeys<S>]?: InputValue<S[K]> }
+type Simplify<T> = { [K in keyof T]: T[K] }
+export type InferCollectionInput<C> = C extends Collection<string, infer F> ? Simplify<InsertDocument<F>> : never
 type BadName<N> = N extends string
   ? N extends "" | `${string}.${string}` | `$${string}` | `${string}\0${string}`
     ? true
@@ -48,7 +57,7 @@ type RootKeys<S extends Shape> = {
 }[keyof S]
 type ValidRoot<S extends Shape> = [RootKeys<S>] extends [never]
   ? never
-  : { [K in RootKeys<S>]: S[K] extends Field<"objectId"> ? unknown : never }
+  : { [K in RootKeys<S>]: S[K] extends Field<"objectId", string | undefined> ? unknown : never }
 type ValidCollectionName<N extends string> = BadName<N> extends true ? never : N
 
 interface Constructor<K extends FieldKind> {
@@ -61,6 +70,15 @@ function constructor<K extends FieldKind>(kind: K): Constructor<K> {
 export const string = constructor("string")
 export const number = constructor("number")
 export const objectId = constructor("objectId")
+export const boolean = constructor("boolean")
+export const date = constructor("date")
+export const decimal128 = constructor("decimal128")
+export const binary = constructor("binary")
+export const uuid = constructor("uuid")
+export function oneOf<const Values extends readonly [string, ...string[]], const N extends string | undefined = undefined>(values: Values, storedName?: N): Field<"oneOf", N, Values[number]> {
+  if (!Array.isArray(values) || values.length === 0 || values.some(value => typeof value !== "string")) throw new TypeError("oneOf requires literal strings")
+  return new Field("oneOf", storedName, Object.freeze([...values])) as Field<"oneOf", N, Values[number]>
+}
 
 class Collection<Name extends string, S extends Shape> {
   private readonly brand = true

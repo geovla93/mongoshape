@@ -134,6 +134,39 @@ describe("installed application on a replica set", () => {
     }
   })
 
+  it("inserts required scalar fields and round-trips the driver BSON values", async () => {
+    const scalar = api.collection("scalar_orders", {
+      id: api.objectId("_id"), label: api.string("label_text"), amount: api.number(), enabled: api.boolean(),
+      createdAt: api.date("created_at"), status: api.oneOf(["open", "paid"]), price: api.decimal128(), payload: api.binary(), token: api.uuid(),
+    })
+    const bound = api.mongoshape(first, { schema: { scalar } }).scalar
+    const createdAt = new Date("2026-03-04T05:06:07.000Z")
+    const price = api.Decimal128.fromString("12.50")
+    const payload = new api.Binary(Buffer.from([0, 1, 2]))
+    const token = new api.UUID()
+    const input = { label: "kept", amount: 45, enabled: true, createdAt, status: "paid", price, payload, token }
+    const id = await bound.insertOne(input)
+    expect(id).toBeInstanceOf(api.ObjectId)
+    expect(input).toStrictEqual({ label: "kept", amount: 45, enabled: true, createdAt, status: "paid", price, payload, token })
+    expect(await bound.findOne({ id })).toStrictEqual({ id, label: "kept", amount: 45, enabled: true, createdAt, status: "paid", price, payload, token })
+    expect(await first.collection("scalar_orders").findOne({ _id: id })).toStrictEqual({
+      _id: id, label_text: "kept", amount: 45, enabled: true, created_at: createdAt, status: "paid", price, payload, token,
+    })
+  })
+
+  it("preserves a supplied ID, requires ordinary ObjectId fields and validates before a driver call", async () => {
+    const scalar = api.collection("scalar_ids", { id: api.objectId("_id"), reference: api.objectId("reference_id"), label: api.string() })
+    const bound = api.mongoshape(first, { schema: { scalar } }).scalar
+    const suppliedId = new api.ObjectId()
+    const reference = new api.ObjectId()
+    const inserted = await bound.insertOne({ id: suppliedId, reference, label: "ok" })
+    expect(inserted).toBe(suppliedId)
+    const before = commands.filter(event => event.commandName === "insert").length
+    const err = await validationError(bound.insertOne({ reference: "bad", label: "bad" }))
+    expect(err).toMatchObject({ operation: "insertOne", phase: "input", path: "reference", expected: "objectId", actual: "string" })
+    expect(commands.filter(event => event.commandName === "insert")).toHaveLength(before)
+  })
+
   it("isolates database bindings and returns null for a missing order", async () => {
     const a = bind(first)
     const b = bind(second)

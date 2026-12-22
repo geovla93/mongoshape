@@ -1,4 +1,4 @@
-import { ObjectId, type Db } from "mongodb"
+import { ObjectId, Decimal128, Binary, UUID, type Db } from "mongodb"
 import {
   collection,
   mongoshape,
@@ -6,6 +6,13 @@ import {
   objectId,
   string,
   type InferCollectionSelect,
+  type InferCollectionInput,
+  boolean,
+  date,
+  oneOf,
+  decimal128,
+  binary,
+  uuid,
 } from "mongoshape"
 
 const orders = collection("orders", {
@@ -47,6 +54,36 @@ void nativeIdExact
 type Selected = InferCollectionSelect<typeof orders>
 const selected: Equal<Selected, Expected> = true
 void selected
+type NewOrder = InferCollectionInput<typeof orders>
+const insertInputExact: Equal<NewOrder, { id?: ObjectId; customerId: string; amount: number }> = true
+void insertInputExact
+const withOrdinaryId = collection("x", { id: objectId("_id"), other: objectId() })
+type WithOrdinaryId = InferCollectionInput<typeof withOrdinaryId>
+// @ts-expect-error Ordinary ObjectId fields are required.
+const ordinaryIdIsRequired: WithOrdinaryId = {}
+void ordinaryIdIsRequired
+const scalarOrders = collection("scalar-orders", {
+  id: objectId("_id"), label: string("label_text"), amount: number(), enabled: boolean(), createdAt: date(), status: oneOf(["open", "paid"]), price: decimal128(), payload: binary(), token: uuid(),
+})
+type ScalarInput = InferCollectionInput<typeof scalarOrders>
+const scalarInput: ScalarInput = { label: "a", amount: 45, enabled: true, createdAt: new Date("2026-01-01T00:00:00Z"), status: "open", price: Decimal128.fromString("1.2"), payload: new Binary(), token: new UUID() }
+void scalarInput
+type ScalarSelect = InferCollectionSelect<typeof scalarOrders>
+const scalarSelectExact: Equal<ScalarSelect, { id: ObjectId; label: string; amount: number; enabled: boolean; createdAt: Date; status: "open" | "paid"; price: Decimal128; payload: Binary; token: UUID }> = true
+void scalarSelectExact
+const scalarDb = mongoshape(nativeDb, { schema: { scalar: scalarOrders } })
+// @ts-expect-error invalid oneOf value is rejected on the matching collection.
+void scalarDb.scalar.insertOne({ label: "a", amount: 45, enabled: true, createdAt: new Date(), status: "pending" })
+// @ts-expect-error invalid status is rejected on insert.
+void db.shopOrders.insertOne({ customerId: "c1", amount: 45, status: "pending" })
+// @ts-expect-error Insert rejects unknown input until the caller narrows it.
+void db.shopOrders.insertOne(unknownBody)
+declare const unknownBody: unknown
+// @ts-expect-error amount must be a number.
+void db.shopOrders.insertOne({ customerId: "c1", amount: "45" })
+// @ts-expect-error visible extra keys are rejected.
+void db.shopOrders.insertOne({ customerId: "c1", amount: 45, typo: true })
+void db.shopOrders.insertOne({ customerId: "c1", amount: 45 })
 type IsAny<T> = 0 extends 1 & T ? true : false
 const idIsNotAny: Equal<IsAny<typeof row.id>, false> = true
 const selectedIsNotAny: Equal<IsAny<Selected>, false> = true

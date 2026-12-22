@@ -111,6 +111,23 @@ try {
 
 `shopOrders` is the application binding and targets the stored collection `orders`. Filters and returned documents use application field names. Direct driver calls use stored names such as `_id` and `customer_id`. The lookup result has required `id`, `customerId` and `amount` fields, or is `null` when no order matches.
 
+`InferCollectionInput<typeof orders>` requires the ordinary fields and allows the root ID to be omitted. `insertOne` returns the supplied ID or the new ID it generated. Narrow an untrusted request before passing it to an insert:
+
+```ts
+import type { InferCollectionInput } from "mongoshape"
+
+type NewOrder = InferCollectionInput<typeof orders>
+const request: unknown = { customerId: "c2", amount: 45 }
+if (typeof request === "object" && request !== null && "customerId" in request &&
+    typeof request.customerId === "string" && "amount" in request && typeof request.amount === "number") {
+  const input: NewOrder = { customerId: request.customerId, amount: request.amount }
+  const id = await db.shopOrders.insertOne(input)
+  console.log(id)
+}
+```
+
+Additional scalar constructors include `boolean`, `date`, `decimal128`, `binary`, `uuid`, and `oneOf(["open", "paid"])`. BSON constructors accept the application's values from its `mongodb` package.
+
 ## Build and test the package
 
 Use the pnpm version pinned in `package.json` and run `pnpm install --frozen-lockfile` in the checkout. Use `pnpm typecheck` to check the source without emitting files. `pnpm build` runs that check and bundles the ESM entry point and declarations with tsdown. MongoDB stays external so the application supplies the driver.
