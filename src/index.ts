@@ -75,9 +75,14 @@ export const date = constructor("date")
 export const decimal128 = constructor("decimal128")
 export const binary = constructor("binary")
 export const uuid = constructor("uuid")
-export function oneOf<const Values extends readonly [string, ...string[]], const N extends string | undefined = undefined>(values: Values, storedName?: N): Field<"oneOf", N, Values[number]> {
+export function oneOf<const Values extends readonly [string, ...string[]]>(values: Values): Field<"oneOf", undefined, Values[number]>
+export function oneOf<const N extends string, const Values extends readonly [string, ...string[]]>(storedName: N, values: Values): Field<"oneOf", N, Values[number]>
+export function oneOf<const Values extends readonly [string, ...string[]]>(values: Values, storedName: string): Field<"oneOf", string, Values[number]>
+export function oneOf<const Values extends readonly [string, ...string[]]>(first: Values | string, second?: Values | string): Field<"oneOf", string | undefined, Values[number]> {
+  const values = typeof first === "string" ? second as Values : first
+  const storedName = typeof first === "string" ? first : second as string | undefined
   if (!Array.isArray(values) || values.length === 0 || values.some(value => typeof value !== "string")) throw new TypeError("oneOf requires literal strings")
-  return new Field("oneOf", storedName, Object.freeze([...values])) as Field<"oneOf", N, Values[number]>
+  return new Field("oneOf", storedName, Object.freeze([...values])) as Field<"oneOf", string | undefined, Values[number]>
 }
 
 class Collection<Name extends string, S extends Shape> {

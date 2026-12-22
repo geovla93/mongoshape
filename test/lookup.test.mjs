@@ -137,7 +137,7 @@ describe("installed application on a replica set", () => {
   it("inserts required scalar fields and round-trips the driver BSON values", async () => {
     const scalar = api.collection("scalar_orders", {
       id: api.objectId("_id"), label: api.string("label_text"), amount: api.number(), enabled: api.boolean(),
-      createdAt: api.date("created_at"), status: api.oneOf(["open", "paid"]), price: api.decimal128(), payload: api.binary(), token: api.uuid(),
+      createdAt: api.date("created_at"), status: api.oneOf("status_text", ["open", "paid"]), price: api.decimal128(), payload: api.binary(), token: api.uuid(),
     })
     const bound = api.mongoshape(first, { schema: { scalar } }).scalar
     const createdAt = new Date("2026-03-04T05:06:07.000Z")
@@ -150,7 +150,7 @@ describe("installed application on a replica set", () => {
     expect(input).toStrictEqual({ label: "kept", amount: 45, enabled: true, createdAt, status: "paid", price, payload, token })
     expect(await bound.findOne({ id })).toStrictEqual({ id, label: "kept", amount: 45, enabled: true, createdAt, status: "paid", price, payload, token })
     expect(await first.collection("scalar_orders").findOne({ _id: id })).toStrictEqual({
-      _id: id, label_text: "kept", amount: 45, enabled: true, created_at: createdAt, status: "paid", price, payload, token,
+      _id: id, label_text: "kept", amount: 45, enabled: true, created_at: createdAt, status_text: "paid", price, payload, token,
     })
   })
 
@@ -165,6 +165,79 @@ describe("installed application on a replica set", () => {
     const err = await validationError(bound.insertOne({ reference: "bad", label: "bad" }))
     expect(err).toMatchObject({ operation: "insertOne", phase: "input", path: "reference", expected: "objectId", actual: "string" })
     expect(commands.filter(event => event.commandName === "insert")).toHaveLength(before)
+  })
+
+  it("maps two application names to distinct stored scalar fields exactly once", async () => {
+    const mapped = api.collection("mapped_scalar", {
+      id: api.objectId("_id"), customerId: api.string("customer_id"), customer_id: api.string("legacy_id"),
+    })
+    const bound = api.mongoshape(first, { schema: { mapped } }).mapped
+    const customer = "current-value", legacy = "legacy-value"
+    const id = await bound.insertOne({ customerId: customer, customer_id: legacy })
+    expect(await bound.findOne({ id })).toStrictEqual({ id, customerId: customer, customer_id: legacy })
+    expect(await first.collection("mapped_scalar").findOne({ _id: id })).toStrictEqual({ _id: id, customer_id: customer, legacy_id: legacy })
+  })
+
+  it("forwards insert sessions and rejects unsupported insert arguments before driver calls", async () => {
+    const bound = bind(first)
+    const session = client.startSession()
+    try {
+      await bound.insertOne({ customerId: "session-customer", amount: 1 }, { session })
+      const event = commands.findLast(item => item.commandName === "insert")
+      expect(event.command.lsid).toEqual(session.id)
+      const before = commands.filter(item => item.commandName === "insert").length
+      await expect(bound.insertOne({ customerId: "x", amount: 1 }, { session, projection: {} })).rejects.toMatchObject({ phase: "input", path: "projection" })
+      await expect(bound.insertOne({ customerId: "x", amount: 1 }, { session: {} })).rejects.toMatchObject({ phase: "input", path: "session" })
+      await expect(bound.insertOne({ customerId: "x", amount: 1 }, {}, "extra")).rejects.toMatchObject({ phase: "input", path: "arguments" })
+      await expect(bound.insertOne({ customerId: "x", amount: 1, hidden: true })).rejects.toMatchObject({ operation: "insertOne", phase: "input", path: "hidden" })
+      await expect(bound.insertOne({ customerId: "x" })).rejects.toMatchObject({ operation: "insertOne", phase: "input", path: "amount", reason: "missingField" })
+      expect(commands.filter(item => item.commandName === "insert")).toHaveLength(before)
+    } finally { await session.endSession() }
+  })
+
+  it("rejects inherited unacknowledged writes and controlled unacknowledged results", async () => {
+    const unackDb = client.db(first.databaseName, { writeConcern: { w: 0 } })
+    const unack = api.mongoshape(unackDb, { schema: { shopOrders: orders } }).shopOrders
+    const error = await validationError(unack.insertOne({ customerId: "never", amount: 2 }))
+    expect(error).toMatchObject({ operation: "insertOne", phase: "input", path: "writeConcern" })
+    expect(await unack.findOne({ id: new api.ObjectId() })).toBeNull()
+    const acknowledgedDb = client.db(first.databaseName, { writeConcern: { w: 1 } })
+    const acknowledged = api.mongoshape(acknowledgedDb, { schema: { shopOrders: orders } }).shopOrders
+    expect(await acknowledged.insertOne({ customerId: "acknowledged", amount: 3 })).toBeInstanceOf(api.ObjectId)
+    const transactionSession = client.startSession()
+    try {
+      transactionSession.startTransaction()
+      await unack.insertOne({ customerId: "transaction-ack", amount: 4 }, { session: transactionSession })
+      await transactionSession.commitTransaction()
+    } finally { await transactionSession.endSession() }
+    const insertSpy = vi.spyOn(api.Collection.prototype, "insertOne").mockResolvedValueOnce({ acknowledged: false })
+    try {
+      const controlled = await validationError(bind(first).insertOne({ customerId: "never", amount: 2 }))
+      expect(controlled).toMatchObject({ operation: "insertOne", phase: "result", reason: "unacknowledged" })
+    } finally { insertSpy.mockRestore() }
+  })
+
+  it("propagates original insert driver errors unchanged", async () => {
+    const failure = new Error("driver insert failed")
+    const insertSpy = vi.spyOn(api.Collection.prototype, "insertOne").mockRejectedValueOnce(failure)
+    try { await expect(bind(first).insertOne({ customerId: "c", amount: 1 })).rejects.toBe(failure) }
+    finally { insertSpy.mockRestore() }
+  })
+
+  it("keeps useBigInt64 driver decoding intact and rejects Long as a number field", async () => {
+    const bigClient = new api.MongoClient(process.env.MONGODB_URI, { useBigInt64: true })
+    await bigClient.connect()
+    try {
+      const bigDb = bigClient.db(first.databaseName)
+      const bigId = new api.ObjectId()
+      await bigDb.collection("orders").insertOne({ _id: bigId, customer_id: "bigint", amount: api.Long.fromString("45") })
+      const direct = await bigDb.collection("orders").findOne({ _id: bigId })
+      expect(direct.amount).toBe(45n)
+      const typed = api.mongoshape(bigDb, { schema: { shopOrders: orders } }).shopOrders
+      const error = await validationError(typed.findOne({ id: bigId }))
+      expect(error).toMatchObject({ phase: "result", path: "amount", expected: "number", actual: "bigint" })
+      expect((await bigDb.collection("orders").findOne({ _id: bigId })).amount).toBe(45n)
+    } finally { await bigClient.close() }
   })
 
   it("isolates database bindings and returns null for a missing order", async () => {

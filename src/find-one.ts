@@ -87,13 +87,18 @@ const plainRecord = (value: unknown): value is Record<string, unknown> => {
 
 export function createFindOne<S extends FieldShape>(
   fields: S,
-  native: Pick<DriverCollection, "findOne" | "insertOne">,
+  native: Pick<DriverCollection, "findOne" | "insertOne" | "writeConcern">,
 ): Bound<S> {
   return {
     async insertOne(input: InsertInput<S>, options?: FindOptions): Promise<ObjectId> {
+      if (arguments.length > 2) inputError("arguments", "unsupportedArguments", "input and options", actualKind(arguments[2]), undefined, "insertOne")
+      const concern = native.writeConcern
+      const sessionForConcern = options?.session
+      if (concern?.w === 0 && !sessionForConcern?.inTransaction()) inputError("writeConcern", "unacknowledgedWrite", "acknowledged write concern", "unacknowledged", undefined, "insertOne")
       if (!plainRecord(input)) inputError("input", "invalidInput", "plain object", actualKind(input), undefined, "insertOne")
       if (options !== undefined && !plainRecord(options)) inputError("options", "invalidOptions", "plain object", actualKind(options), undefined, "insertOne")
       if (options) for (const key of Object.keys(options)) if (key !== "session") inputError(key, "unsupportedOption", "session", actualKind((options as Record<string, unknown>)[key]), undefined, "insertOne")
+      if (options && Object.hasOwn(options, "session") && !(options.session instanceof ClientSession)) inputError("session", "invalidOption", "ClientSession", actualKind(options.session), undefined, "insertOne")
       const entries: [string, unknown][] = []
       const idField = Object.entries(fields).find(([, f]) => f.storedName === "_id" || (f.storedName === undefined && f === fields._id))
       let id: ObjectId | undefined
@@ -117,8 +122,12 @@ export function createFindOne<S extends FieldShape>(
       id ??= new ObjectId()
       if (!entries.some(([key]) => key === "_id")) entries.push(["_id", id])
       const document = Object.fromEntries(entries)
-      if (options?.session) await native.insertOne(document, { session: options.session })
-      else await native.insertOne(document)
+      const result = options?.session
+        ? await native.insertOne(document, { session: options.session })
+        : await native.insertOne(document)
+      if (!result.acknowledged) {
+        throw new MongoShapeValidationError({ operation: "insertOne", phase: "result", path: "result", reason: "unacknowledged", expected: "acknowledged write", actual: "unacknowledged" })
+      }
       return id
     },
     async findOne(filter: Filter<S>, options?: FindOptions): Promise<DocumentOf<S> | null> {

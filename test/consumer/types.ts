@@ -63,7 +63,7 @@ type WithOrdinaryId = InferCollectionInput<typeof withOrdinaryId>
 const ordinaryIdIsRequired: WithOrdinaryId = {}
 void ordinaryIdIsRequired
 const scalarOrders = collection("scalar-orders", {
-  id: objectId("_id"), label: string("label_text"), amount: number(), enabled: boolean(), createdAt: date(), status: oneOf(["open", "paid"]), price: decimal128(), payload: binary(), token: uuid(),
+  id: objectId("_id"), label: string("label_text"), amount: number(), enabled: boolean(), createdAt: date(), status: oneOf("status_text", ["open", "paid"]), price: decimal128(), payload: binary(), token: uuid(),
 })
 type ScalarInput = InferCollectionInput<typeof scalarOrders>
 const scalarInput: ScalarInput = { label: "a", amount: 45, enabled: true, createdAt: new Date("2026-01-01T00:00:00Z"), status: "open", price: Decimal128.fromString("1.2"), payload: new Binary(), token: new UUID() }
@@ -84,6 +84,9 @@ void db.shopOrders.insertOne({ customerId: "c1", amount: "45" })
 // @ts-expect-error visible extra keys are rejected.
 void db.shopOrders.insertOne({ customerId: "c1", amount: 45, typo: true })
 void db.shopOrders.insertOne({ customerId: "c1", amount: 45 })
+const insertIdPromise = db.shopOrders.insertOne({ customerId: "c1", amount: 45 })
+const insertResultExact: Equal<typeof insertIdPromise, Promise<ObjectId>> = true
+void insertResultExact
 type IsAny<T> = 0 extends 1 & T ? true : false
 const idIsNotAny: Equal<IsAny<typeof row.id>, false> = true
 const selectedIsNotAny: Equal<IsAny<Selected>, false> = true
