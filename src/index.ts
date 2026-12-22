@@ -1,22 +1,19 @@
 import type { Db } from "mongodb"
-import { createFindOne, type Bound } from "./find-one.js"
+import { createBoundCollection, type Bound } from "./bound-collection.js"
 import {
   createField,
   isField,
   type FieldKind,
   Field,
-  type FieldValueOf,
   type FieldShape,
   type DocumentOf,
-  type FieldValue,
   type RootKey,
   type InsertDocument,
 } from "./field-model.js"
-export { MongoShapeValidationError } from "./find-one.js"
+export { MongoShapeValidationError } from "./bound-collection.js"
 
 type Shape = FieldShape
 export type InferCollectionSelect<C> = C extends Collection<string, infer F> ? DocumentOf<F> : never
-type InputValue<F> = FieldValueOf<F>
 type Simplify<T> = { [K in keyof T]: T[K] }
 export type InferCollectionInput<C> = C extends Collection<string, infer F> ? Simplify<InsertDocument<F>> : never
 type BadName<N> = N extends string
@@ -50,10 +47,9 @@ type ValidFields<S extends Shape> = {
         : S[K]
     : never
 } & (DuplicateNames<S> extends never ? unknown : never)
-type RootKeys<S extends Shape> = RootKey<S>
-type ValidRoot<S extends Shape> = [RootKeys<S>] extends [never]
+type ValidRoot<S extends Shape> = [RootKey<S>] extends [never]
   ? never
-  : { [K in RootKeys<S>]: S[K] extends Field<"objectId", string | undefined> ? unknown : never }
+  : { [K in RootKey<S>]: S[K] extends Field<"objectId", string | undefined> ? unknown : never }
 type ValidCollectionName<N extends string> = BadName<N> extends true ? never : N
 
 interface Constructor<K extends FieldKind> {
@@ -71,13 +67,34 @@ export const date = constructor("date")
 export const decimal128 = constructor("decimal128")
 export const binary = constructor("binary")
 export const uuid = constructor("uuid")
-export function oneOf<const Values extends readonly [string, ...string[]]>(values: Values): Field<"oneOf", undefined, Values[number]>
-export function oneOf<const N extends string, const Values extends readonly [string, ...string[]]>(storedName: N, values: Values): Field<"oneOf", N, Values[number]>
-export function oneOf<const Values extends readonly [string, ...string[]]>(first: Values | string, second?: Values): Field<"oneOf", string | undefined, Values[number]> {
+export function oneOf<const Values extends readonly [string, ...string[]]>(
+  values: Values,
+): Field<"oneOf", undefined, Values[number]>
+export function oneOf<
+  const N extends string,
+  const Values extends readonly [string, ...string[]],
+>(
+  storedName: N & ValidCollectionName<N>,
+  values: Values,
+): Field<"oneOf", N, Values[number]>
+export function oneOf<const Values extends readonly [string, ...string[]]>(
+  first: Values | string,
+  second?: Values,
+): Field<"oneOf", string | undefined, Values[number]> {
+  if (typeof first !== "string" && second !== undefined) {
+    throw new TypeError("oneOf expects choices or a stored name followed by choices")
+  }
   const values = typeof first === "string" ? second as Values : first
   const storedName = typeof first === "string" ? first : undefined
-  if (!Array.isArray(values) || values.length === 0 || values.some(value => typeof value !== "string")) throw new TypeError("oneOf requires literal strings")
-  return new Field("oneOf", storedName, Object.freeze([...values])) as Field<"oneOf", string | undefined, Values[number]>
+  if (!Array.isArray(values) || values.length === 0) throw new TypeError("oneOf requires literal strings")
+  for (let index = 0; index < values.length; index++) {
+    if (typeof values[index] !== "string") throw new TypeError("oneOf requires literal strings")
+  }
+  return new Field("oneOf", storedName, Object.freeze([...values])) as Field<
+    "oneOf",
+    string | undefined,
+    Values[number]
+  >
 }
 
 class Collection<Name extends string, S extends Shape> {
@@ -141,7 +158,7 @@ export function mongoshape<const S extends Readonly<Record<string, object>>>(
     if (!(def instanceof Collection)) throw new TypeError(`Invalid collection definition: ${key}`)
     if (names.has(def.name)) throw new TypeError(`Duplicate stored collection: ${def.name}`)
     names.add(def.name)
-    result[key] = createFindOne(def.fields, nativeDb.collection(def.name))
+    result[key] = createBoundCollection(def.fields, nativeDb.collection(def.name))
   }
   return Object.freeze(result) as {
     readonly [K in keyof S]: S[K] extends Collection<string, infer F> ? Bound<F> : never

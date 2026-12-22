@@ -111,6 +111,8 @@ try {
 
 `shopOrders` is the application binding and targets the stored collection `orders`. Filters and returned documents use application field names. Direct driver calls use stored names such as `_id` and `customer_id`. The lookup result has required `id`, `customerId` and `amount` fields, or is `null` when no order matches.
 
+Keep database work inside the `try` block: use the client and bound database before `client.close()` runs in `finally`. MongoShape rejects an inherited unacknowledged write concern (`w: 0`) before preparing an insert. An acknowledged database override or an acknowledged transaction permits the write. Typed reads use standard driver BSON promotion for that operation, so a safe BSON integer can be returned as a number even when the client uses `useBigInt64`; an unsafe integer remains a `Long` and fails number validation. Direct driver reads keep the client's configured decoding behavior.
+
 `InferCollectionInput<typeof orders>` requires the ordinary fields and allows the root ID to be omitted. `insertOne` returns the supplied ID or the new ID it generated. Narrow an untrusted request before passing it to an insert:
 
 ```ts

@@ -51,6 +51,14 @@ describe("collection definitions", () => {
     expect(() => collection("orders", { id, a: string("same"), b: number("same") })).toThrow()
     expect(() => collection("orders", { id, label: string("value"), value: number() })).toThrow()
   })
+
+  it("rejects malformed oneOf choices and the removed choices-then-name call", () => {
+    const sparseChoices = new Array(2)
+    sparseChoices[0] = "open"
+    expect(() => api.oneOf(sparseChoices)).toThrow(TypeError)
+    expect(() => api.oneOf(["open"], "status_text")).toThrow(TypeError)
+    expect(() => api.oneOf("bad.name", ["open"])).toThrow(TypeError)
+  })
 })
 
 async function validationError(promise) {
@@ -136,8 +144,15 @@ describe("installed application on a replica set", () => {
 
   it("inserts required scalar fields and round-trips the driver BSON values", async () => {
     const scalar = api.collection("scalar_orders", {
-      id: api.objectId("_id"), label: api.string("label_text"), amount: api.number(), enabled: api.boolean(),
-      createdAt: api.date("created_at"), status: api.oneOf("status_text", ["open", "paid"]), price: api.decimal128(), payload: api.binary(), token: api.uuid(),
+      id: api.objectId("_id"),
+      label: api.string("label_text"),
+      amount: api.number(),
+      enabled: api.boolean(),
+      createdAt: api.date("created_at"),
+      status: api.oneOf("status_text", ["open", "paid"]),
+      price: api.decimal128(),
+      payload: api.binary(),
+      token: api.uuid(),
     })
     const bound = api.mongoshape(first, { schema: { scalar } }).scalar
     const createdAt = new Date("2026-03-04T05:06:07.000Z")
@@ -148,7 +163,17 @@ describe("installed application on a replica set", () => {
     const id = await bound.insertOne(input)
     expect(id).toBeInstanceOf(api.ObjectId)
     expect(input).toStrictEqual({ label: "kept", amount: 45, enabled: true, createdAt, status: "paid", price, payload, token })
-    expect(await bound.findOne({ id })).toStrictEqual({ id, label: "kept", amount: 45, enabled: true, createdAt, status: "paid", price, payload, token })
+    expect(await bound.findOne({ id })).toStrictEqual({
+      id,
+      label: "kept",
+      amount: 45,
+      enabled: true,
+      createdAt,
+      status: "paid",
+      price,
+      payload,
+      token,
+    })
     expect(await first.collection("scalar_orders").findOne({ _id: id })).toStrictEqual({
       _id: id, label_text: "kept", amount: 45, enabled: true, created_at: createdAt, status_text: "paid", price, payload, token,
     })
@@ -203,7 +228,12 @@ describe("installed application on a replica set", () => {
     ]
     try {
       for (const input of cases) await expect(bound.insertOne(input)).rejects.toBeInstanceOf(api.MongoShapeValidationError)
-      await expect(bound.insertOne({ label: "x", amount: 1, status: "open", token: new api.UUID() }, { projection: {} })).rejects.toBeInstanceOf(api.MongoShapeValidationError)
+      await expect(
+        bound.insertOne(
+          { label: "x", amount: 1, status: "open", token: new api.UUID() },
+          { projection: {} },
+        ),
+      ).rejects.toBeInstanceOf(api.MongoShapeValidationError)
       expect(spy).not.toHaveBeenCalled()
     } finally { spy.mockRestore() }
   })
@@ -216,7 +246,11 @@ describe("installed application on a replica set", () => {
     const customer = "current-value", legacy = "legacy-value"
     const id = await bound.insertOne({ customerId: customer, customer_id: legacy })
     expect(await bound.findOne({ id })).toStrictEqual({ id, customerId: customer, customer_id: legacy })
-    expect(await first.collection("mapped_scalar").findOne({ _id: id })).toStrictEqual({ _id: id, customer_id: customer, legacy_id: legacy })
+    expect(await first.collection("mapped_scalar").findOne({ _id: id })).toStrictEqual({
+      _id: id,
+      customer_id: customer,
+      legacy_id: legacy,
+    })
   })
 
   it("forwards insert sessions and rejects unsupported insert arguments before driver calls", async () => {
@@ -233,11 +267,24 @@ describe("installed application on a replica set", () => {
       const event = commands.findLast(item => item.commandName === "insert")
       expect(event.command.lsid).toEqual(session.id)
       const before = commands.filter(item => item.commandName === "insert").length
-      await expect(bound.insertOne({ customerId: "x", amount: 1 }, { session, projection: {} })).rejects.toMatchObject({ phase: "input", path: "projection" })
-      await expect(bound.insertOne({ customerId: "x", amount: 1 }, { session: {} })).rejects.toMatchObject({ phase: "input", path: "session" })
-      await expect(bound.insertOne({ customerId: "x", amount: 1 }, {}, "extra")).rejects.toMatchObject({ phase: "input", path: "arguments" })
-      await expect(bound.insertOne({ customerId: "x", amount: 1, hidden: true })).rejects.toMatchObject({ operation: "insertOne", phase: "input", path: "hidden" })
-      await expect(bound.insertOne({ customerId: "x" })).rejects.toMatchObject({ operation: "insertOne", phase: "input", path: "amount", reason: "missingField" })
+      await expect(
+        bound.insertOne({ customerId: "x", amount: 1 }, { session, projection: {} }),
+      ).rejects.toMatchObject({ phase: "input", path: "projection" })
+      await expect(
+        bound.insertOne({ customerId: "x", amount: 1 }, { session: {} }),
+      ).rejects.toMatchObject({ phase: "input", path: "session" })
+      await expect(
+        bound.insertOne({ customerId: "x", amount: 1 }, {}, "extra"),
+      ).rejects.toMatchObject({ phase: "input", path: "arguments" })
+      await expect(
+        bound.insertOne({ customerId: "x", amount: 1, hidden: true }),
+      ).rejects.toMatchObject({ operation: "insertOne", phase: "input", path: "hidden" })
+      await expect(bound.insertOne({ customerId: "x" })).rejects.toMatchObject({
+        operation: "insertOne",
+        phase: "input",
+        path: "amount",
+        reason: "missingField",
+      })
       expect(commands.filter(item => item.commandName === "insert")).toHaveLength(before)
     } finally { await session.endSession() }
   })
