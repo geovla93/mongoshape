@@ -18,6 +18,8 @@ An implementation-ready specification for the first npm release of a MongoDB lib
 
 ## Decisions so far
 
+- [Can an installed application find its first order by ID?](issues/18-first-order-lookup.md) — The first installed ESM lookup passed strict type checks and real replica set acceptance.
+
 - [Where do the MongoDB driver's types stop?](issues/02-driver-types.md) — The driver checks declared fields but leaves projection and pipeline result types to the caller.
 - [How do Drizzle and Mongoose infer different operation types?](issues/03-inference-patterns.md) — Drizzle infers separate insert and read shapes. In Mongoose, the way a projection is expressed affects inference.
 - [What does MongoDB return for paid orders grouped by customer?](issues/04-aggregation-semantics.md) — Grouping leaves only the customer key and total. A valid total can conceal malformed inputs.
