@@ -58,18 +58,15 @@ export class Field<
     }
     Object.freeze(this)
   }
-  optionalField(): Field<K, Stored, Value, true, Nullable, HasDefault, Children> {
+  optional(): Field<K, Stored, Value, true, Nullable, HasDefault, Children> {
     return new Field(this.kind, this.storedName, this.choices, this.children, this.element, true, this.isNullable, this.hasDefault, this.defaultValue)
   }
-  nullableField(): Field<K, Stored, Value, Optional, true, HasDefault, Children> {
+  nullable(): Field<K, Stored, Value, Optional, true, HasDefault, Children> {
     return new Field(this.kind, this.storedName, this.choices, this.children, this.element, this.isOptional, true, this.hasDefault, this.defaultValue)
   }
-  defaultField<D extends FieldInsertValue<K, Value, Children> | (Nullable extends true ? null : never)>(value: D | (() => D)): Field<K, Stored, Value, Optional, Nullable, true, Children> {
+  default<D extends FieldInsertValue<K, Value, Children> | (Nullable extends true ? null : never)>(value: D | (() => D)): Field<K, Stored, Value, Optional, Nullable, true, Children> {
     return new Field(this.kind, this.storedName, this.choices, this.children, this.element, this.isOptional, this.isNullable, true, value)
   }
-  optional(): Field<K, Stored, Value, true, Nullable, HasDefault, Children> { return this.optionalField() }
-  nullable(): Field<K, Stored, Value, Optional, true, HasDefault, Children> { return this.nullableField() }
-  default<D extends FieldInsertValue<K, Value, Children> | (Nullable extends true ? null : never)>(value: D | (() => D)): Field<K, Stored, Value, Optional, Nullable, true, Children> { return this.defaultField(value) }
 }
 export function createField<K extends FieldKind, Stored extends string | undefined>(
   kind: K,

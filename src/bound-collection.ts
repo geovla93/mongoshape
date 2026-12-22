@@ -253,7 +253,7 @@ function preflightDocument(
     const stored = field.storedName ?? key
     const storedPath = storedPrefix ? `${storedPrefix}.${stored}` : stored
     if (!Object.hasOwn(snapshot, key)) {
-      if (field.hasDefault || field.isOptional || field.isNullable || (field.storedName ?? key) === "_id") continue
+      if (field.hasDefault || field.isOptional || field.isNullable || (!pathPrefix && (field.storedName ?? key) === "_id")) continue
       throw new MongoShapeValidationError({ operation, phase, path, reason: "missingField", expected: field.kind, actual: "missing", ...(storedPath === path ? {} : { storedPath }) })
     }
     const value = snapshot[key]
@@ -281,6 +281,14 @@ function cloneDefault(field: FieldShape[string], value: unknown): unknown {
   if (field.kind === "decimal128" && value instanceof Decimal128) return Decimal128.fromString(value.toString())
   if (field.kind === "binary" && value instanceof Binary) return new Binary(Buffer.from(value.buffer), value.sub_type)
   if (field.kind === "uuid" && value instanceof UUID) return new UUID(value)
+  if (field.kind === "object" && field.children && plainRecord(value)) {
+    const copy: Record<string, unknown> = Object.create(null) as Record<string, unknown>
+    for (const [key, childValue] of Object.entries(value)) {
+      const child = field.children[key]
+      copy[key] = child ? cloneDefault(child, childValue) : childValue
+    }
+    return copy
+  }
   return value
 }
 
@@ -289,19 +297,30 @@ function prepareDocument(
   input: Record<string, unknown>,
   operation: string,
   pathPrefix = "",
+  storedPrefix = "",
 ): Record<string, unknown> {
   const output: Record<string, unknown> = Object.create(null) as Record<string, unknown>
   for (const [key, field] of Object.entries(fields)) {
     const path = pathPrefix ? `${pathPrefix}.${key}` : key
     const stored = field.storedName ?? key
+    const storedPath = storedPrefix ? `${storedPrefix}.${stored}` : stored
     if (!Object.hasOwn(input, key)) {
       if (field.hasDefault) {
-        const raw = typeof field.defaultValue === "function" ? (field.defaultValue as () => unknown)() : field.defaultValue
+        let raw = field.defaultValue
+        if (typeof raw === "function") {
+          if (raw.length !== 0) {
+            throw new MongoShapeValidationError({ operation, phase: "default", path, reason: "invalidDefault", expected: "zero-argument synchronous factory", actual: "factory with required arguments" })
+          }
+          raw = (raw as () => unknown)()
+          if (raw !== null && typeof raw === "object" && typeof (raw as { then?: unknown }).then === "function") {
+            throw new MongoShapeValidationError({ operation, phase: "default", path, reason: "invalidDefault", expected: "synchronous default", actual: "promise" })
+          }
+        }
         const value = cloneDefault(field, raw)
-        const checked = preflightDocument({ [key]: field } as FieldShape, { [key]: value }, operation, "default", pathPrefix)
+        const checked = preflightDocument({ [key]: field } as FieldShape, { [key]: value }, operation, "default", pathPrefix, storedPrefix)
         const preparedValue = checked[key]
         output[stored] = field.kind === "object" && field.children && plainRecord(preparedValue)
-          ? prepareDocument(field.children, preparedValue, operation, path)
+          ? prepareDocument(field.children, preparedValue, operation, path, storedPath)
           : preparedValue
       } else if (stored === "_id" || field.isOptional) continue
       else if (field.isNullable) output[stored] = null
@@ -309,7 +328,7 @@ function prepareDocument(
     }
     const value = input[key]
     if (value === null) output[stored] = null
-    else if (field.kind === "object" && field.children && plainRecord(value)) output[stored] = prepareDocument(field.children, value, operation, path)
+    else if (field.kind === "object" && field.children && plainRecord(value)) output[stored] = prepareDocument(field.children, value, operation, path, storedPath)
     else output[stored] = value
   }
   return output
