@@ -1,0 +1,43 @@
+import { execFileSync } from "node:child_process"
+import { cp, mkdir, readdir, readFile, writeFile } from "node:fs/promises"
+import { createRequire } from "node:module"
+import { join } from "node:path"
+import { pathToFileURL } from "node:url"
+
+export async function installConsumer(directory) {
+  execFileSync("npm", ["pack", "--pack-destination", directory], {
+    cwd: join(import.meta.dirname, ".."),
+    stdio: "inherit",
+  })
+  const tarball = (await readdir(directory)).find(name => name.endsWith(".tgz"))
+  if (!tarball) throw new Error("npm pack did not produce a tarball")
+
+  const cwd = join(directory, "app")
+  await mkdir(cwd)
+  await cp(join(import.meta.dirname, "consumer"), cwd, { recursive: true })
+  const manifest = join(cwd, "package.json")
+  const nodeMajor = process.versions.node.split(".")[0]
+  const packageJson = {
+    name: "mongoshape-consumer-check",
+    private: true,
+    type: "module",
+    dependencies: { mongodb: "^8.0.0", mongoshape: `file:../${tarball}` },
+    devDependencies: { typescript: "5.9.3", "@types/node": `^${nodeMajor}.0.0` },
+  }
+  await writeFile(manifest, JSON.stringify(packageJson))
+  execFileSync("npm", ["install", "--prefer-offline", "--fetch-retries=1", "--no-audit", "--no-fund"], { cwd })
+
+  const installedManifest = join(cwd, "node_modules", "mongoshape", "package.json")
+  const appRequire = createRequire(manifest)
+  return {
+    api: await import(pathToFileURL(join(cwd, "api.mjs")).href),
+    metadata: JSON.parse(await readFile(installedManifest, "utf8")),
+    appDriver: appRequire.resolve("mongodb"),
+    packageDriver: createRequire(installedManifest).resolve("mongodb"),
+    runLookup() {
+      const tsc = appRequire.resolve("typescript/bin/tsc")
+      execFileSync(process.execPath, [tsc, "--project", "tsconfig.json"], { cwd, stdio: "inherit" })
+      execFileSync(process.execPath, ["dist/lookup.js"], { cwd, stdio: "inherit" })
+    },
+  }
+}

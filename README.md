@@ -111,13 +111,14 @@ try {
 
 `shopOrders` is the application binding and targets the stored collection `orders`. Filters and returned documents use application field names. Direct driver calls use stored names such as `_id` and `customer_id`. The lookup result has required `id`, `customerId` and `amount` fields, or is `null` when no order matches.
 
-## Verify the package
+## Build and test the package
 
-Set `MONGODB_URI` to an isolated MongoDB replica set. Install the checkout dependencies and run the test.
+Run `npm ci` in the checkout. Use `npm run typecheck` to check the source without emitting files. `npm run build` runs that check and bundles the ESM entry point and declarations with tsdown. MongoDB stays external so the application supplies the driver.
+
+Run the Vitest suite with `MONGODB_URI` pointing to an isolated MongoDB replica set.
 
 ```sh
-npm ci
 MONGODB_URI='mongodb://127.0.0.1:27017/?replicaSet=rs0' npm test
 ```
 
-The test packs the current checkout and installs that tarball in a temporary ESM application. It compiles the consumer under strict settings, runs the lookup and public acceptance checks, checks supported package ranges and confirms that the application and package resolve the same MongoDB driver. The temporary application is removed when the test ends.
+Vitest runs `npm pack`, which rebuilds the package, and installs the tarball in a temporary ESM application. The suite checks the public types with TypeScript, runs the emitted lookup in Node, and verifies driver calls, stored data, and validation errors. It removes the temporary databases and application after the run.

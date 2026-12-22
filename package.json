@@ -18,12 +18,15 @@
     "mongodb": "^7.6.0 || ^8.0.0"
   },
   "scripts": {
-    "build": "tsc -p tsconfig.json",
+    "build": "npm run typecheck && tsdown",
+    "typecheck": "tsc --noEmit",
     "prepack": "npm run build",
-    "test": "node test/run-consumer.mjs"
+    "test": "vitest run"
   },
   "devDependencies": {
+    "@types/node": "^24.0.0",
+    "tsdown": "^0.23.11",
     "typescript": "^5.9.3",
-    "@types/node": "^24.0.0"
+    "vitest": "^5.1.2"
   }
 }

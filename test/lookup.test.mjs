@@ -1,0 +1,220 @@
+import { mkdtemp, rm } from "node:fs/promises"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
+import { installConsumer } from "./installed-app.mjs"
+
+let directory, app, api, orders
+
+beforeAll(async () => {
+  directory = await mkdtemp(join(tmpdir(), "mongoshape-consumer-"))
+  app = await installConsumer(directory)
+  api = app.api
+  orders = api.collection("orders", {
+    id: api.objectId("_id"),
+    customerId: api.string("customer_id"),
+    amount: api.number(),
+  })
+}, 120_000)
+
+afterAll(async () => {
+  if (directory) await rm(directory, { recursive: true, force: true })
+})
+
+it("declares the supported versions and shares the application's driver", () => {
+  expect(app.metadata.engines.node).toBe("^22.24.0 || ^24.0.0 || ^26.0.0")
+  expect(app.metadata.peerDependencies.mongodb).toBe("^7.6.0 || ^8.0.0")
+  expect(app.packageDriver).toBe(app.appDriver)
+})
+
+describe("collection definitions", () => {
+  it.each(["", "$bad", "bad.name", "bad\0name"])("rejects the name %j", (name) => {
+    const { collection, objectId, string } = api
+    expect(() => collection(name, { id: objectId("_id") })).toThrow()
+    expect(() => collection("orders", { id: objectId("_id"), [name]: string() })).toThrow()
+    expect(() => collection("orders", { id: objectId("_id"), label: string(name) })).toThrow()
+  })
+
+  it("requires exactly one root ObjectId stored as _id", () => {
+    const { collection, objectId, string } = api
+    expect(() => collection("orders", { customerId: string() })).toThrow()
+    expect(() => collection("orders", { id: string("_id"), amount: api.number() })).toThrow()
+    expect(() => collection("orders", { id: objectId("_id"), _id: objectId() })).toThrow()
+  })
+
+  it("rejects invalid fields and colliding stored names", () => {
+    const { collection, objectId, string, number } = api
+    const id = objectId("_id")
+    expect(() => objectId(null)).toThrow()
+    expect(() => collection("orders", { id, invalid: orders })).toThrow()
+    expect(() => collection("orders", { id, invalid: { child: string() } })).toThrow()
+    expect(() => collection("orders", { id, a: string("same"), b: number("same") })).toThrow()
+    expect(() => collection("orders", { id, label: string("value"), value: number() })).toThrow()
+  })
+})
+
+async function validationError(promise) {
+  await expect(promise).rejects.toBeInstanceOf(api.MongoShapeValidationError)
+  return promise.catch(error => error)
+}
+
+describe("installed application on a replica set", () => {
+  let client, first, second, id, malformedId, missingFieldId, findOne
+  const commands = []
+  const bind = db => api.mongoshape(db, { schema: { shopOrders: orders } }).shopOrders
+
+  beforeAll(async () => {
+    const uri = process.env.MONGODB_URI
+    if (!uri) throw new Error("Set MONGODB_URI to a test replica set")
+    client = new api.MongoClient(uri, { monitorCommands: true })
+    await client.connect()
+    const hello = await client.db("admin").command({ hello: 1 })
+    expect(hello.setName).toBeTruthy()
+    client.on("commandStarted", event => commands.push(event))
+
+    const database = () => client.db(`mongoshape_${new api.ObjectId().toHexString()}`)
+    first = database()
+    second = database()
+    id = new api.ObjectId()
+    malformedId = new api.ObjectId()
+    missingFieldId = new api.ObjectId()
+    await first.collection("orders").insertMany([
+      { _id: id, customer_id: "c1", amount: 65, unmodeled: "keep me" },
+      { _id: malformedId, customer_id: "c2", amount: "private-value" },
+      { _id: missingFieldId, customerId: "stale-spelling", amount: 12 },
+    ])
+    await second.collection("orders").insertOne({ _id: id, customer_id: "other-db", amount: 90 })
+  }, 30_000)
+
+  afterAll(async () => {
+    try {
+      await Promise.all([first?.dropDatabase(), second?.dropDatabase()])
+    } finally {
+      await client?.close()
+    }
+  })
+
+  beforeEach(() => {
+    commands.length = 0
+    findOne = vi.spyOn(api.Collection.prototype, "findOne")
+  })
+
+  afterEach(() => vi.restoreAllMocks())
+
+  it("compiles the strict TypeScript fixtures and runs the emitted lookup in Node", () => {
+    app.runLookup()
+  }, 60_000)
+
+  it("binds only schema keys and rejects invalid bindings without database work", () => {
+    const { mongoshape } = api
+    expect(Object.keys(mongoshape(first, { schema: { shopOrders: orders } }))).toEqual(["shopOrders"])
+    expect(() => mongoshape(first, { schema: { a: orders, b: orders } })).toThrow()
+    expect(() => mongoshape(first, { schema: { bad: {} } })).toThrow()
+    expect(() => mongoshape(first, { schema: { bad: { ...orders } } })).toThrow()
+    expect(findOne).not.toHaveBeenCalled()
+    expect(commands).toHaveLength(0)
+  })
+
+  it("maps id to _id and forwards the same session to the orders command", async () => {
+    const session = client.startSession()
+    try {
+      const match = await bind(first).findOne({ id }, { session })
+      expect(match).toStrictEqual({ id, customerId: "c1", amount: 65 })
+      expect(findOne).toHaveBeenCalledTimes(1)
+      const [filter, options] = findOne.mock.calls[0]
+      expect(filter).toEqual({ _id: id })
+      expect(options.session).toBe(session)
+      const { command } = commands.find(event => event.commandName === "find")
+      expect(command.$db).toBe(first.databaseName)
+      expect(command.find).toBe("orders")
+      expect(command.filter).toEqual({ _id: id })
+      expect(command.lsid).toEqual(session.id)
+    } finally {
+      await session.endSession()
+    }
+  })
+
+  it("isolates database bindings and returns null for a missing order", async () => {
+    const a = bind(first)
+    const b = bind(second)
+    expect(await a.findOne({ id: new api.ObjectId() })).toBeNull()
+    expect(await a.findOne({ id })).toStrictEqual({ id, customerId: "c1", amount: 65 })
+    const other = { id, customerId: "other-db", amount: 90 }
+    expect(await b.findOne({ id })).toStrictEqual(other)
+    expect(await b.findOne({})).toStrictEqual(other)
+    expect(await first.collection("orders").findOne({ _id: id })).toStrictEqual({
+      _id: id, customer_id: "c1", amount: 65, unmodeled: "keep me",
+    })
+  })
+
+  it("supports an unmapped _id and an own field named __proto__", async () => {
+    const special = api.collection("special", {
+      _id: api.objectId(),
+      ["__proto__"]: api.string("proto_value"),
+    })
+    await first.collection("special").insertOne({ _id: id, proto_value: "safe" })
+    const db = api.mongoshape(first, { schema: { special } })
+    const row = await db.special.findOne({ _id: id })
+    expect(row).toStrictEqual({ _id: id, ["__proto__"]: "safe" })
+    expect(Object.hasOwn(row, "__proto__")).toBe(true)
+  })
+
+  it.each([
+    ["missing filter", [], "filter", "undefined"],
+    ["null ID", [{ id: null }], "id", "null"],
+    ["unknown operator", [{ $where: "this.amount > 0" }], "$where", "string"],
+    ["inherited key", [{ constructor: true }], "constructor", "boolean"],
+    ["projection", [{}, { projection: { amount: 1 } }], "projection", "object"],
+    ["unsupported option", [{}, { projection: 7 }], "projection", "number"],
+    ["invalid session", [{}, { session: {} }], "session", "object"],
+    ["explicit undefined", [{}, { session: undefined }], "session", "undefined"],
+    ["extra argument", [{}, {}, "extra"], "arguments", "string"],
+  ])("rejects %s before calling the driver", async (_, args, path, actual) => {
+    const error = await validationError(bind(first).findOne(...args))
+    expect(error).toMatchObject({ operation: "findOne", phase: "input", path, actual })
+    expect(findOne).not.toHaveBeenCalled()
+  })
+
+  it("reports the first bad input and includes only known, distinct stored paths", async () => {
+    const bound = bind(first)
+    const error = await validationError(bound.findOne({ id: "private-id", amount: "bad" }))
+    expect(error).toMatchObject({
+      operation: "findOne", phase: "input", path: "id", storedPath: "_id",
+      reason: "typeMismatch", expected: "objectId", actual: "string",
+    })
+    expect(error.message).not.toContain("private-id")
+    for (const key of ["_id", "typo"]) {
+      const unknown = await validationError(bound.findOne({ id, [key]: id }))
+      expect(unknown).toMatchObject({ phase: "input", path: key, reason: "unknownField" })
+      expect(unknown).not.toHaveProperty("storedPath")
+    }
+    expect(findOne).not.toHaveBeenCalled()
+  })
+
+  it("rejects a string amount without exposing or changing the stored value", async () => {
+    const error = await validationError(bind(first).findOne({ customerId: "c2" }))
+    expect(error).toMatchObject({
+      operation: "findOne", phase: "result", path: "amount",
+      reason: "typeMismatch", expected: "number", actual: "string",
+    })
+    expect(error).not.toHaveProperty("storedPath")
+    expect(error.message).not.toContain("private-value")
+    expect(JSON.stringify(error)).not.toContain("private-value")
+    const stored = await first.collection("orders").findOne({ _id: malformedId })
+    expect(stored.amount).toBe("private-value")
+  })
+
+  it("requires the mapped stored field even if the application spelling exists", async () => {
+    const error = await validationError(bind(first).findOne({ id: missingFieldId }))
+    expect(error).toMatchObject({
+      phase: "result", path: "customerId", storedPath: "customer_id",
+      reason: "missingField", expected: "string", actual: "missing",
+    })
+  })
+
+  it("propagates the original driver error", async () => {
+    const error = new Error("driver failure")
+    findOne.mockRejectedValueOnce(error)
+    await expect(bind(first).findOne({ id })).rejects.toBe(error)
+  })
+})
