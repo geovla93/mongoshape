@@ -5,10 +5,15 @@ type Filter<S extends FieldShape> = { readonly [K in keyof S]?: FieldValueOf<S[K
 type FindOptions = { readonly session?: ClientSession }
 type KeysOfUnion<T> = T extends unknown ? keyof T : never
 type Exact<T, Allowed> = T & Record<Exclude<KeysOfUnion<T>, keyof Allowed>, never>
+type ExactOptions<Args extends [] | [FindOptions]> = Args extends []
+  ? []
+  : Args extends [infer Option]
+    ? [Option & FindOptions & Record<Exclude<KeysOfUnion<Option>, keyof FindOptions>, never>]
+    : never
 export type Bound<S extends FieldShape> = {
-  findOne<const F extends Filter<S>, const O extends object>(
+  findOne<const F extends Filter<S>, const Args extends [] | [FindOptions] = []>(
     filter: Exact<F, Filter<S>>,
-    options?: O & FindOptions & NoInfer<Record<Exclude<KeysOfUnion<O>, keyof FindOptions>, never>>,
+    ...options: Args & NoInfer<ExactOptions<Args>>
   ): Promise<DocumentOf<S> | null>
 }
 

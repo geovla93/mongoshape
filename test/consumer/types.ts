@@ -15,6 +15,8 @@ const orders = collection("orders", {
 })
 declare const nativeDb: Db
 const db = mongoshape(nativeDb, { schema: { shopOrders: orders } })
+const schemaKeys: Equal<keyof typeof db, "shopOrders"> = true
+void schemaKeys
 // @ts-expect-error Only the bound schema key is present.
 void db.orders
 const row = await db.shopOrders.findOne({ id: new ObjectId() })
@@ -23,19 +25,35 @@ type Equal<A, B> =
   (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false
 const exact: Equal<typeof row, Expected | null> = true
 void exact
+// @ts-expect-error The result may be null before narrowing.
+void row.id
 if (row === null) throw new Error("unreachable")
 const requiredId: ObjectId = row.id
 void requiredId
 // @ts-expect-error The result uses the application id spelling.
 void row._id
+const nativeIdOrders = collection("native-ids", {
+  _id: objectId(),
+  customerId: string(),
+  amount: number(),
+})
+const nativeIdDb = mongoshape(nativeDb, { schema: { nativeIdOrders } })
+const nativeIdRow = await nativeIdDb.nativeIdOrders.findOne({ _id: new ObjectId() })
+type NativeIdExpected = { _id: ObjectId; customerId: string; amount: number }
+const nativeIdExact: Equal<typeof nativeIdRow, NativeIdExpected | null> = true
+void nativeIdExact
 type Selected = InferCollectionSelect<typeof orders>
 const selected: Equal<Selected, Expected> = true
 void selected
 type IsAny<T> = 0 extends 1 & T ? true : false
 const idIsNotAny: Equal<IsAny<typeof row.id>, false> = true
 const selectedIsNotAny: Equal<IsAny<Selected>, false> = true
+const customerIsNotAny: Equal<IsAny<typeof row.customerId>, false> = true
+const amountIsNotAny: Equal<IsAny<typeof row.amount>, false> = true
 void idIsNotAny
 void selectedIsNotAny
+void customerIsNotAny
+void amountIsNotAny
 
 // @ts-expect-error Unknown application field must be rejected at the key.
 void db.shopOrders.findOne({ customer: "c1" })

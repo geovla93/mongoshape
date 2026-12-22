@@ -24,12 +24,9 @@ const branchFilter: { id: typeof id } | { id: typeof id; typo: true } = Math.ran
   : { id, typo: true }
 // @ts-expect-error Extra key on one saved filter union member must be rejected.
 void bound.findOne(branchFilter)
-const branchOptions:
-  | { session: ReturnType<typeof client.startSession>; tag: "valid" }
-  | { session: ReturnType<typeof client.startSession>; projection: object; tag: "invalid" } =
-  Math.random()
-    ? { session: client.startSession(), tag: "valid" }
-    : { session: client.startSession(), projection: {}, tag: "invalid" }
+declare const branchOptions:
+  | { session: ReturnType<typeof client.startSession> }
+  | { session: ReturnType<typeof client.startSession>; projection: object }
 // @ts-expect-error Extra key on one saved options union member must be rejected.
 void bound.findOne({ id }, branchOptions)
 // @ts-expect-error collection instances are not fields
