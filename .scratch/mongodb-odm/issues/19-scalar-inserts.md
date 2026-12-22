@@ -4,7 +4,7 @@
 
 **Blocked by:** 18 (Install MongoShape and find an order by ID)
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 - [ ] `InferCollectionInput` and `InferCollectionSelect` use application names. For a definition of required scalar fields, only the root ID may be omitted on insert. An ordinary ObjectId field remains required. `insertOne` returns the supplied ObjectId or a fresh distinct one, preserves its input and accepts an explicit session.
 - [ ] Round-trip string, number, boolean, date and literal string choices via `oneOf`, plus the application driver’s ObjectId, Decimal128, Binary and UUID. Assert exact types and inspect the stored document directly. The stored name can be the first argument of each field constructor.
