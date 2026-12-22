@@ -60,7 +60,7 @@ The shop can start with customer lists and payment updates while older orders st
 
 ### Installation and type guarantees
 
-- Publish ESM with public declarations under `mongoshape`. In a fresh application use `npm install mongoshape mongodb@^8` and add a supported TypeScript version and matching `@types/node` as development dependencies. In an existing compatible application use `npm install mongoshape`. Share one driver installation and take BSON values from `mongodb`.
+- Publish ESM with public declarations under `mongoshape`. In a fresh application use `pnpm add mongoshape mongodb@^8` and add a supported TypeScript version and matching `@types/node` as development dependencies. In an existing compatible application use `pnpm add mongoshape`. Share one driver installation and take BSON values from `mongodb`.
 - Declare Node `^22.24.0 || ^24.0.0 || ^26.0.0` in `engines` and `mongodb` `^7.6.0 || ^8.0.0` as a peer dependency. Target MongoDB Server 8.0.x, 8.3.x and 9.0.x. Document upgrading incompatible versions before installation. Package managers may warn or fail. Overriding a conflict carries no support guarantee.
 - Support TypeScript 5.9.x, 6.0.x, 7.0.x and 7.1.x. Pair `module` and `moduleResolution` as NodeNext/NodeNext or ESNext/bundler for Node applications. Target ES2022 or newer and include `node` in `types`. Declarations must resolve with `skipLibCheck` off.
 - Require `strict`, `exactOptionalPropertyTypes` and `noUncheckedIndexedAccess` for the type guarantees. Document these prerequisites. Omission differs from explicit `undefined` and indexed access requires checking that the row exists.

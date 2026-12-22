@@ -18,8 +18,10 @@
 
 A fresh isolated ESM application installed `mongoshape@0.1.0` with shasum `5551f09ebd6db6b1a531efcd843319cd6e6432d4`. The tested combination was Node 24.18.0, TypeScript 5.9.3, MongoDB driver 8.0.0 and MongoDB Server 8.0.17. The strict ES2022 NodeNext consumer and real single-node replica set acceptance covered the mapped `_id` lookup, session forwarding, result validation and invalid inputs. The existing-application install and upgrade path is documented but was not run.
 
-Rerun with `npm ci` and `npm test` while setting `MONGODB_URI` to a temporary single-node replica set. That run passed, as did `git diff --check`.
+Rerun with `pnpm install --frozen-lockfile` and `pnpm test` while setting `MONGODB_URI` to a temporary single-node replica set. That run passed, as did `git diff --check`.
 
 ## Comments
 
 The tooling follow-up switched the build to tsdown and the test suite to Vitest. After a clean install, all 25 tests passed on the same Node, TypeScript, driver and server versions. The rebuilt tarball had shasum `f71fa4f045cdb6b9a911a65bce8c4e9fe7a1534f`.
+
+The checkout and isolated consumer now use pnpm 12.10.1. A clean frozen install, `pnpm build`, and all 25 tests passed with `CI=true` against MongoDB 8.0.17. The installed package and the consumer resolved the same driver.

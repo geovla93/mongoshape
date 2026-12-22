@@ -1,16 +1,15 @@
 import { execFileSync } from "node:child_process"
-import { cp, mkdir, readdir, readFile, writeFile } from "node:fs/promises"
+import { cp, mkdir, readFile, realpath, writeFile } from "node:fs/promises"
 import { createRequire } from "node:module"
 import { join } from "node:path"
 import { pathToFileURL } from "node:url"
 
 export async function installConsumer(directory) {
-  execFileSync("npm", ["pack", "--pack-destination", directory], {
+  const tarball = "mongoshape.tgz"
+  execFileSync("pnpm", ["pack", "--out", join(directory, tarball)], {
     cwd: join(import.meta.dirname, ".."),
     stdio: "inherit",
   })
-  const tarball = (await readdir(directory)).find(name => name.endsWith(".tgz"))
-  if (!tarball) throw new Error("npm pack did not produce a tarball")
 
   const cwd = join(directory, "app")
   await mkdir(cwd)
@@ -25,9 +24,11 @@ export async function installConsumer(directory) {
     devDependencies: { typescript: "5.9.3", "@types/node": `^${nodeMajor}.0.0` },
   }
   await writeFile(manifest, JSON.stringify(packageJson))
-  execFileSync("npm", ["install", "--prefer-offline", "--fetch-retries=1", "--no-audit", "--no-fund"], { cwd })
+  // This fresh application has no lockfile, including when running under CI.
+  execFileSync("pnpm", ["install", "--prefer-offline", "--no-frozen-lockfile"], { cwd })
 
-  const installedManifest = join(cwd, "node_modules", "mongoshape", "package.json")
+  // Follow pnpm's symlink so the peer check resolves from the installed package.
+  const installedManifest = await realpath(join(cwd, "node_modules", "mongoshape", "package.json"))
   const appRequire = createRequire(manifest)
   return {
     api: await import(pathToFileURL(join(cwd, "api.mjs")).href),

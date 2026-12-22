@@ -1,6 +1,7 @@
 {
   "name": "mongoshape",
   "version": "0.1.0",
+  "packageManager": "pnpm@12.10.1",
   "type": "module",
   "exports": {
     ".": {
@@ -18,13 +19,14 @@
     "mongodb": "^7.6.0 || ^8.0.0"
   },
   "scripts": {
-    "build": "npm run typecheck && tsdown",
+    "build": "pnpm run typecheck && tsdown",
     "typecheck": "tsc --noEmit",
-    "prepack": "npm run build",
+    "prepack": "pnpm run build",
     "test": "vitest run"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",
+    "mongodb": "^8.0.0",
     "tsdown": "^0.23.11",
     "typescript": "^5.9.3",
     "vitest": "^5.1.2"
