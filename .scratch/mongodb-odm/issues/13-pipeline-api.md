@@ -3,7 +3,7 @@
 Status: open
 Type: prototype
 Label: wayfinder:prototype
-Blocked by: 08, 10, 12
+Blocked by: 08, 10, 12, 17
 Parent: [Plan the first release of a type-safe MongoDB ODM](../map.md)
 
 ## Question
@@ -17,5 +17,6 @@ Compare a staged builder with an alternative using the same paid-order pipeline.
 - [How should developers declare a collection?](08-collection-definition.md)
 - [How should applications use the MongoDB driver alongside the library?](10-driver-integration.md)
 - [What is the smallest useful typed aggregation pipeline?](12-aggregation-coverage.md)
+- [How should field name mapping work across operations?](17-field-name-mapping.md)
 
 ## Comments

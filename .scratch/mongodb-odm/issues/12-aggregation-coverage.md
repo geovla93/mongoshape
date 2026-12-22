@@ -10,7 +10,7 @@ Parent: [Plan the first release of a type-safe MongoDB ODM](../map.md)
 
 Which stages and expressions will the first release type, and what does each accept and emit?
 
-Start with paid orders grouped by customer, followed by a condition on the computed total. Decide what to promise for the group key, totals, aliases, optional fields and unsupported expressions. Identify when a stage must reject an input or widen its output to stay truthful about the database result.
+Start with paid orders grouped by customer, followed by a condition on the computed total. Decide what to promise for the group key, totals, aliases, optional and nullable fields and unsupported expressions. Identify when a stage must reject an input or widen its output to stay truthful about the database result.
 
 Consider a missing customer ID and a sum that exceeds the range the driver decodes to a JavaScript number. Which assumptions about stored values and driver settings would justify a narrower output?
 
