@@ -257,7 +257,7 @@ void missingBilling
 const undefinedShipping: AddressedInput = { customerId: "c1", amount: 45, billing: { postalCode: "x" }, shipping: undefined }
 void undefinedShipping
 // @ts-expect-error default values must belong to the insert type
-oneOf(["open", "paid"] as const).default("pending")
+oneOf(["open", "paid"]).default("pending")
 // @ts-expect-error asynchronous factories are unsupported.
 string().default(async () => "x")
 // @ts-expect-error factories with required arguments are unsupported.
@@ -288,6 +288,8 @@ collection("mapped-collision", {
 })
 // @ts-expect-error Unmapped key collides with mapped stored name.
 collection("unmapped-collision", { id: objectId("_id"), first: string("second"), second: number() })
+// @ts-expect-error An unmapped nested key collides with a mapped stored name.
+collection("nested-unmapped-collision", { id: objectId("_id"), address: object({ postalCode: string("postal_code"), postal_code: string() }) })
 // @ts-expect-error Empty application field name.
 collection("empty-field", { id: objectId("_id"), "": string() })
 // @ts-expect-error Dotted application field name.
