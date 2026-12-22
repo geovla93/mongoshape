@@ -18,7 +18,7 @@ An implementation-ready specification for the first npm release of a MongoDB lib
 
 ## Decisions so far
 
-- [Can an installed application insert and read scalar values?](issues/19-scalar-inserts.md) — All six scalar insert acceptance scenarios passed in an installed ESM consumer against the local replica set; all 35 tests passed on MongoDB Server 8.0.17.
+- [Can an installed application insert and read scalar values?](issues/19-scalar-inserts.md) — All six scalar insert acceptance scenarios passed in an installed ESM consumer against the local replica set, and all 35 tests passed on MongoDB Server 8.0.17.
 - [Can an installed application find its first order by ID?](issues/18-first-order-lookup.md) — The first installed ESM lookup passed strict type checks and real replica set acceptance.
 
 - [Where do the MongoDB driver's types stop?](issues/02-driver-types.md) — The driver checks declared fields but leaves projection and pipeline result types to the caller.

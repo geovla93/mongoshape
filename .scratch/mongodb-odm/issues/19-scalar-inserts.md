@@ -15,6 +15,6 @@
 
 ## Answer
 
-The installed ESM consumer passed all six scalar insert scenarios against MongoDB Server 8.0.17, including scalar and BSON round trips, field-name mapping, strict compile-time and runtime validation, effective write concern, and `useBigInt64` decoding. `pnpm install --frozen-lockfile` and `pnpm build` passed; `CI=true MONGODB_URI='mongodb://127.0.0.1:60539/?replicaSet=issue19' pnpm test` passed all 35 tests. The verified versions were MongoShape 0.1.0, Node 24.18.0, pnpm 12.10.1, TypeScript 5.9.3, MongoDB driver 8.0.0, Vitest 5.1.2, and MongoDB Server 8.0.17. The test output did not include a tarball shasum. `git diff --check e5c4018..HEAD` passed.
+The installed ESM consumer passed all six scalar insert scenarios against MongoDB Server 8.0.17, including scalar and BSON round trips, field-name mapping, strict compile-time and runtime validation, effective write concern, and `useBigInt64` decoding. `pnpm install --frozen-lockfile` and `pnpm build` passed. `CI=true MONGODB_URI='mongodb://127.0.0.1:60539/?replicaSet=issue19' pnpm test` passed all 35 tests. The verified versions were MongoShape 0.1.0, Node 24.18.0, pnpm 12.10.1, TypeScript 5.9.3, MongoDB driver 8.0.0, Vitest 5.1.2, and MongoDB Server 8.0.17. The test output did not include a tarball shasum. `git diff --check e5c4018..HEAD` passed.
 
-Rerun with `pnpm install --frozen-lockfile`, `pnpm build`, and `CI=true MONGODB_URI='mongodb://127.0.0.1:60539/?replicaSet=issue19' pnpm test` against a running single-node replica set.
+Rerun with `pnpm install --frozen-lockfile` and `pnpm build`, then set `MONGODB_URI` to a fresh temporary single-node replica set URI and run `CI=true MONGODB_URI='<fresh replica set URI>' pnpm test`.
