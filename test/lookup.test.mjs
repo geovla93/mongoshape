@@ -202,7 +202,9 @@ describe("installed application on a replica set", () => {
     })
     const row = await db.findOne({ id: inserted })
     expect(row).toMatchObject({ status: "open", shipping: null, billing: { postalCode: "B1" } })
-    expect(await db.insertOne({ customerId: "address-c2", amount: 46, status: "paid", billing: { postalCode: "B2" }, shipping: { postalCode: "S2" } })).toBeInstanceOf(api.ObjectId)
+    const paidId = await db.insertOne({ customerId: "address-c2", amount: 46, status: "paid", billing: { postalCode: "B2" }, shipping: { postalCode: "S2" } })
+    expect(await first.collection("address_orders").findOne({ _id: paidId })).toStrictEqual({ _id: paidId, customer_id: "address-c2", amount: 46, status: "paid", billing: { postal_code: "B2" }, shipping_address: { postal_code: "S2" } })
+    expect(await db.findOne({ id: paidId })).toStrictEqual({ id: paidId, customerId: "address-c2", amount: 46, status: "paid", billing: { postalCode: "B2" }, shipping: { postalCode: "S2" } })
   })
 
   it("checks supplied nested input before invoking any insert default", async () => {
@@ -229,16 +231,47 @@ describe("installed application on a replica set", () => {
     let runs = 0
     const definition = api.collection("embedded_required_id", {
       id: api.objectId("_id"), customerId: api.string(), amount: api.number(),
-      nested: api.object({ key: api.objectId().nullable(), required: api.objectId(), label: api.string().default(() => { runs++; return "x" }) }),
+      nested: api.object({ required: api.objectId("_id"), label: api.string().default(() => { runs++; return "x" }) }),
     })
     const db = api.mongoshape(first, { schema: { shop: definition } }).shop
     const insertSpy = vi.spyOn(api.Collection.prototype, "insertOne")
     try {
-      await expect(db.insertOne({ customerId: "nested-id", amount: 1, nested: { key: null } })).rejects.toMatchObject({ phase: "input", path: "nested.required" })
+      await expect(db.insertOne({ customerId: "nested-id", amount: 1, nested: {} })).rejects.toMatchObject({ phase: "input", path: "nested.required", storedPath: "nested._id" })
       expect(runs).toBe(0)
       expect(insertSpy).not.toHaveBeenCalled()
-      await db.insertOne({ customerId: "nested-null", amount: 2, nested: { required: new api.ObjectId() } })
     } finally { insertSpy.mockRestore() }
+    const nullable = api.collection("embedded_nullable_id", { id: api.objectId("_id"), customerId: api.string(), amount: api.number(), nested: api.object({ key: api.objectId("_id").nullable() }) })
+    const nullableDb = api.mongoshape(first, { schema: { shop: nullable } }).shop
+    const inserted = await nullableDb.insertOne({ customerId: "nested-null", amount: 2, nested: {} })
+    expect(await first.collection("embedded_nullable_id").findOne({ _id: inserted })).toStrictEqual({ _id: inserted, customerId: "nested-null", amount: 2, nested: { _id: null } })
+  })
+
+  it.each([
+    ["required non-null", false, false, false, "reject", "reject"],
+    ["required nullable", false, true, false, "write-null", "require"],
+    ["optional non-null", true, false, false, "omit", "allow"],
+    ["optional nullable", true, true, false, "omit", "allow"],
+    ["optional nullable explicit null default", true, true, true, "write-null", "allow"],
+  ])("matches insert and full-read presence rules for %s", async (_label, optional, nullable, explicitNullDefault, omission, missingRead) => {
+    let field = api.string("value_text")
+    if (nullable) field = field.nullable()
+    if (optional) field = field.optional()
+    if (explicitNullDefault) field = field.default(null)
+    const definition = api.collection(`presence_${_label.replaceAll(" ", "_")}`, { id: api.objectId("_id"), value: field })
+    const db = api.mongoshape(first, { schema: { shop: definition } }).shop
+    if (omission === "reject") await expect(db.insertOne({})).rejects.toMatchObject({ phase: "input", path: "value" })
+    else {
+      const id = await db.insertOne({})
+      const raw = await first.collection(definition.name).findOne({ _id: id })
+      if (omission === "write-null") expect(raw).toHaveProperty("value_text", null)
+      else expect(raw).not.toHaveProperty("value_text")
+      const olderId = new api.ObjectId()
+      await first.collection(definition.name).insertOne({ _id: olderId })
+      if (missingRead === "require") await expect(db.findOne({ id: olderId })).rejects.toMatchObject({ phase: "result", path: "value" })
+      else expect(await db.findOne({ id: olderId })).not.toHaveProperty("value")
+    }
+    if (!nullable) await expect(db.insertOne({ value: null })).rejects.toMatchObject({ phase: "input", path: "value" })
+    else await expect(db.insertOne({ value: undefined })).rejects.toMatchObject({ phase: "input", path: "value" })
   })
 
   it("clones mutable scalar values nested in a constant object default", async () => {
@@ -398,6 +431,8 @@ describe("installed application on a replica set", () => {
     const error = await validationError(db.findOne({ id: invalidId }))
     expect(error.path).toBe("billing.postalCode")
     expect(error.storedPath).toBe("billing.postal_code")
+    expect(await first.collection("address_result").findOne({ _id: validId })).toHaveProperty("billing.stray", 1)
+    expect(await first.collection("address_result").findOne({ _id: validId })).toHaveProperty("stray", true)
   })
 
   it("preserves a supplied ID, requires ordinary ObjectId fields and validates before a driver call", async () => {
