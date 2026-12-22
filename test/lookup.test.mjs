@@ -234,9 +234,12 @@ describe("installed application on a replica set", () => {
       const direct = await bigDb.collection("orders").findOne({ _id: bigId })
       expect(direct.amount).toBe(45n)
       const typed = api.mongoshape(bigDb, { schema: { shopOrders: orders } }).shopOrders
-      const error = await validationError(typed.findOne({ id: bigId }))
-      expect(error).toMatchObject({ phase: "result", path: "amount", expected: "number", actual: "bigint" })
+      expect((await typed.findOne({ id: bigId })).amount).toBe(45)
       expect((await bigDb.collection("orders").findOne({ _id: bigId })).amount).toBe(45n)
+      const unsafeId = new api.ObjectId()
+      await bigDb.collection("orders").insertOne({ _id: unsafeId, customer_id: "unsafe", amount: api.Long.fromString("9007199254740993") })
+      const unsafe = await validationError(typed.findOne({ id: unsafeId }))
+      expect(unsafe).toMatchObject({ phase: "result", path: "amount", expected: "number", actual: "Long" })
     } finally { await bigClient.close() }
   })
 

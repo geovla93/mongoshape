@@ -40,6 +40,8 @@ export function isField(value: unknown): value is Field {
 export type FieldShape = Readonly<Record<string, Field<FieldKind>>>
 export type FieldValueOf<F> = F extends Field<infer K, string | undefined, infer V> ? V : F extends Field<infer K> ? FieldValue[K] : never
 export type DocumentOf<S extends FieldShape> = { -readonly [K in keyof S]: FieldValueOf<S[K]> }
+export type RootKey<S extends FieldShape> = { [K in keyof S]: S[K] extends { readonly storedName: "_id" } ? K : K extends "_id" ? S[K] extends { readonly storedName: undefined } ? K : never : never }[keyof S]
+export type InsertDocument<S extends FieldShape> = { -readonly [K in Exclude<keyof S, RootKey<S>>]: FieldValueOf<S[K]> } & { -readonly [K in RootKey<S>]?: FieldValueOf<S[K]> }
 export function matchesField(kind: FieldKind, value: unknown, choices?: readonly string[]): boolean {
   if (kind === "objectId") return value instanceof ObjectId
   if (kind === "decimal128") return value instanceof Decimal128

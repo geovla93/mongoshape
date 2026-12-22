@@ -1,5 +1,5 @@
-import { ClientSession, ObjectId, type Collection as DriverCollection } from "mongodb"
-import { matchesField, type FieldShape, type DocumentOf, type FieldValueOf } from "./field-model.js"
+import { ClientSession, Long, ObjectId, type Collection as DriverCollection } from "mongodb"
+import { matchesField, type FieldShape, type DocumentOf, type FieldValueOf, type InsertDocument } from "./field-model.js"
 
 type Filter<S extends FieldShape> = { readonly [K in keyof S]?: FieldValueOf<S[K]> }
 type FindOptions = { readonly session?: ClientSession }
@@ -11,15 +11,16 @@ type ExactOptions<Args extends [] | [FindOptions]> = Args extends []
     ? [Option & FindOptions & Record<Exclude<KeysOfUnion<Option>, keyof FindOptions>, never>]
     : never
 export type Bound<S extends FieldShape> = {
-  insertOne(input: InsertInput<S>, options?: FindOptions): Promise<ObjectId>
+  insertOne<const I extends InsertDocument<S>, const Args extends [] | [FindOptions] = []>(
+    input: Exact<I, InsertDocument<S>>,
+    ...options: Args & NoInfer<ExactOptions<Args>>
+  ): Promise<ObjectId>
   findOne<const F extends Filter<S>, const Args extends [] | [FindOptions] = []>(
     filter: Exact<F, Filter<S>>,
     ...options: Args & NoInfer<ExactOptions<Args>>
   ): Promise<DocumentOf<S> | null>
 }
 
-type RootName<S extends FieldShape> = { [K in keyof S]: S[K] extends import("./field-model.js").Field<"objectId"> ? K : never }[keyof S]
-type InsertInput<S extends FieldShape> = { [K in Exclude<keyof S, RootName<S>>]: FieldValueOf<S[K]> } & { [K in RootName<S>]?: ObjectId }
 
 export class MongoShapeValidationError extends Error {
   declare readonly storedPath?: string
@@ -58,6 +59,8 @@ const actualKind = (value: unknown): string =>
     ? "null"
     : Array.isArray(value)
       ? "array"
+        : value instanceof Long
+          ? "Long"
       : value instanceof ObjectId
         ? "ObjectId"
         : typeof value
@@ -84,25 +87,37 @@ const plainRecord = (value: unknown): value is Record<string, unknown> => {
   const prototype = Object.getPrototypeOf(value)
   return prototype === Object.prototype || prototype === null
 }
+const ownKeys = (value: object): (string | symbol)[] => Reflect.ownKeys(value)
+const ownDataSnapshot = (value: Record<string, unknown>, operation: string, label: string): Record<string, unknown> => {
+  const snapshot: Record<string, unknown> = Object.create(null) as Record<string, unknown>
+  for (const key of ownKeys(value)) {
+    if (typeof key !== "string") return inputError(label, "unsupportedKey", "string keys", "symbol", undefined, operation)
+    const descriptor = Object.getOwnPropertyDescriptor(value, key)
+    if (!descriptor || !("value" in descriptor)) return inputError(key, "invalidInput", "data property", "accessor", undefined, operation)
+    snapshot[key] = descriptor.value
+  }
+  return snapshot
+}
 
 export function createFindOne<S extends FieldShape>(
   fields: S,
   native: Pick<DriverCollection, "findOne" | "insertOne" | "writeConcern">,
 ): Bound<S> {
   return {
-    async insertOne(input: InsertInput<S>, options?: FindOptions): Promise<ObjectId> {
+    async insertOne(input: InsertDocument<S>, options?: FindOptions): Promise<ObjectId> {
       if (arguments.length > 2) inputError("arguments", "unsupportedArguments", "input and options", actualKind(arguments[2]), undefined, "insertOne")
-      const concern = native.writeConcern
-      const sessionForConcern = options?.session
-      if (concern?.w === 0 && !sessionForConcern?.inTransaction()) inputError("writeConcern", "unacknowledgedWrite", "acknowledged write concern", "unacknowledged", undefined, "insertOne")
       if (!plainRecord(input)) inputError("input", "invalidInput", "plain object", actualKind(input), undefined, "insertOne")
       if (options !== undefined && !plainRecord(options)) inputError("options", "invalidOptions", "plain object", actualKind(options), undefined, "insertOne")
-      if (options) for (const key of Object.keys(options)) if (key !== "session") inputError(key, "unsupportedOption", "session", actualKind((options as Record<string, unknown>)[key]), undefined, "insertOne")
-      if (options && Object.hasOwn(options, "session") && !(options.session instanceof ClientSession)) inputError("session", "invalidOption", "ClientSession", actualKind(options.session), undefined, "insertOne")
+      const optionValues = options ? ownDataSnapshot(options as Record<string, unknown>, "insertOne", "options") : undefined
+      if (optionValues) for (const key of Object.keys(optionValues)) if (key !== "session") inputError(key, "unsupportedOption", "session", actualKind(optionValues[key]), undefined, "insertOne")
+      if (optionValues && Object.hasOwn(optionValues, "session") && !(optionValues.session instanceof ClientSession)) inputError("session", "invalidOption", "ClientSession", actualKind(optionValues.session), undefined, "insertOne")
+      const concern = native.writeConcern
+      const session = optionValues?.session as ClientSession | undefined
+      if (concern?.w === 0 && !session?.inTransaction()) inputError("writeConcern", "unacknowledgedWrite", "acknowledged write concern", "unacknowledged", undefined, "insertOne")
       const entries: [string, unknown][] = []
       const idField = Object.entries(fields).find(([, f]) => f.storedName === "_id" || (f.storedName === undefined && f === fields._id))
       let id: ObjectId | undefined
-      const supplied = input as Record<string, unknown>
+      const supplied = ownDataSnapshot(input as Record<string, unknown>, "insertOne", "input")
       for (const key of Object.keys(supplied)) {
         const field = Object.hasOwn(fields, key) ? fields[key] : undefined
         const candidate = supplied[key]
@@ -122,8 +137,8 @@ export function createFindOne<S extends FieldShape>(
       id ??= new ObjectId()
       if (!entries.some(([key]) => key === "_id")) entries.push(["_id", id])
       const document = Object.fromEntries(entries)
-      const result = options?.session
-        ? await native.insertOne(document, { session: options.session })
+      const result = session
+        ? await native.insertOne(document, { session })
         : await native.insertOne(document)
       if (!result.acknowledged) {
         throw new MongoShapeValidationError({ operation: "insertOne", phase: "result", path: "result", reason: "unacknowledged", expected: "acknowledged write", actual: "unacknowledged" })
@@ -176,10 +191,14 @@ export function createFindOne<S extends FieldShape>(
         mappedEntries.push([field.storedName ?? key, candidate])
       }
 
-      const raw = await native.findOne(
-        Object.fromEntries(mappedEntries),
-        options?.session ? { session: options.session } : {},
-      )
+      const raw = await native.findOne(Object.fromEntries(mappedEntries), {
+        ...(options?.session ? { session: options.session } : {}),
+        useBigInt64: false,
+        promoteLongs: true,
+        promoteValues: true,
+        promoteBuffers: false,
+        raw: false,
+      })
       if (raw === null) return null
       const outputEntries: [string, unknown][] = []
       for (const [key, field] of Object.entries(fields)) {

@@ -68,12 +68,23 @@ const scalarOrders = collection("scalar-orders", {
 type ScalarInput = InferCollectionInput<typeof scalarOrders>
 const scalarInput: ScalarInput = { label: "a", amount: 45, enabled: true, createdAt: new Date("2026-01-01T00:00:00Z"), status: "open", price: Decimal128.fromString("1.2"), payload: new Binary(), token: new UUID() }
 void scalarInput
+// @ts-expect-error The scalar root ID alone may be omitted; other scalar fields stay required.
+const incompleteScalarInput: ScalarInput = { label: "a", amount: 45, enabled: true, createdAt: new Date(), status: "open", price: Decimal128.fromString("1.2"), payload: new Binary() }
+void incompleteScalarInput
 type ScalarSelect = InferCollectionSelect<typeof scalarOrders>
 const scalarSelectExact: Equal<ScalarSelect, { id: ObjectId; label: string; amount: number; enabled: boolean; createdAt: Date; status: "open" | "paid"; price: Decimal128; payload: Binary; token: UUID }> = true
 void scalarSelectExact
 const scalarDb = mongoshape(nativeDb, { schema: { scalar: scalarOrders } })
 // @ts-expect-error invalid oneOf value is rejected on the matching collection.
 void scalarDb.scalar.insertOne({ label: "a", amount: 45, enabled: true, createdAt: new Date(), status: "pending" })
+const savedScalarInput = { label: "a", amount: 45, enabled: true, createdAt: new Date(), status: "open" as const, price: Decimal128.fromString("1.2"), payload: new Binary(), token: new UUID(), unexpected: true }
+// @ts-expect-error Saved insert inputs reject visible extra keys.
+void scalarDb.scalar.insertOne(savedScalarInput)
+const scalarInputAlternatives = (choose: boolean) => choose
+  ? { label: "a", amount: 45, enabled: true, createdAt: new Date(), status: "open" as const, price: Decimal128.fromString("1.2"), payload: new Binary(), token: new UUID() }
+  : { label: "a", amount: 45, enabled: true, createdAt: new Date(), status: "paid" as const, price: Decimal128.fromString("1.2"), payload: new Binary(), token: new UUID(), extra: true }
+// @ts-expect-error Every branch of a saved input union is checked.
+void scalarDb.scalar.insertOne(scalarInputAlternatives(true))
 // @ts-expect-error invalid status is rejected on insert.
 void db.shopOrders.insertOne({ customerId: "c1", amount: 45, status: "pending" })
 // @ts-expect-error Insert rejects unknown input until the caller narrows it.

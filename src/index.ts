@@ -9,16 +9,14 @@ import {
   type FieldShape,
   type DocumentOf,
   type FieldValue,
+  type RootKey,
+  type InsertDocument,
 } from "./field-model.js"
 export { MongoShapeValidationError } from "./find-one.js"
 
 type Shape = FieldShape
 export type InferCollectionSelect<C> = C extends Collection<string, infer F> ? DocumentOf<F> : never
-type RootKey<S extends Shape> = RootKeys<S>
 type InputValue<F> = FieldValueOf<F>
-type RequiredInsertKeys<S extends Shape> = Exclude<keyof S, RootKey<S>>
-type OptionalInsertKeys<S extends Shape> = RootKey<S>
-type InsertDocument<S extends Shape> = { -readonly [K in RequiredInsertKeys<S>]: InputValue<S[K]> } & { -readonly [K in OptionalInsertKeys<S>]?: InputValue<S[K]> }
 type Simplify<T> = { [K in keyof T]: T[K] }
 export type InferCollectionInput<C> = C extends Collection<string, infer F> ? Simplify<InsertDocument<F>> : never
 type BadName<N> = N extends string
@@ -52,9 +50,7 @@ type ValidFields<S extends Shape> = {
         : S[K]
     : never
 } & (DuplicateNames<S> extends never ? unknown : never)
-type RootKeys<S extends Shape> = {
-  [K in keyof S]: EffectiveName<Extract<K, string>, S[K]> extends "_id" ? K : never
-}[keyof S]
+type RootKeys<S extends Shape> = RootKey<S>
 type ValidRoot<S extends Shape> = [RootKeys<S>] extends [never]
   ? never
   : { [K in RootKeys<S>]: S[K] extends Field<"objectId", string | undefined> ? unknown : never }
@@ -77,10 +73,9 @@ export const binary = constructor("binary")
 export const uuid = constructor("uuid")
 export function oneOf<const Values extends readonly [string, ...string[]]>(values: Values): Field<"oneOf", undefined, Values[number]>
 export function oneOf<const N extends string, const Values extends readonly [string, ...string[]]>(storedName: N, values: Values): Field<"oneOf", N, Values[number]>
-export function oneOf<const Values extends readonly [string, ...string[]]>(values: Values, storedName: string): Field<"oneOf", string, Values[number]>
-export function oneOf<const Values extends readonly [string, ...string[]]>(first: Values | string, second?: Values | string): Field<"oneOf", string | undefined, Values[number]> {
+export function oneOf<const Values extends readonly [string, ...string[]]>(first: Values | string, second?: Values): Field<"oneOf", string | undefined, Values[number]> {
   const values = typeof first === "string" ? second as Values : first
-  const storedName = typeof first === "string" ? first : second as string | undefined
+  const storedName = typeof first === "string" ? first : undefined
   if (!Array.isArray(values) || values.length === 0 || values.some(value => typeof value !== "string")) throw new TypeError("oneOf requires literal strings")
   return new Field("oneOf", storedName, Object.freeze([...values])) as Field<"oneOf", string | undefined, Values[number]>
 }
