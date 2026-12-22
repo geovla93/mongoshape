@@ -1,4 +1,5 @@
 import { ObjectId } from "mongodb"
+import { createFindOne, type Bound } from "./find-one.js"
 
 type Scalar = string | number | boolean | Date | ObjectId
 export type Field<T = unknown, Stored extends string = string> = {
@@ -48,52 +49,22 @@ export class Collection<S extends Shape> {
 export function collection<const S extends Shape>(name: string, fields: S): Collection<S> { return new Collection(name, fields) }
 
 export class MongoShapeValidationError extends Error {
-  constructor(readonly operation: string, readonly phase: "input" | "result", readonly path: string, readonly reason: string, readonly expected: string, readonly actual: string, readonly storedPath?: string) {
+  readonly storedPath?: string
+  constructor(readonly operation: string, readonly phase: "input" | "result", readonly path: string, readonly reason: string, readonly expected: string, readonly actual: string, storedPath?: string) {
     super(`${operation} ${phase} validation failed at ${path}: expected ${expected}, got ${actual}`)
     this.name = "MongoShapeValidationError"
+    if (storedPath !== undefined) this.storedPath = storedPath
   }
 }
-const kind = (v: unknown) => v === null ? "null" : Array.isArray(v) ? "array" : v instanceof ObjectId ? "ObjectId" : typeof v
-function mapFilter(filter: Record<string, unknown>, fields: Shape): Record<string, unknown> {
-  const out: Record<string,unknown> = {}
-  for (const [k,v] of Object.entries(filter)) {
-    if (k.startsWith("$")) out[k] = Array.isArray(v) ? v.map(x => mapFilter(x as Record<string,unknown>, fields)) : v
-    else { const f=fields[k]; if (!f || !("storedName" in f)) throw new MongoShapeValidationError("findOne","input",k,"unknownField","declared field",kind(v)); const descriptor = f as Field
-      if (v !== null && typeof v !== "object") {
-        const valid = descriptor.kind === "objectId" ? v instanceof ObjectId : typeof v === descriptor.kind
-        if (!valid) throw new MongoShapeValidationError("findOne", "input", k, "typeMismatch", descriptor.kind, kind(v), descriptor.storedName && descriptor.storedName !== k ? descriptor.storedName : undefined)
-      }
-      out[descriptor.storedName || k]=v }
-  }
-  return out
-}
-export function mongoshape<DB>(nativeDb: DB, options: { schema: Record<string, Collection<Shape>> }): Record<string, any> {
-  const seen = new Set<string>(), result: Record<string,any> = {}
+export function mongoshape<DB>(nativeDb: DB, options: { schema: Record<string, Collection<Shape>> }): Record<string, Bound<Shape>> {
+  const seen = new Set<string>()
+  const result: Record<string, Bound<Shape>> = Object.create(null) as Record<string, Bound<Shape>>
   for (const [key, def] of Object.entries(options.schema)) {
     if (!(def instanceof Collection)) throw new TypeError(`Invalid collection definition: ${key}`)
     if (seen.has(def.name)) throw new TypeError(`Duplicate stored collection: ${def.name}`)
     seen.add(def.name)
-    const native = (nativeDb as any).collection(def.name)
-    result[key] = {
-      findOne: async function (filter: Record<string,unknown>, opts?: {session?: unknown}) {
-        if (arguments.length === 0) throw new TypeError("findOne requires a filter")
-        if (opts && Object.keys(opts).some(k => k !== "session")) throw new MongoShapeValidationError("findOne","input",Object.keys(opts).find(k=>k!=="session")!,"unsupportedOption","session", "object")
-        const mapped=mapFilter(filter, def.fields)
-        const raw=await native.findOne(mapped, opts?.session ? {session:opts.session}: {})
-        if (raw === null) return null
-        const output: Record<string,unknown> = {}
-        for (const [k,f] of Object.entries(def.fields)) {
-          const sf=(f as Field).storedName || k
-          if (!(sf in raw)) { if (!(f as Field).isOptional) throw new MongoShapeValidationError("findOne","result",k,"missingField",(f as Field).kind,"missing", sf===k?undefined:sf); continue }
-          const value=raw[sf]
-          const expected=(f as Field).kind
-          const valid=expected==="objectId" ? value instanceof ObjectId : typeof value===expected
-          if (!valid && !(value===null && (f as Field).isNullable)) throw new MongoShapeValidationError("findOne","result",k,"typeMismatch",expected,kind(value),sf===k?undefined:sf)
-          output[k]=value
-        }
-        return output
-      }
-    }
+    const native = (nativeDb as { collection(name: string): import("mongodb").Collection }).collection(def.name)
+    result[key] = createFindOne(def.fields, native)
   }
   return result
 }

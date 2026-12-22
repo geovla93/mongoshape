@@ -1,0 +1,21 @@
+import { MongoClient, ObjectId } from "mongodb"
+import { collection, mongoshape, objectId, string, number } from "mongoshape"
+
+const client = new MongoClient("mongodb://127.0.0.1:27017")
+const orders = collection("orders", { id: objectId("_id"), customerId: string(), amount: number() })
+const bound = mongoshape(client.db(), { schema: { orders } }).orders
+const id = new ObjectId()
+void bound.findOne({ id, amount: 1 }, { session: client.startSession() })
+void bound.findOne({})
+// @ts-expect-error unknown filter key
+void bound.findOne({ typo: true })
+// @ts-expect-error wrong field value
+void bound.findOne({ amount: "one" })
+// @ts-expect-error unsupported option
+void bound.findOne({ id }, { projection: { amount: 1 } })
+const savedFilter = { id, typo: true }
+// @ts-expect-error saved filter with an extra key
+void bound.findOne(savedFilter)
+const savedOptions = { session: client.startSession(), projection: { amount: 1 } }
+// @ts-expect-error saved options with an extra key
+void bound.findOne({ id }, savedOptions)
