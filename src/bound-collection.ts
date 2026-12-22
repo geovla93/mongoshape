@@ -39,7 +39,7 @@ export class MongoShapeValidationError extends Error {
 
   constructor(details: {
     operation: string
-    phase: "input" | "result"
+    phase: "input" | "default" | "result"
     path: string
     reason: string
     expected: string
@@ -59,7 +59,7 @@ export class MongoShapeValidationError extends Error {
     if (details.storedPath !== undefined) this.storedPath = details.storedPath
   }
   readonly operation: string
-  readonly phase: "input" | "result"
+  readonly phase: "input" | "default" | "result"
   readonly path: string
   readonly reason: string
   readonly expected: string
@@ -138,12 +138,23 @@ function validateStoredDocument<S extends FieldShape>(
   fields: S,
   raw: Record<string, unknown>,
   operation: string,
-  phase: "input" | "result",
+  phase: "input" | "default" | "result",
 ): DocumentOf<S> {
   const outputEntries: [string, unknown][] = []
   for (const [key, field] of Object.entries(fields)) {
     const stored = field.storedName ?? key
     if (!Object.hasOwn(raw, stored)) {
+      if (field.isOptional) continue
+      if (phase === "input" && field.hasDefault) {
+        const def = typeof field.defaultValue === "function" ? (field.defaultValue as () => unknown)() : field.defaultValue
+        const value = validateFieldValue(field, def, key, stored, operation, "default")
+        outputEntries.push([stored, value])
+        continue
+      }
+      if (phase === "input" && field.isNullable) {
+        outputEntries.push([stored, null])
+        continue
+      }
       throw new MongoShapeValidationError({
         operation,
         phase,
@@ -155,6 +166,20 @@ function validateStoredDocument<S extends FieldShape>(
       })
     }
     const value: unknown = raw[stored]
+    if (value === null && field.isNullable) {
+      outputEntries.push([phase === "result" ? key : stored, null])
+      continue
+    }
+    const checked = validateFieldValue(field, value, key, stored, operation, phase)
+    outputEntries.push([phase === "result" ? key : stored, checked])
+  }
+  return Object.fromEntries(outputEntries) as DocumentOf<S>
+}
+function validateFieldValue(field: FieldShape[string], value: unknown, key: string, stored: string, operation: string, phase: "input" | "result" | "default"): unknown {
+    if (field.kind === "object" && field.children && plainRecord(value)) {
+      const nested = validateStoredDocument(field.children, value, operation, phase === "default" ? "input" : phase)
+      return nested
+    }
     if (!matchesField(field.kind, value, field.choices)) {
       throw new MongoShapeValidationError({
         operation,
@@ -166,9 +191,7 @@ function validateStoredDocument<S extends FieldShape>(
         ...(stored === key ? {} : { storedPath: stored }),
       })
     }
-    outputEntries.push([key, value])
-  }
-  return Object.fromEntries(outputEntries) as DocumentOf<S>
+    return value
 }
 
 export function createBoundCollection<S extends FieldShape>(
@@ -216,10 +239,21 @@ export function createBoundCollection<S extends FieldShape>(
         const stored = field.storedName ?? key
         if (!Object.hasOwn(supplied, key)) {
           if (stored === "_id") continue
+          if (field.hasDefault) {
+            const rawDefault = typeof field.defaultValue === "function" ? (field.defaultValue as () => unknown)() : field.defaultValue
+            const value = validateFieldValue(field, rawDefault, key, stored, "insertOne", "default")
+            entries.push([stored, value])
+            continue
+          }
+          if (field.isOptional) continue
+          if (field.isNullable) {
+            entries.push([stored, null])
+            continue
+          }
           inputError(key, "missingField", field.kind, "missing", stored === key ? undefined : stored, "insertOne")
         }
         const value = supplied[key]
-        entries.push([stored, value])
+        entries.push([stored, validateFieldValue(field, value, key, stored, "insertOne", "input")])
         if (stored === "_id") {
           id = value as ObjectId
           hasRootId = true

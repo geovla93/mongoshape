@@ -13,6 +13,7 @@ import {
   decimal128,
   binary,
   uuid,
+  object,
 } from "mongoshape"
 
 const orders = collection("orders", {
@@ -171,6 +172,27 @@ const amountIsNotAny: Equal<IsAny<typeof row.amount>, false> = true
 void idIsNotAny
 void selectedIsNotAny
 void customerIsNotAny
+
+const address = { postalCode: string("postal_code") }
+const addressed = collection("addressed", {
+  id: objectId("_id"),
+  customerId: string("customer_id"),
+  amount: number(),
+  status: oneOf(["open", "paid"] as const).default("open"),
+  shipping: object("shipping_address", address).nullable().optional().default(null),
+  billing: object(address),
+})
+type AddressedInput = InferCollectionInput<typeof addressed>
+const addressedInput: AddressedInput = { customerId: "c1", amount: 45 }
+void addressedInput
+// @ts-expect-error required billing is not made optional by reusing its shape
+const missingBilling: AddressedInput = { customerId: "c1", amount: 45 }
+void missingBilling
+// @ts-expect-error explicit undefined is not omission
+const undefinedShipping: AddressedInput = { customerId: "c1", amount: 45, billing: { postalCode: "x" }, shipping: undefined }
+void undefinedShipping
+// @ts-expect-error default values must belong to the insert type
+oneOf(["open", "paid"] as const).default("pending")
 void amountIsNotAny
 
 // @ts-expect-error Unknown application field must be rejected at the key.

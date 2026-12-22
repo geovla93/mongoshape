@@ -16,6 +16,7 @@ type Shape = FieldShape
 export type InferCollectionSelect<C> = C extends Collection<string, infer F> ? DocumentOf<F> : never
 type Simplify<T> = { [K in keyof T]: T[K] }
 export type InferCollectionInput<C> = C extends Collection<string, infer F> ? Simplify<InsertDocument<F>> : never
+type ObjectDocument<S extends Shape> = DocumentOf<S>
 type BadName<N> = N extends string
   ? N extends "" | `${string}.${string}` | `$${string}` | `${string}\0${string}`
     ? true
@@ -67,6 +68,11 @@ export const date = constructor("date")
 export const decimal128 = constructor("decimal128")
 export const binary = constructor("binary")
 export const uuid = constructor("uuid")
+export function object<const S extends Shape>(fields: S): Field<"object", undefined, ObjectDocument<S>>
+export function object<const N extends string, const S extends Shape>(storedName: N & ValidCollectionName<N>, fields: S): Field<"object", N, ObjectDocument<S>>
+export function object(first: string | Shape, second?: Shape): Field<"object", string | undefined, Record<string, unknown>> {
+  return new Field("object", typeof first === "string" ? first : undefined, undefined, (typeof first === "string" ? second : first) as Shape)
+}
 export function oneOf<const Values extends readonly [string, ...string[]]>(
   values: Values,
 ): Field<"oneOf", undefined, Values[number]>
