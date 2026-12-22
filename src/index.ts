@@ -1,20 +1,17 @@
 import type { Db } from "mongodb"
 import { ObjectId } from "mongodb"
 import { createFindOne, type Bound } from "./find-one.js"
+import { type FieldKind, type Field, type FieldShape, type DocumentOf } from "./field-model.js"
 export { MongoShapeValidationError } from "./find-one.js"
 
 const definition = Symbol("mongoshape.definition")
-type FieldKind = "string" | "number" | "objectId"
-type KindValue = { string: string; number: number; objectId: ObjectId }
-export interface Field<K extends FieldKind, Stored extends string | undefined = string | undefined> {
+export interface FieldDefinition<K extends FieldKind, Stored extends string | undefined = string | undefined> extends Field<K, Stored> {
   readonly [definition]: true
   readonly kind: K
   readonly storedName: Stored
 }
-type Shape = Readonly<Record<string, Field<FieldKind>>>
-type Value<F> = F extends Field<infer K> ? K extends FieldKind ? KindValue[K] : never : never
-type Infer<S extends Shape> = { -readonly [K in keyof S]: Value<S[K]> }
-export type InferCollectionSelect<C> = C extends Collection<string, infer F> ? Infer<F> : never
+type Shape = FieldShape
+export type InferCollectionSelect<C> = C extends Collection<string, infer F> ? DocumentOf<F> : never
 type BadName<N> = N extends string ? N extends "" | `${string}.${string}` | `$${string}` | `${string}\0${string}` ? true : false : false
 type EffectiveName<K extends string, F> = F extends { readonly storedName: infer Stored } ? undefined extends Stored ? K : Extract<Stored, string> : K
 type DuplicateNames<S extends Shape> = { [K in keyof S]: K extends string ? { [P in Exclude<keyof S, K>]: EffectiveName<K, S[K]> extends EffectiveName<Extract<P, string>, S[P]> ? K : never }[Exclude<keyof S, K>] : never }[keyof S]
@@ -41,12 +38,13 @@ export const objectId = constructor("objectId")
 
 class Collection<Name extends string, S extends Shape> {
   readonly [definition] = true as const
-  constructor(readonly name: Name, readonly fields: S) {
+  readonly fields: S
+  constructor(readonly name: Name, fields: S) {
     validateName(name)
     let roots = 0
     const stored = new Set<string>()
     for (const [key, value] of Object.entries(fields)) {
-      validateName(key); if (!(definition in value)) throw new TypeError("Invalid field definition")
+      validateName(key); if (value === null || typeof value !== "object" || !Object.hasOwn(value, "kind") || !Object.hasOwn(value, "storedName")) throw new TypeError("Invalid field definition")
       const field = value
       const target = field.storedName ?? key
       validateName(target)
@@ -55,7 +53,7 @@ class Collection<Name extends string, S extends Shape> {
       if (target === "_id") { roots++; if (field.kind !== "objectId") throw new TypeError("Root _id must be a required ObjectId") }
     }
     if (roots !== 1) throw new TypeError("Collection definition requires one root ObjectId")
-    Object.freeze(this.fields)
+    this.fields = Object.fromEntries(Object.entries(fields)) as S
     Object.freeze(this)
   }
 }
