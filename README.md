@@ -1,6 +1,6 @@
 # MongoShape
 
-MongoShape provides typed collection definitions and validated reads for MongoDB applications. It is an ESM package. Your application owns the MongoDB client, database and session, and MongoShape uses your application's MongoDB driver installation.
+MongoShape provides typed collection definitions, inserts and validated reads for MongoDB applications. It is an ESM package. Your application owns the MongoDB client, database and session, and MongoShape uses your application's MongoDB driver installation.
 
 ## Install
 
@@ -59,6 +59,7 @@ Set `MONGODB_URI` to your MongoDB connection string. This example seeds through 
 import { MongoClient, ObjectId } from "mongodb"
 import {
   collection,
+  type InferCollectionInput,
   mongoshape,
   number,
   objectId,
@@ -111,20 +112,29 @@ try {
 
 `shopOrders` is the application binding and targets the stored collection `orders`. Filters and returned documents use application field names. Direct driver calls use stored names such as `_id` and `customer_id`. The lookup result has required `id`, `customerId` and `amount` fields, or is `null` when no order matches.
 
-Keep database work inside the `try` block: use the client and bound database before `client.close()` runs in `finally`. MongoShape rejects an inherited unacknowledged write concern (`w: 0`) before preparing an insert. An acknowledged database override or an acknowledged transaction permits the write. Typed reads use standard driver BSON promotion for that operation, so a safe BSON integer can be returned as a number even when the client uses `useBigInt64`; an unsafe integer remains a `Long` and fails number validation. Direct driver reads keep the client's configured decoding behavior.
+Keep database work inside the `try` block and use the client and bound database before `client.close()` runs in `finally`. MongoShape rejects an inherited unacknowledged write concern (`w: 0`) before preparing an insert. An acknowledged database override or an acknowledged transaction permits the write. Typed reads use standard driver BSON promotion for that operation. A safe BSON integer can be returned as a number even when the client uses `useBigInt64`. An integer that the driver decodes as a `Long` fails number validation. Direct driver reads keep the client's configured decoding behavior.
 
-`InferCollectionInput<typeof orders>` requires the ordinary fields and allows the root ID to be omitted. `insertOne` returns the supplied ID or the new ID it generated. Narrow an untrusted request before passing it to an insert:
+## Insert and read an order
+
+After binding `db` inside the `try` block above, this code narrows an untrusted request, inserts it and reads the order back by the returned ID. The `InferCollectionInput` type is included in the imports above.
+
+`InferCollectionInput<typeof orders>` requires the ordinary fields and allows the root ID to be omitted. `insertOne` returns the supplied ID or the new ID it generated.
 
 ```ts
-import type { InferCollectionInput } from "mongoshape"
-
 type NewOrder = InferCollectionInput<typeof orders>
 const request: unknown = { customerId: "c2", amount: 45 }
-if (typeof request === "object" && request !== null && "customerId" in request &&
-    typeof request.customerId === "string" && "amount" in request && typeof request.amount === "number") {
+if (
+  typeof request === "object" &&
+  request !== null &&
+  "customerId" in request &&
+  typeof request.customerId === "string" &&
+  "amount" in request &&
+  typeof request.amount === "number"
+) {
   const input: NewOrder = { customerId: request.customerId, amount: request.amount }
   const id = await db.shopOrders.insertOne(input)
-  console.log(id)
+  const found = await db.shopOrders.findOne({ id })
+  console.log(found?.customerId, found?.amount)
 }
 ```
 
