@@ -6,10 +6,13 @@ const orders = collection("orders", {
   customerId: string("customer_id"),
   amount: number()
 })
-const client = new MongoClient(process.env.MONGODB_URI ?? "mongodb://127.0.0.1:27029/?replicaSet=issue18rs")
+const uri = process.env.MONGODB_URI
+if (uri === undefined) throw new Error("MONGODB_URI is required")
+const client = new MongoClient(uri)
 await client.connect()
+const databaseName = `mongoshape_issue18_${new ObjectId().toHexString()}`
 try {
-  const nativeDb = client.db("mongoshape_issue18")
+  const nativeDb = client.db(databaseName)
   const bound = mongoshape(nativeDb, { schema: { shopOrders: orders } })
   const id = new ObjectId()
   await nativeDb.collection("orders").deleteMany({ _id: id })
@@ -21,5 +24,6 @@ try {
   const missing = await bound.shopOrders.findOne({ id: new ObjectId() })
   if (missing !== null) throw new Error("missing order should return null")
 } finally {
+  await client.db(databaseName).dropDatabase()
   await client.close()
 }
