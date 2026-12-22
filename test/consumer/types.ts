@@ -32,6 +32,8 @@ const requiredId: ObjectId = row.id
 void requiredId
 // @ts-expect-error The result uses the application id spelling.
 void row._id
+// @ts-expect-error Stored _id is not an application filter key for mapped id.
+void db.shopOrders.findOne({ _id: new ObjectId() })
 const nativeIdOrders = collection("native-ids", {
   _id: objectId(),
   customerId: string(),
@@ -95,6 +97,8 @@ collection("dotted-stored", { id: objectId("_id"), bad: string("a.b") })
 collection("dollar-stored", { id: objectId("_id"), bad: string("$bad") })
 // @ts-expect-error NUL stored field name.
 collection("nul-stored", { id: objectId("_id"), bad: string("bad\0name") })
+// @ts-expect-error Invalid stored names are rejected at the constructor.
+string("bad.name")
 mongoshape(nativeDb, {
   // @ts-expect-error Duplicate stored collection names.
   schema: { first: orders, second: collection("orders", { id: objectId("_id") }) },

@@ -53,7 +53,7 @@ type ValidCollectionName<N extends string> = BadName<N> extends true ? never : N
 
 interface Constructor<K extends FieldKind> {
   (): Field<K, undefined>
-  <const N extends string>(storedName: N): Field<K, N>
+  <const N extends string>(storedName: N & ValidCollectionName<N>): Field<K, N>
 }
 function constructor<K extends FieldKind>(kind: K): Constructor<K> {
   return ((storedName?: string) => createField(kind, storedName)) as Constructor<K>

@@ -87,7 +87,12 @@ export function createFindOne<S extends FieldShape>(
   return {
     async findOne(filter: Filter<S>, options?: FindOptions): Promise<DocumentOf<S> | null> {
       if (arguments.length > 2)
-        inputError("arguments", "unsupportedArguments", "filter and options", "extra arguments")
+        inputError(
+          "arguments",
+          "unsupportedArguments",
+          "filter and options",
+          actualKind(arguments[2]),
+        )
       if (!plainRecord(filter))
         inputError("filter", "invalidFilter", "plain object", actualKind(filter))
       if (options !== undefined && !plainRecord(options))

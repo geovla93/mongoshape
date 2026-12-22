@@ -4,13 +4,13 @@ MongoShape provides typed collection definitions and validated reads for MongoDB
 
 ## Install
 
-For a new application using MongoDB driver 8, install MongoShape and the driver:
+For a new application using MongoDB driver 8, install MongoShape and the driver.
 
 ```sh
 npm install mongoshape mongodb@^8
 ```
 
-Set the package to ESM in `package.json`:
+Set the package to ESM in `package.json`.
 
 ```json
 {
@@ -18,15 +18,15 @@ Set the package to ESM in `package.json`:
 }
 ```
 
-For an existing application, first check that its Node and MongoDB driver versions are supported, then install MongoShape:
+For an existing application, first check that its Node and MongoDB driver versions are supported, then install MongoShape.
 
 ```sh
 npm install mongoshape
 ```
 
-Supported Node versions are `^22.24.0 || ^24.0.0 || ^26.0.0`. Supported MongoDB driver versions are `^7.6.0 || ^8.0.0`. Upgrade unsupported versions before installing.
+Supported Node versions are `^22.24.0 || ^24.0.0 || ^26.0.0`. Supported MongoDB driver versions are `^7.6.0 || ^8.0.0`. Supported MongoDB Server versions are 8.0.x, 8.3.x and 9.0.x. Upgrade unsupported versions before installing. Package managers may warn or fail when versions conflict. Overriding a conflict is outside the support range.
 
-For TypeScript with Node 24, install TypeScript 5.9 and the matching Node types:
+Supported TypeScript versions are 5.9.x, 6.0.x, 7.0.x and 7.1.x. For TypeScript with Node 24, install TypeScript 5.9 and the matching Node types.
 
 ```sh
 npm install --save-dev typescript@5.9.3 @types/node@^24
@@ -113,9 +113,10 @@ try {
 
 ## Verify the package
 
-Set `MONGODB_URI` to an isolated MongoDB replica set, then run:
+Set `MONGODB_URI` to an isolated MongoDB replica set. Install the checkout dependencies and run the test.
 
 ```sh
+npm ci
 MONGODB_URI='mongodb://127.0.0.1:27017/?replicaSet=rs0' npm test
 ```
 
