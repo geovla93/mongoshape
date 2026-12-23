@@ -84,7 +84,7 @@ const wideSortDefinition = collection("wide-sort-orders", {
   field31: number(),
 })
 const wideSortOrders = mongoshape(nativeDb, { schema: { wideSort: wideSortDefinition } }).wideSort
-void wideSortOrders.aggregate().sort({
+const width32Sort = {
   field00: 1,
   field01: 1,
   field02: 1,
@@ -117,43 +117,11 @@ void wideSortOrders.aggregate().sort({
   field29: 1,
   field30: 1,
   field31: 1,
-})
+} as const
+void wideSortOrders.aggregate().sort(width32Sort)
+const width33Sort = { id: 1, ...width32Sort }
 // @ts-expect-error visible sort arguments are limited to 32 declared fields.
-void wideSortOrders.aggregate().sort({
-  id: 1,
-  field00: 1,
-  field01: 1,
-  field02: 1,
-  field03: 1,
-  field04: 1,
-  field05: 1,
-  field06: 1,
-  field07: 1,
-  field08: 1,
-  field09: 1,
-  field10: 1,
-  field11: 1,
-  field12: 1,
-  field13: 1,
-  field14: 1,
-  field15: 1,
-  field16: 1,
-  field17: 1,
-  field18: 1,
-  field19: 1,
-  field20: 1,
-  field21: 1,
-  field22: 1,
-  field23: 1,
-  field24: 1,
-  field25: 1,
-  field26: 1,
-  field27: 1,
-  field28: 1,
-  field29: 1,
-  field30: 1,
-  field31: 1,
-})
+void wideSortOrders.aggregate().sort(width33Sort)
 const paidTotals = reportOrdersBound
   .aggregate()
   .match({ status: "paid" })

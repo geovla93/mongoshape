@@ -1843,6 +1843,52 @@ describe("installed application on a replica set", () => {
     expect(cursors[0].close).toHaveBeenCalledTimes(1)
   })
 
+  it("closes an early aggregate when unread batches remain", async () => {
+    const name = "lazy_aggregate_batches"
+    const definition = api.collection(name, {
+      id: api.objectId("_id"),
+      customerId: api.string("customer_id"),
+      amount: api.number(),
+    })
+    await first.collection(name).insertMany(
+      Array.from({ length: 150 }, (_, index) => ({
+        _id: new api.ObjectId(),
+        customer_id: `c${String(index).padStart(3, "0")}`,
+        amount: 1,
+      })),
+    )
+    const session = client.startSession()
+    const aggregate = api
+      .mongoshape(first, { schema: { values: definition } })
+      .values.aggregate({ session })
+      .group({ _id: "$customerId", total: { $sum: "$amount" } })
+      .sort({ _id: 1 })
+    const commandStart = commands.length
+    try {
+      let firstCustomer
+      for await (const row of aggregate) {
+        firstCustomer = row._id
+        break
+      }
+      expect(firstCustomer).toBe("c000")
+      const observed = commands.slice(commandStart)
+      const aggregateCommand = observed.find(
+        (event) => event.commandName === "aggregate" && event.command.aggregate === name,
+      )
+      expect(aggregateCommand?.command.lsid).toEqual(session.id)
+      expect(
+        observed.some(
+          (event) =>
+            event.commandName === "killCursors" &&
+            event.command.killCursors === name &&
+            event.command.cursors?.some((cursorId) => !cursorId.isZero()),
+        ),
+      ).toBe(true)
+    } finally {
+      await session.endSession()
+    }
+  })
+
   it("uses standard BSON promotion regardless of the client useBigInt64 setting", async () => {
     const definition = api.collection("lazy_find_bson", {
       id: api.objectId("_id"),
@@ -5243,9 +5289,6 @@ describe("installed application on a replica set", () => {
         { $project: { _id: 0, customerId: "$_id", total: 1 } },
         { $sort: new Map([["customerId", 1]]) },
       ])
-      expect(command?.command.pipeline.at(-1)).toStrictEqual({
-        $sort: new Map([["customerId", 1]]),
-      })
     } finally {
       await session.endSession()
     }
