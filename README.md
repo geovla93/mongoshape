@@ -228,6 +228,17 @@ const summary = qualifying.group({
 
 Two paid orders of 65 and 45 for the same customer give `{ _id: null, sum: 110, customers: 1 }` when that customer alone qualifies.
 
+## Project aggregation results
+
+`project` selects fields from the current pipeline row and can copy a field under a new top-level name. The current `_id` stays by default when it exists. Set it to `0` to drop it. After grouping, `customerId` below becomes an ordinary output field and the type no longer includes `_id`:
+
+```ts
+const renamed = qualifying.project({ _id: 0, customerId: "$_id", total: 1 })
+const leaders = await renamed.toArray() // { customerId: string, total: number }[]
+```
+
+Projection references read the row entering that stage, so sibling aliases cannot refer to one another. Later stages use the selected names. Whole document copies keep their inner field mappings; a later `destination.postalCode` still targets the stored `destination.postal_code`. Copying a leaf from an optional or nullable parent omits that alias when the parent is missing or null. Output aliases must have valid, non-overlapping names and cannot reuse a stored name from a field that remains selected. MongoShape validates rows against only the last stage's output shape when the query is consumed; fields discarded by earlier stages are not checked.
+
 ## Update selected fields
 
 `updateOne` and `updateMany` take an explicit typed filter and a nonempty update. Update paths and values use the collection definition's application names. MongoShape maps them to stored names and calls the driver directly without fetching the matching documents. The result contains numeric `matchedCount` and `modifiedCount` values.

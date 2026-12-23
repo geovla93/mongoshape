@@ -1470,6 +1470,97 @@ for await (const lazyFindRow of lazyFind) {
   void lazyFindIterationType
   void lazyFindRow.amount
 }
+
+const rankedPaidOrders = qualifyingPaidTotals.project({ _id: 0, customerId: "$_id", total: 1 })
+const renamedPaidRows = rankedPaidOrders.toArray()
+const renamedPaidRowsExact: Equal<
+  Awaited<typeof renamedPaidRows>,
+  { customerId: string; total: number }[]
+> = true
+void renamedPaidRowsExact
+const savedRename = { _id: 0, customerId: "$_id", total: 1 } as const
+const savedRenameRows = qualifyingPaidTotals.project(savedRename).toArray()
+const savedRenameRowsExpected: { customerId: string; total: number }[] = await savedRenameRows
+void savedRenameRowsExpected
+const chooseGroupedColumns = (includeTotal: boolean) =>
+  includeTotal ? ({ _id: 0, total: 1 } as const) : ({ _id: 0, customerId: "$_id" } as const)
+const selectedGroupedRows = qualifyingPaidTotals.project(chooseGroupedColumns(true)).toArray()
+type SelectedGroupedRow = Awaited<typeof selectedGroupedRows>[number]
+const selectedGroupedUnionExact: Equal<
+  SelectedGroupedRow,
+  { total: number } | { customerId: string }
+> = true
+const selectedGroupedRowExpected: { total: number } | { customerId: string } = (
+  await selectedGroupedRows
+)[0]!
+void [selectedGroupedUnionExact, selectedGroupedRowExpected]
+// @ts-expect-error Later stages must work for every projection alternative.
+qualifyingPaidTotals.project(chooseGroupedColumns(true)).match({ total: { $gte: 0 } })
+const invalidProjectionAlternative = (includeAmount: boolean) =>
+  includeAmount ? ({ _id: 0, total: 1 } as const) : ({ _id: 0, typo: 1 } as const)
+// @ts-expect-error Every projection alternative is checked for undeclared fields.
+qualifyingPaidTotals.project(invalidProjectionAlternative(true))
+// @ts-expect-error Pipeline projections must be nonempty.
+qualifyingPaidTotals.project({})
+// @ts-expect-error Inclusion flags on undeclared output names are not field copies.
+qualifyingPaidTotals.project({ typo: 1 })
+// @ts-expect-error Unknown aliases cannot collide with the reserved group key.
+qualifyingPaidTotals.project({ _id: "$_id" })
+// @ts-expect-error Inclusion and exclusion modes cannot be mixed.
+reportBound.aggregate().project({ amount: 1, status: 0 })
+const renamedFirst = (await renamedPaidRows)[0]!
+// @ts-expect-error The order ID is dropped by the projection.
+void renamedFirst.id
+// @ts-expect-error The grouped key is renamed by the projection.
+void renamedFirst._id
+
+const addressPipeline = projectionDb
+  .aggregate()
+  .project({ id: 0, destination: "$shipping", tags: 1 })
+const copiedAddressRows = addressPipeline.toArray()
+type CopiedAddressRow = Awaited<typeof copiedAddressRows>[number]
+const copiedAddressKeys: Equal<keyof CopiedAddressRow, "destination" | "tags"> = true
+const copiedAddressRowsExpected: { destination?: { postalCode: string } | null; tags: string[] }[] =
+  await copiedAddressRows
+const copiedAddressValue: { postalCode: string } | null | undefined =
+  copiedAddressRowsExpected[0]!.destination
+// @ts-expect-error The order ID is not in the projected pipeline row.
+void copiedAddressRowsExpected[0]!.id
+void [copiedAddressKeys, copiedAddressValue]
+const copiedAddressPipeline = addressPipeline
+  .project({ destination: 1 })
+  .match({ "destination.postalCode": "10558" })
+void copiedAddressPipeline
+const dottedPipelineProjection = projectionDb.aggregate().project({ "shipping.postalCode": 1 })
+const dottedPipelineRows = dottedPipelineProjection.toArray()
+const dottedPipelineExpected: { id: ObjectId; shipping?: { postalCode: string } }[] =
+  await dottedPipelineRows
+void dottedPipelineExpected
+const excludedNestedThenCopied = projectionDb
+  .aggregate()
+  .project({ "shipping.postalCode": 0 })
+  .project({ id: 0, destination: "$shipping" })
+const excludedNestedRows = excludedNestedThenCopied.toArray()
+const excludedNestedExpected: { destination?: Record<string, never> | null }[] =
+  await excludedNestedRows
+void excludedNestedExpected
+const copiedTagsRows = projectionDb.aggregate().project({ id: 0, selectedTags: "$tags" }).toArray()
+const copiedTagsExpected: { selectedTags: string[] }[] = await copiedTagsRows
+void copiedTagsExpected
+// @ts-expect-error An inclusion copy drops unselected source fields.
+projectionDb.aggregate().project({ id: 0, destination: "$shipping" }).match({ amount: 1 })
+const copiedLeafRows = projectionDb
+  .aggregate()
+  .project({ id: 0, postal: "$shipping.postalCode" })
+  .toArray()
+type CopiedLeafRow = Awaited<typeof copiedLeafRows>[number]
+const copiedLeafKeys: Equal<keyof CopiedLeafRow, "postal"> = true
+const copiedLeafExact: Equal<CopiedLeafRow["postal"], string | undefined> = true
+void [copiedLeafKeys, copiedLeafExact]
+// @ts-expect-error A copied alias cannot reuse a stored name from a retained field.
+projectionDb.aggregate().project({ shipping: 1, shipping_address: "$shipping" })
+// @ts-expect-error A parent and its child cannot both be selected.
+projectionDb.aggregate().project({ shipping: 1, "shipping.postalCode": 1 })
 const emptyLazyFind = db.shopOrders.find({}, { session })
 const emptyLazyFindRows = emptyLazyFind.toArray()
 const emptyLazyFindElement: Equal<Awaited<typeof emptyLazyFindRows>[number], Expected> = true

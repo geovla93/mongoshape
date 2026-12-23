@@ -4853,6 +4853,14 @@ describe("installed application on a replica set", () => {
       const qualifying = totals.match({ total: { $gte: 100 } })
 
       await expect(qualifying.toArray()).resolves.toStrictEqual([{ _id: "c1", total: 110 }])
+      await expect(
+        totals.project({ _id: 0, customerId: "$_id", total: 1 }).toArray(),
+      ).resolves.toEqual(
+        expect.arrayContaining([
+          { customerId: "c1", total: 110 },
+          { customerId: "c2", total: 65 },
+        ]),
+      )
       const sourceTotals = await totals.toArray()
       expect(sourceTotals).toHaveLength(2)
       expect(sourceTotals).toEqual(
@@ -4876,21 +4884,21 @@ describe("installed application on a replica set", () => {
           .match({ total: { $gte: 100 } })
           .toArray(),
       ).toStrictEqual([{ _id: "c1", total: 110 }])
-      expect(aggregate).toHaveBeenCalledTimes(5)
+      expect(aggregate).toHaveBeenCalledTimes(6)
       expect(aggregate.mock.calls.slice(0, 4).every((call) => call[1]?.session === session)).toBe(
         true,
       )
-      expect(aggregate.mock.calls[4][1]?.session).toBeUndefined()
+      expect(aggregate.mock.calls[5][1]?.session).toBeUndefined()
       expect(aggregate.mock.calls[0][0]).toStrictEqual([
         { $match: { status: "paid" } },
         { $group: { _id: "$customer_id", total: { $sum: "$amount" } } },
         { $match: { total: { $gte: 100 } } },
       ])
-      expect(aggregate.mock.calls[2][0]).toStrictEqual(aggregate.mock.calls[0][0])
-      expect(cursors.slice(0, 5).every(({ close }) => close.mock.calls.length > 0)).toBe(true)
+      expect(aggregate.mock.calls[3][0]).toStrictEqual(aggregate.mock.calls[0][0])
+      expect(cursors.slice(0, 6).every(({ close }) => close.mock.calls.length > 0)).toBe(true)
 
       for await (const _row of qualifying) break
-      expect(cursors[5].close).toHaveBeenCalledOnce()
+      expect(cursors[6].close).toHaveBeenCalledOnce()
 
       await expect(
         qualifying
@@ -5002,6 +5010,114 @@ describe("installed application on a replica set", () => {
           .match({ total: { $gte: 100 } })
           .toArray(),
       ).toStrictEqual([])
+
+      await expect(
+        malformedBound
+          .aggregate()
+          .match({ amount: 30, customerId: { $exists: false } })
+          .group({ _id: "$customerId", total: { $sum: "$amount" } })
+          .project({ _id: 0, total: 1 })
+          .toArray(),
+      ).resolves.toStrictEqual([{ total: 30 }])
+
+      const copyDefinition = api.collection("pipeline_project_copies", {
+        id: api.objectId("_id"),
+        tags: api.array(api.string()).optional(),
+        shipping: api
+          .object("shipping_address", { postalCode: api.string("postal_code") })
+          .nullable()
+          .optional(),
+      })
+      const copyNative = first.collection("pipeline_project_copies")
+      const malformedCopyId = new api.ObjectId()
+      await copyNative.insertMany([
+        { _id: new api.ObjectId(), shipping_address: { postal_code: "10558" }, tags: ["vip"] },
+        { _id: new api.ObjectId(), shipping_address: null },
+        { _id: new api.ObjectId() },
+      ])
+      const copyBound = api.mongoshape(first, { schema: { orders: copyDefinition } }).orders
+      const destinations = copyBound.aggregate().project({ id: 0, destination: "$shipping" })
+      const destinationRows = await destinations.toArray()
+      expect(destinationRows).toEqual(
+        expect.arrayContaining([
+          { destination: { postalCode: "10558" } },
+          { destination: null },
+          {},
+        ]),
+      )
+      expect(
+        destinationRows.every((row) => Object.keys(row).every((key) => key === "destination")),
+      ).toBe(true)
+      await expect(
+        destinations.match({ "destination.postalCode": "10558" }).toArray(),
+      ).resolves.toStrictEqual([{ destination: { postalCode: "10558" } }])
+      const postalCopies = await copyBound
+        .aggregate()
+        .project({ id: 0, postal: "$shipping.postalCode" })
+        .toArray()
+      expect(postalCopies).toContainEqual({ postal: "10558" })
+      expect(postalCopies.filter((row) => !Object.hasOwn(row, "postal"))).toHaveLength(2)
+      const copyCall = aggregate.mock.calls.at(-3)
+      expect(copyCall[0]).toStrictEqual([
+        { $project: { _id: 0, destination: "$shipping_address" } },
+      ])
+      const nestedExclusionCopies = await copyBound
+        .aggregate()
+        .project({ "shipping.postalCode": 0 })
+        .project({ id: 0, destination: "$shipping" })
+        .toArray()
+      expect(nestedExclusionCopies).toEqual(
+        expect.arrayContaining([{ destination: {} }, { destination: null }, {}]),
+      )
+      const arrayCopies = await copyBound
+        .aggregate()
+        .project({ id: 0, savedTags: "$tags" })
+        .toArray()
+      expect(arrayCopies.filter((row) => row.savedTags !== undefined)).toStrictEqual([
+        { savedTags: ["vip"] },
+      ])
+      expect(arrayCopies.filter((row) => !Object.hasOwn(row, "savedTags"))).toHaveLength(2)
+      const sameNameCopies = await copyBound
+        .aggregate()
+        .project({ id: 0, shipping: "$shipping", postal: "$shipping.postalCode" })
+        .toArray()
+      expect(sameNameCopies).toContainEqual({
+        shipping: { postalCode: "10558" },
+        postal: "10558",
+      })
+      expect(sameNameCopies).toContainEqual({ shipping: null })
+      expect(sameNameCopies).toContainEqual({})
+      await copyNative.insertOne({
+        _id: malformedCopyId,
+        shipping_address: { postal_code: 45 },
+      })
+      const copiedNestedError = await validationError(
+        copyBound
+          .aggregate()
+          .match({ id: malformedCopyId })
+          .project({ id: 0, destination: "$shipping" })
+          .toArray(),
+      )
+      expect(copiedNestedError).toMatchObject({
+        operation: "aggregate",
+        phase: "result",
+        path: "destination.postalCode",
+        storedPath: "destination.postal_code",
+        reason: "typeMismatch",
+        expected: "string",
+        actual: "number",
+      })
+      await expect(totals.project({ _id: 0, id: "$_id", total: 1 }).toArray()).resolves.toEqual(
+        expect.arrayContaining([
+          { id: "c1", total: 110 },
+          { id: "c2", total: 65 },
+        ]),
+      )
+      const beforeCollision = aggregate.mock.calls.length
+      expect(() =>
+        copyBound.aggregate().project({ shipping: 1, shipping_address: "$shipping" }),
+      ).toThrow(api.MongoShapeValidationError)
+      expect(aggregate).toHaveBeenCalledTimes(beforeCollision)
 
       const emptyDefinition = api.collection("empty_pipeline_reports", {
         id: api.objectId("_id"),

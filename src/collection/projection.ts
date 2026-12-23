@@ -210,7 +210,7 @@ const setOwn = <T>(target: Record<string, T>, key: string, value: T): void => {
 export function mapProjection(
   fields: FieldShape,
   value: unknown,
-  operation: "find" | "findOne",
+  operation: "find" | "findOne" | "aggregate",
 ): {
   stored: Record<string, 0 | 1>
   selectedFields: FieldShape
