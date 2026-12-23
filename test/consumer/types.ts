@@ -53,6 +53,46 @@ const nativeIdRow = await nativeIdDb.nativeIdOrders.findOne({ _id: new ObjectId(
 type NativeIdExpected = { _id: ObjectId; customerId: string; amount: number }
 const nativeIdExact: Equal<typeof nativeIdRow, NativeIdExpected | null> = true
 void nativeIdExact
+const filterOrders = collection("filter-orders", {
+  id: objectId("_id"), customerId: string("customer_id"), amount: number(),
+  status: oneOf(["open", "paid"]), placedAt: date(), note: string().nullable(), price: decimal128(),
+})
+const filterDb = mongoshape(nativeDb, { schema: { orders: filterOrders } }).orders
+const savedCustomer = (customerId: string) => ({ customerId })
+const paidFilter = () => ({ status: "paid" } satisfies Partial<InferCollectionSelect<typeof filterOrders>>)
+const returnedCustomer = () => ({ customerId: "c2", status: "paid" } as const)
+void filterDb.find(savedCustomer("c1"))
+void filterDb.find(paidFilter())
+void filterDb.find(returnedCustomer())
+void filterDb.find({ amount: { $gte: 10, $lt: 50 }, placedAt: { $gte: new Date() } })
+void filterDb.find({ status: { $in: ["open", "paid"] }, $and: [{ customerId: "c1" }, { amount: { $ne: 0 } }] })
+void filterDb.find({ $or: [{ customerId: "c1" }, { status: "paid" }] })
+void filterDb.find({ customerId: { $gt: "c1" }, placedAt: { $lte: new Date() }, price: { $gt: Decimal128.fromString("1") } })
+void filterDb.find({ note: null, status: { $ne: "open" } })
+void filterDb.find({ status: { $eq: "paid", $exists: true, $nin: ["open"] } })
+type FilterDocument = NonNullable<Awaited<ReturnType<typeof filterDb.findOne>>>
+const paidFilterStatusUnion: Equal<FilterDocument["status"], "open" | "paid"> = true
+void paidFilterStatusUnion
+// @ts-expect-error Unknown sibling must remain rejected beside a valid filter.
+void filterDb.find({ customerId: "c1", statuz: "paid" })
+// @ts-expect-error Widened oneOf equality is unsafe.
+void filterDb.find({ status: "pending" })
+const widenedStatus: string = "paid"
+// @ts-expect-error A widened status no longer carries the declared literal choice.
+void filterDb.find({ status: widenedStatus })
+const returnedTypo = () => ({ customerId: "c1", statuz: "paid" })
+// @ts-expect-error A typo remains rejected when returned from an ordinary function.
+void filterDb.find(returnedTypo())
+// @ts-expect-error findOne uses the same filter rules as find.
+void filterDb.findOne({ status: "paid", statuz: "paid" })
+// @ts-expect-error Membership items retain the scalar field type.
+void filterDb.find({ amount: { $in: [1, "two"] } })
+// @ts-expect-error Membership lists exclude null even when the field is nullable.
+void filterDb.find({ note: { $in: ["memo", null] } })
+// @ts-expect-error Empty logical tuples are rejected.
+void filterDb.find({ $and: [] })
+// @ts-expect-error Invalid field in one OR alternative is rejected.
+void filterDb.find({ $or: [{ customerId: "c1" }, { statuz: "paid" }] })
 type Selected = InferCollectionSelect<typeof orders>
 const selected: Equal<Selected, Expected> = true
 void selected

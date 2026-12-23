@@ -32,6 +32,7 @@ export async function installConsumer(directory) {
   const appRequire = createRequire(manifest)
   return {
     api: await import(pathToFileURL(join(cwd, "api.mjs")).href),
+    consumerDirectory: cwd,
     metadata: JSON.parse(await readFile(installedManifest, "utf8")),
     appDriver: appRequire.resolve("mongodb"),
     packageDriver: createRequire(installedManifest).resolve("mongodb"),

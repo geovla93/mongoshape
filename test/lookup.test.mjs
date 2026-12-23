@@ -1,6 +1,7 @@
 import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { createRequire } from "node:module"
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import { installConsumer } from "./installed-app.mjs"
 
@@ -19,6 +20,41 @@ beforeAll(async () => {
 
 afterAll(async () => {
   if (directory) await rm(directory, { recursive: true, force: true })
+})
+
+it("offers application field names in scalar filter completions", () => {
+  const consumerRequire = createRequire(join(app.consumerDirectory, "package.json"))
+  const ts = consumerRequire("typescript")
+  const fileName = join(app.consumerDirectory, "completion-probe.ts")
+  const source = [
+    'import { collection, objectId, string, number, oneOf, mongoshape } from "mongoshape"',
+    'import type { Db } from "mongodb"',
+    'const definition = collection("orders", { id: objectId("_id"), customerId: string("customer_id"), amount: number(), status: oneOf(["open", "paid"]) })',
+    'declare const native: Db',
+    'const bound = mongoshape(native, { schema: { orders: definition } }).orders',
+    'bound.find({  })',
+  ].join("\n")
+  const options = ts.getParsedCommandLineOfConfigFile(join(app.consumerDirectory, "tsconfig.json"), {}, {
+    ...ts.sys, onUnRecoverableConfigFileDiagnostic: diagnostic => { throw new Error(ts.flattenDiagnosticMessageText(diagnostic.messageText, "\n")) },
+  }).options
+  const host = {
+    getCompilationSettings: () => options,
+    getScriptFileNames: () => [fileName],
+    getScriptVersion: () => "0",
+    getScriptSnapshot: name => name === fileName
+      ? ts.ScriptSnapshot.fromString(source)
+      : ts.sys.fileExists(name) ? ts.ScriptSnapshot.fromString(ts.sys.readFile(name)) : undefined,
+    getCurrentDirectory: () => app.consumerDirectory,
+    getDefaultLibFileName: config => ts.getDefaultLibFilePath(config),
+    fileExists: ts.sys.fileExists,
+    readFile: ts.sys.readFile,
+    readDirectory: ts.sys.readDirectory,
+  }
+  const service = ts.createLanguageService(host)
+  const position = source.indexOf("  })") + 2
+  const entries = service.getCompletionsAtPosition(fileName, position, {})?.entries.map(entry => entry.name) ?? []
+  expect(entries).toEqual(expect.arrayContaining(["id", "customerId", "amount", "status"]))
+  expect(entries).not.toContain("customer_id")
 })
 
 it("declares the supported versions and shares the application's driver", () => {
@@ -134,6 +170,98 @@ describe("installed application on a replica set", () => {
   })
 
   afterEach(() => vi.restoreAllMocks())
+
+  it("maps reusable scalar filters, preserves lazy captures and agrees with direct driver results", async () => {
+    const definition = api.collection("scalar_filters", {
+      id: api.objectId("_id"), customerId: api.string("customer_id"),
+      amount: api.number(), status: api.oneOf(["open", "paid"]), note: api.string().nullable(),
+    })
+    const bound = api.mongoshape(first, { schema: { orders: definition } }).orders
+    const docs = [
+      { _id: new api.ObjectId(), customer_id: "c1", amount: 10, status: "open", note: null },
+      { _id: new api.ObjectId(), customer_id: "c1", amount: 30, status: "paid", note: "gift" },
+      { _id: new api.ObjectId(), customer_id: "c2", amount: 70, status: "paid", note: null },
+    ]
+    await first.collection("scalar_filters").insertMany(docs)
+    const byCustomer = customerId => ({ customerId })
+    const paid = () => ({ status: { $eq: "paid" } })
+    const query = { $and: [byCustomer("c1"), { amount: { $gte: 20, $lt: 40 } }, paid()] }
+    const lazy = bound.find(query)
+    query.$and[0].customerId = "c2"
+    const actual = await lazy.toArray()
+    expect(actual.map(row => row.id)).toEqual([docs[1]._id])
+    const mappedCommand = commands.filter(event => event.commandName === "find" && event.command.find === "scalar_filters").at(-1)
+    expect(mappedCommand.command.filter).toMatchObject({
+      $and: [{ customer_id: "c1" }, { amount: { $gte: 20, $lt: 40 } }, { status: { $eq: "paid" } }],
+    })
+    const direct = await first.collection("scalar_filters").find({
+      $and: [{ customer_id: "c1" }, { amount: { $gte: 20, $lt: 40 } }, { status: { $eq: "paid" } }],
+    }).toArray()
+    expect(actual.map(row => row.id)).toEqual(direct.map(row => row._id))
+    expect((await bound.findOne({ customerId: "c2", status: "paid" })).id).toEqual(docs[2]._id)
+    expect(await bound.find({ status: { $in: ["open", "paid"] } }).toArray()).toHaveLength(3)
+    expect(await bound.find({ status: { $nin: ["open"] } }).toArray()).toHaveLength(2)
+    expect(await bound.find({ note: { $exists: true } }).toArray()).toHaveLength(3)
+    expect(await bound.find({ $or: [{ customerId: "c2" }, { amount: { $lte: 10 } }] }).toArray()).toHaveLength(2)
+    expect(await bound.find({}).toArray()).toHaveLength(3)
+    const findCommands = commands.filter(event => event.commandName === "find" && event.command.find === "scalar_filters")
+    expect(findCommands.some(event => event.command.filter.$and?.[0]?.customer_id === "c1")).toBe(true)
+    expect(findCommands.some(event => event.command.filter.$and?.[0]?.customerId === undefined)).toBe(true)
+
+    const reusable = { customerId: "c3" }
+    const captured = bound.find(reusable)
+    reusable.customerId = "c1"
+    const freshId = new api.ObjectId()
+    await first.collection("scalar_filters").insertOne({ _id: freshId, customer_id: "c3", amount: 5, status: "open", note: null })
+    expect((await captured.toArray()).map(row => row.id)).toEqual([freshId])
+    expect((await captured.toArray()).map(row => row.id)).toEqual([freshId])
+  })
+
+  it("rejects malformed or hidden scalar conditions synchronously before driver activity", async () => {
+    const definition = api.collection("invalid_scalar_filters", {
+      id: api.objectId("_id"), customerId: api.string("customer_id"),
+      status: api.oneOf(["open", "paid"]), amount: api.number(), note: api.string().nullable(),
+    })
+    const bound = api.mongoshape(first, { schema: { orders: definition } }).orders
+    const findSpy = vi.spyOn(api.Collection.prototype, "find")
+    const invalid = [
+      [{ status: "pending" }, "status", undefined],
+      [{ amount: { $in: [1, "two"] } }, "amount.$in.1", undefined],
+      [{ $and: [] }, "$and", undefined],
+      [{ $or: [{ amount: { $gt: 1 } }, { statuz: "paid" }] }, "$or.1.statuz", undefined],
+      [{ status: { $regex: "paid" } }, "status.$regex", undefined],
+      [{ note: { $in: [null] } }, "note.$in.0", "note"],
+      [{ customerId: { $nin: ["c1", 4] } }, "customerId.$nin.1", "customer_id"],
+      [{ customer_id: "c1" }, "customer_id", undefined],
+    ]
+    for (const [filter, path, storedPath] of invalid) {
+      let error
+      expect(() => { bound.find(filter) }).toThrow(expect.objectContaining({
+        operation: "find", phase: "input", path,
+        ...(storedPath === undefined ? {} : { storedPath }),
+      }))
+      try { bound.find(filter) } catch (caught) { error = caught }
+      expect(error).toBeInstanceOf(api.MongoShapeValidationError)
+    }
+    expect(findSpy).not.toHaveBeenCalled()
+    findSpy.mockRestore()
+
+    const literalName = api.collection("literal_filter_name", {
+      id: api.objectId("_id"), customer_id: api.string(),
+    })
+    const literalBound = api.mongoshape(first, { schema: { orders: literalName } }).orders
+    expect(() => literalBound.find({ customer_id: "c1" })).not.toThrow()
+
+    const alternate = api.collection("alternate_scalar_mapping", {
+      id: api.objectId("_id"), customerId: api.string("customer_id"), customer_id: api.string("legacy_id"),
+    })
+    const alternateBound = api.mongoshape(first, { schema: { orders: alternate } }).orders
+    const alternateId = new api.ObjectId()
+    await first.collection("alternate_scalar_mapping").insertOne({ _id: alternateId, customer_id: "current", legacy_id: "legacy" })
+    expect(await alternateBound.findOne({ customerId: "current", customer_id: "legacy" })).toMatchObject({
+      id: alternateId, customerId: "current", customer_id: "legacy",
+    })
+  })
 
   it("round-trips optional nullable arrays and mapped embedded document arrays", async () => {
     const definition = api.collection("array-orders", {

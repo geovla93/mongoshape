@@ -17,11 +17,12 @@ import {
 } from "./field-model.js"
 
 type ScalarValue<F> = FieldValueOf<F> | (F extends { readonly isNullable: true } ? null : never)
+type MembershipValue<F> = Exclude<ScalarValue<F>, null>
 type ScalarFilterValue<F> = ScalarValue<F> | {
   readonly $eq?: ScalarValue<F>
   readonly $ne?: ScalarValue<F>
-  readonly $in?: readonly ScalarValue<F>[]
-  readonly $nin?: readonly ScalarValue<F>[]
+  readonly $in?: readonly MembershipValue<F>[]
+  readonly $nin?: readonly MembershipValue<F>[]
   readonly $exists?: boolean
 } & (F extends { readonly kind: "number" | "date" | "decimal128" | "string" | "oneOf" } ? {
   readonly $lt?: ScalarValue<F>
