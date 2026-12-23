@@ -178,6 +178,18 @@ const firstCustomer = await db.shopOrders.findOne(
 
 MongoShape maps each sort path to its stored field name and adds no implicit tie-breaker. Include a unique field such as `id` when stable order among ties matters. Invalid sort paths, directions, empty sorts and page sizes fail before the driver is called.
 
+## Count matches and list distinct values
+
+Counts and distinct scalar values use their own filter across the full selection. They do not inherit `find` paging options. Paths and filters use application names, and MongoShape maps them before calling the driver.
+
+```ts
+const paidCount = await db.shopOrders.countDocuments({ status: "paid" }, { session })
+const customers = await db.shopOrders.distinct("customerId", { status: "paid" }, { session })
+const postalCodes = await db.shopOrders.distinct("shipping.postalCode", {}, { session })
+```
+
+`countDocuments` returns a number and returns `0` when nothing matches. `distinct` returns each validated scalar value once and returns `[]` when nothing matches. Missing paths and missing or null parents contribute no postal code. A nullable postal-code leaf can contribute `null`; results never contain `undefined`. Array and embedded-document paths, paths through arrays and unsupported options are rejected before the driver call. If any returned scalar has the wrong type, the whole distinct operation rejects with a `MongoShapeValidationError` for that path.
+
 Keep database work inside the `try` block and use the client and bound database before `client.close()` runs in `finally`. MongoShape rejects an inherited unacknowledged write concern (`w: 0`) before preparing an insert. An acknowledged database override or an acknowledged transaction permits the write. Typed reads use standard driver BSON promotion for that operation. A safe BSON integer can be returned as a number even when the client uses `useBigInt64`. An integer that the driver decodes as a `Long` fails number validation. Direct driver reads keep the client's configured decoding behavior.
 
 ## Insert and read an order

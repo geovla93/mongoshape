@@ -112,6 +112,24 @@ type ScalarFieldPath<S extends FieldShape, Prefix extends string = ""> = {
       ? never
       : `${Prefix}${K}`
 }[keyof S & string]
+type FieldAtPath<
+  S extends FieldShape,
+  Path extends string,
+> = Path extends `${infer Head}.${infer Tail}`
+  ? Head extends keyof S
+    ? S[Head] extends { readonly kind: "object"; readonly children?: infer Children }
+      ? Children extends FieldShape
+        ? FieldAtPath<Children, Tail>
+        : never
+      : never
+    : never
+  : Path extends keyof S
+    ? S[Path]
+    : never
+type DistinctValue<S extends FieldShape, Path extends string> =
+  | FieldValueOf<FieldAtPath<S, Path>>
+  | (FieldAtPath<S, Path> extends { readonly isNullable: true } ? null : never)
+type DistinctOptions = SessionOptions
 type Sort<S extends FieldShape> = Partial<Record<ScalarFieldPath<S>, 1 | -1>>
 type FindOneOptions<S extends FieldShape, P extends Projection<S> = Projection<S>> = {
   readonly session?: ClientSession
@@ -438,6 +456,19 @@ export type Bound<S extends FieldShape> = {
     filter: F & NoInfer<ExactFilter<F, Filter<S>>>,
     ...options: Args & NoInfer<ExactOptions<Args, FindOptions<S>, S>>
   ): FindQuery<S, QueryDocument<S, Args>>
+  countDocuments<const F extends Filter<S>, const Args extends [] | [DistinctOptions] = []>(
+    filter: F & NoInfer<ExactFilter<F, Filter<S>>>,
+    ...options: Args & NoInfer<ExactOptions<Args, DistinctOptions>>
+  ): Promise<number>
+  distinct<
+    const Path extends ScalarFieldPath<S>,
+    const F extends Filter<S>,
+    const Args extends [] | [DistinctOptions] = [],
+  >(
+    path: Path,
+    filter: F & NoInfer<ExactFilter<F, Filter<S>>>,
+    ...options: Args & NoInfer<ExactOptions<Args, DistinctOptions>>
+  ): Promise<DistinctValue<S, Path>[]>
 }
 export class MongoShapeValidationError extends Error {
   declare readonly storedPath?: string
@@ -1202,9 +1233,11 @@ const scalarFilterOperators = {
   $gte: "ordered",
 } as const
 
+type FilterOperation = "find" | "findOne" | "countDocuments" | "distinct"
+
 function* filterEntries(
   value: Record<string, unknown>,
-  operation: "find" | "findOne",
+  operation: FilterOperation,
   path: string,
   storedPath?: string,
   fields?: FieldShape,
@@ -1248,7 +1281,7 @@ function* filterEntries(
 function resolveFilterPath(
   fields: FieldShape,
   schemaPath: string,
-  operation: "find" | "findOne",
+  operation: FilterOperation,
   errorPath: string,
   actual: string,
   arrayPathReason = "unsupportedFilter",
@@ -1297,7 +1330,7 @@ function resolveFilterPath(
 function mapFilter(
   fields: FieldShape,
   filter: Record<string, unknown>,
-  operation: "find" | "findOne",
+  operation: FilterOperation,
   cloneScalars: boolean,
   prefix = "",
   storedPrefix = "",
@@ -1554,7 +1587,10 @@ function mapFilter(
 
 export function createBoundCollection<S extends FieldShape>(
   fields: S,
-  native: Pick<DriverCollection, "find" | "findOne" | "insertOne" | "writeConcern">,
+  native: Pick<
+    DriverCollection,
+    "find" | "findOne" | "countDocuments" | "distinct" | "insertOne" | "writeConcern"
+  >,
 ): Bound<S> {
   return {
     async insertOne(input: InsertDocument<S>, options?: SessionOptions): Promise<ObjectId> {
@@ -1640,6 +1676,122 @@ export function createBoundCollection<S extends FieldShape>(
       })
       if (raw === null) return null
       return validateStoredDocument(selectedFields, raw, "findOne", "result") as DocumentOf<S>
+    },
+    async countDocuments(filter: Filter<S>, options?: DistinctOptions): Promise<number> {
+      if (arguments.length > 2)
+        inputError(
+          "arguments",
+          "unsupportedArguments",
+          "filter and options",
+          actualKind(arguments[2]),
+          undefined,
+          "countDocuments",
+        )
+      if (!plainRecord(filter))
+        inputError(
+          "filter",
+          "invalidFilter",
+          "plain object",
+          actualKind(filter),
+          undefined,
+          "countDocuments",
+        )
+      const session = validateOptions(options, "countDocuments")
+      const mappedFilter = mapFilter(fields, filter, "countDocuments", false)
+      const result = await native.countDocuments(mappedFilter, session ? { session } : {})
+      if (typeof result !== "number") {
+        throw new MongoShapeValidationError({
+          operation: "countDocuments",
+          phase: "result",
+          path: "result",
+          reason: "typeMismatch",
+          expected: "number",
+          actual: actualKind(result),
+        })
+      }
+      return result
+    },
+    async distinct(path: string, filter: Filter<S>, options?: DistinctOptions): Promise<unknown[]> {
+      if (arguments.length > 3)
+        inputError(
+          "arguments",
+          "unsupportedArguments",
+          "path, filter and options",
+          actualKind(arguments[3]),
+          undefined,
+          "distinct",
+        )
+      if (typeof path !== "string")
+        inputError(
+          "path",
+          "typeMismatch",
+          "scalar field path",
+          actualKind(path),
+          undefined,
+          "distinct",
+        )
+      if (!plainRecord(filter))
+        inputError(
+          "filter",
+          "invalidFilter",
+          "plain object",
+          actualKind(filter),
+          undefined,
+          "distinct",
+        )
+      const session = validateOptions(options, "distinct")
+      const resolved = resolveFilterPath(
+        fields,
+        path,
+        "distinct",
+        "path",
+        "string",
+        "unsupportedDistinctPath",
+      )
+      if (resolved.field.kind === "object" || resolved.field.kind === "array")
+        inputError(
+          "path",
+          "unsupportedDistinctPath",
+          "scalar field path",
+          resolved.field.kind,
+          resolved.storedPath === path ? undefined : resolved.storedPath,
+          "distinct",
+        )
+      const mappedFilter = mapFilter(fields, filter, "distinct", false)
+      const values = await native.distinct(
+        resolved.storedPath,
+        mappedFilter,
+        session ? { session } : {},
+      )
+      if (!Array.isArray(values))
+        throw new MongoShapeValidationError({
+          operation: "distinct",
+          phase: "result",
+          path,
+          reason: "typeMismatch",
+          expected: "array of scalar values",
+          actual: actualKind(values),
+          ...(resolved.storedPath === path ? {} : { storedPath: resolved.storedPath }),
+        })
+      const checked: unknown[] = []
+      for (const value of arrayItems(values, "distinct", "result", path, resolved.storedPath)) {
+        if (value === undefined) continue
+        if (
+          !(value === null && resolved.field.isNullable) &&
+          !matchesField(resolved.field.kind, value, resolved.field.choices)
+        ) {
+          throw typeMismatch(
+            "distinct",
+            "result",
+            path,
+            resolved.storedPath,
+            value === null ? resolved.field.kind : resolved.field.kind,
+            actualKind(value),
+          )
+        }
+        checked.push(value)
+      }
+      return checked
     },
     find(filter?: Filter<S>, options?: FindOptions<S>): FindQuery<S> {
       if (arguments.length > 2) {

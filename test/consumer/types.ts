@@ -42,6 +42,53 @@ const fullFindOneWithEmptyOptions = await db.shopOrders.findOne({}, {})
 const fullFindOneEmptyOptionsExact: Equal<typeof fullFindOneWithEmptyOptions, Expected | null> =
   true
 void fullFindOneEmptyOptionsExact
+const matchingCount = await db.shopOrders.countDocuments(
+  { customerId: "c1" },
+  { session: readSession },
+)
+const matchingCountExact: Equal<typeof matchingCount, number> = true
+void matchingCountExact
+const uniqueCustomers = await db.shopOrders.distinct(
+  "customerId",
+  { amount: { $gte: 45 } },
+  { session: readSession },
+)
+const uniqueCustomersExact: Equal<typeof uniqueCustomers, string[]> = true
+void uniqueCustomersExact
+const distinctAddress = collection("distinct-address", {
+  id: objectId("_id"),
+  shipping: object({
+    postalCode: string("postal_code"),
+    nullablePostalCode: string("postal_code_nullable").nullable().optional(),
+  })
+    .nullable()
+    .optional(),
+  addresses: array(object({ postalCode: string("postal_code") })),
+  tags: array(string()),
+})
+const distinctAddressBound = mongoshape(nativeDb, { schema: { distinctAddress } }).distinctAddress
+const uniquePostalCodes = await distinctAddressBound.distinct("shipping.postalCode", {})
+const uniquePostalCodesExact: Equal<typeof uniquePostalCodes, string[]> = true
+void uniquePostalCodesExact
+const nullablePostalCodes = await distinctAddressBound.distinct("shipping.nullablePostalCode", {})
+const nullablePostalCodesExact: Equal<typeof nullablePostalCodes, (string | null)[]> = true
+void nullablePostalCodesExact
+// @ts-expect-error Distinct only accepts scalar application paths.
+void distinctAddressBound.distinct("shipping", {})
+// @ts-expect-error Distinct cannot target an array.
+void distinctAddressBound.distinct("tags", {})
+// @ts-expect-error Paths cannot cross arrays.
+void distinctAddressBound.distinct("addresses.postalCode", {})
+// @ts-expect-error Count options do not accept paging.
+void db.shopOrders.countDocuments({}, { skip: 1 })
+// @ts-expect-error Distinct options do not accept projection.
+void db.shopOrders.distinct("customerId", {}, { projection: { customerId: 1 } })
+// @ts-expect-error Distinct options do not accept paging.
+void db.shopOrders.distinct("customerId", {}, { limit: 1 })
+// @ts-expect-error Distinct filters reject unknown fields.
+void db.shopOrders.distinct("customerId", { typo: true })
+// @ts-expect-error Distinct paths use application names.
+void db.shopOrders.distinct("customer_id", {})
 const projectedSortedRows = db.shopOrders
   .find({}, { projection: { id: 0, customerId: 1 }, sort: { amount: -1, id: 1 } })
   .toArray()
