@@ -69,6 +69,40 @@ const rankedRowsExact: Equal<
 void rankedRowsExact
 void paidTotals.sort({ total: 1 })
 void paidTotals.skip(0).limit(1)
+const dynamicPageSize: number = Math.random() > 0.5 ? 2 : 3
+void paidTotals.skip(dynamicPageSize).limit(dynamicPageSize)
+declare const zeroOrOne: 0 | 1
+// @ts-expect-error a union containing zero is not a valid limit.
+void paidTotals.limit(zeroOrOne)
+declare const negativeOrZero: -1 | 0
+// @ts-expect-error every skip alternative must be nonnegative.
+void paidTotals.skip(negativeOrZero)
+const validPipelineSortAlternatives: { total: 1 } | { _id: 1; total: -1 } =
+  Math.random() > 0.5 ? { total: 1 } : { _id: 1, total: -1 }
+void paidTotals.sort(validPipelineSortAlternatives)
+const validDisjointSortAlternatives: { total: 1 } | { _id: -1 } =
+  Math.random() > 0.5 ? { total: 1 } : { _id: -1 }
+void paidTotals.sort(validDisjointSortAlternatives)
+void paidTotals.skip(9007199254740991).limit(9007199254740991)
+const invalidSortAlternatives: { total: 1 } | { total: 1; removed: 1 } =
+  Math.random() > 0.5 ? { total: 1 } : { total: 1, removed: 1 }
+// @ts-expect-error every saved sort alternative must contain only current fields.
+void paidTotals.sort(invalidSortAlternatives)
+declare const optionalPipelineSort: { total?: 1 }
+// @ts-expect-error a sort must declare at least one key in every alternative.
+void paidTotals.sort(optionalPipelineSort)
+// @ts-expect-error skip rejects negative literals.
+void paidTotals.skip(-1)
+// @ts-expect-error skip rejects non-integer literals.
+void paidTotals.skip(1.5)
+// @ts-expect-error skip rejects integers outside the safe range.
+void paidTotals.skip(9007199254740992)
+// @ts-expect-error limit requires a positive integer literal.
+void paidTotals.limit(0)
+// @ts-expect-error limit rejects non-integer literals.
+void paidTotals.limit(1.5)
+// @ts-expect-error limit rejects integers outside the safe range.
+void paidTotals.limit(9007199254740992)
 // @ts-expect-error sort requires at least one current scalar path.
 void paidTotals.sort({})
 // @ts-expect-error sort rejects fields removed by an earlier stage.

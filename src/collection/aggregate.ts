@@ -6,7 +6,7 @@ import {
   type FieldValueOf,
   type RootKey,
 } from "../field-model.js"
-import type { Exact } from "./constraints.js"
+import type { Exact, InvalidExactAlternative } from "./constraints.js"
 import { bsonReadOptions, validateStoredDocument } from "./document.js"
 import { resolveFieldPath, type FieldAtPath, type ScalarFieldPath } from "./field-path.js"
 import { mapFilter, type ExactFilter, type Filter } from "./filter.js"
@@ -32,18 +32,80 @@ type Ref<S extends FieldShape> = `$${ScalarPathEveryBranch<S>}`
 type SortArgument<S extends FieldShape> = {
   readonly [P in ScalarPathEveryBranch<S>]?: 1 | -1
 }
-type ValidSortArgument<S extends FieldShape, A> = A extends object
-  ? keyof A extends never
-    ? never
+type RequiredSortKeys<A> = A extends object
+  ? {
+      [K in keyof A]-?: {} extends Pick<A, K> ? never : K
+    }[keyof A]
+  : never
+type SortAlternativeValid<S extends FieldShape, A> = A extends object
+  ? [RequiredSortKeys<A>] extends [never]
+    ? false
     : string extends keyof A
-      ? never
-      : {
-          [K in keyof A]: K extends ScalarPathEveryBranch<S>
-            ? A[K] extends 1 | -1
-              ? A[K]
-              : never
-            : never
-        }
+      ? false
+      : Exclude<keyof A, ScalarPathEveryBranch<S>> extends never
+        ? true extends InvalidExactAlternative<A, SortArgument<S>>
+          ? false
+          : {
+                [K in keyof A]-?: Exclude<A[K], undefined> extends 1 | -1 ? never : K
+              }[keyof A] extends never
+            ? true
+            : false
+        : false
+  : false
+type ValidSortArgument<S extends FieldShape, A> = false extends (
+  A extends unknown ? SortAlternativeValid<S, A> : never
+)
+  ? never
+  : unknown
+type Digit = "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9"
+type CompareDigit<A extends Digit, B extends Digit> = A extends B
+  ? "equal"
+  : "0123456789" extends `${string}${A}${string}${B}${string}`
+    ? "less"
+    : "greater"
+type CompareDigits<
+  A extends string,
+  B extends string,
+> = A extends `${infer AH extends Digit}${infer AR}`
+  ? B extends `${infer BH extends Digit}${infer BR}`
+    ? CompareDigit<AH, BH> extends "equal"
+      ? AR extends ""
+        ? "equal"
+        : CompareDigits<AR, BR>
+      : CompareDigit<AH, BH>
+    : "greater"
+  : B extends ""
+    ? "equal"
+    : "less"
+type CompareLength<S extends string, Count extends unknown[] = []> = S extends ""
+  ? Count["length"] extends 16
+    ? "equal"
+    : "short"
+  : Count["length"] extends 16
+    ? "long"
+    : S extends `${string}${infer Rest}`
+      ? CompareLength<Rest, [...Count, unknown]>
+      : "short"
+type SafePageMagnitude<S extends string> =
+  CompareLength<S> extends "short"
+    ? true
+    : CompareLength<S> extends "equal"
+      ? CompareDigits<S, "9007199254740991"> extends "greater"
+        ? false
+        : true
+      : false
+type PageCountValid<N extends number, Positive extends boolean = false> = N extends number
+  ? number extends N
+    ? true
+    : `${N}` extends `-${string}`
+      ? false
+      : `${N}` extends "0"
+        ? Positive extends true
+          ? false
+          : true
+        : `${N}` extends `${bigint}`
+          ? SafePageMagnitude<`${N}`>
+          : false
   : never
 type SumPath<S extends FieldShape> = {
   [P in ScalarPathEveryBranch<S>]: FieldAtPath<S, P> extends {
@@ -380,10 +442,16 @@ export interface AggregateQuery<S extends FieldShape> extends AsyncIterable<Docu
     specification: A & NoInfer<GroupArgumentValid<S, A>> & NoInfer<GroupEveryBranch<S, A>>,
   ): AggregateQuery<GroupShape<S, A>>
   sort<const A extends SortArgument<S>>(
-    specification: A & NoInfer<ValidSortArgument<S, A>>,
+    specification: A &
+      SortArgument<S> &
+      NoInfer<ValidSortArgument<S, A> extends never ? { readonly __invalidSort: never } : unknown>,
   ): AggregateQuery<S>
-  skip(count: number): AggregateQuery<S>
-  limit(count: number): AggregateQuery<S>
+  skip<const N extends number>(
+    count: N & (PageCountValid<N> extends true ? unknown : never),
+  ): AggregateQuery<S>
+  limit<const N extends number>(
+    count: N & (PageCountValid<N, true> extends true ? unknown : never),
+  ): AggregateQuery<S>
   project<const A>(
     specification: A & NoInfer<ProjectionArg<S, A>>,
   ): AggregateQuery<PipelineProjectShape<S, A>>
@@ -700,10 +768,7 @@ export function createAggregate<S extends FieldShape>(
           undefined,
           fields,
         )
-        const mapped: Record<string, 1 | -1> = {}
-        for (const [path, direction] of mapSort(fields, snapshot, "aggregate"))
-          defineOwn(mapped, path, direction)
-        return append({ $sort: mapped })
+        return append({ $sort: mapSort(fields, snapshot, "aggregate") })
       },
       skip(count: number) {
         if (arguments.length > 1)
