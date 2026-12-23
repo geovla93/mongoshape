@@ -126,10 +126,9 @@ type FieldAtPath<
   : Path extends keyof S
     ? S[Path]
     : never
-type DistinctValue<S extends FieldShape, Path extends string> =
-  | FieldValueOf<FieldAtPath<S, Path>>
-  | (FieldAtPath<S, Path> extends { readonly isNullable: true } ? null : never)
-type DistinctOptions = SessionOptions
+type DistinctValues<S extends FieldShape, Path extends string> = Path extends unknown
+  ? ScalarValue<FieldAtPath<S, Path>>[]
+  : never
 type Sort<S extends FieldShape> = Partial<Record<ScalarFieldPath<S>, 1 | -1>>
 type FindOneOptions<S extends FieldShape, P extends Projection<S> = Projection<S>> = {
   readonly session?: ClientSession
@@ -456,19 +455,19 @@ export type Bound<S extends FieldShape> = {
     filter: F & NoInfer<ExactFilter<F, Filter<S>>>,
     ...options: Args & NoInfer<ExactOptions<Args, FindOptions<S>, S>>
   ): FindQuery<S, QueryDocument<S, Args>>
-  countDocuments<const F extends Filter<S>, const Args extends [] | [DistinctOptions] = []>(
-    filter: F & NoInfer<ExactFilter<F, Filter<S>>>,
-    ...options: Args & NoInfer<ExactOptions<Args, DistinctOptions>>
+  countDocuments<const F, const Args extends [] | [SessionOptions] = []>(
+    filter: F & Filter<S> & NoInfer<ExactFilter<F, Filter<S>>>,
+    ...options: Args & NoInfer<ExactOptions<Args, SessionOptions>>
   ): Promise<number>
   distinct<
     const Path extends ScalarFieldPath<S>,
-    const F extends Filter<S>,
-    const Args extends [] | [DistinctOptions] = [],
+    const F,
+    const Args extends [] | [SessionOptions] = [],
   >(
     path: Path,
-    filter: F & NoInfer<ExactFilter<F, Filter<S>>>,
-    ...options: Args & NoInfer<ExactOptions<Args, DistinctOptions>>
-  ): Promise<DistinctValue<S, Path>[]>
+    filter: F & Filter<S> & NoInfer<ExactFilter<F, Filter<S>>>,
+    ...options: Args & NoInfer<ExactOptions<Args, SessionOptions>>
+  ): Promise<DistinctValues<S, Path>>
 }
 export class MongoShapeValidationError extends Error {
   declare readonly storedPath?: string
@@ -1585,6 +1584,19 @@ function mapFilter(
   return expressions.length > 0 ? { $and: [mapped, ...expressions] } : mapped
 }
 
+function prepareFilteredRead(
+  fields: FieldShape,
+  filter: Filter<FieldShape>,
+  options: SessionOptions | undefined,
+  operation: "countDocuments" | "distinct",
+): { session: ClientSession | undefined; mappedFilter: Record<string, unknown> } {
+  if (!plainRecord(filter))
+    inputError("filter", "invalidFilter", "plain object", actualKind(filter), undefined, operation)
+  const session = validateOptions(options, operation)
+  const mappedFilter = mapFilter(fields, filter, operation, false)
+  return { session, mappedFilter }
+}
+
 export function createBoundCollection<S extends FieldShape>(
   fields: S,
   native: Pick<
@@ -1677,7 +1689,7 @@ export function createBoundCollection<S extends FieldShape>(
       if (raw === null) return null
       return validateStoredDocument(selectedFields, raw, "findOne", "result") as DocumentOf<S>
     },
-    async countDocuments(filter: Filter<S>, options?: DistinctOptions): Promise<number> {
+    async countDocuments(filter: Filter<S>, options?: SessionOptions): Promise<number> {
       if (arguments.length > 2)
         inputError(
           "arguments",
@@ -1687,18 +1699,16 @@ export function createBoundCollection<S extends FieldShape>(
           undefined,
           "countDocuments",
         )
-      if (!plainRecord(filter))
-        inputError(
-          "filter",
-          "invalidFilter",
-          "plain object",
-          actualKind(filter),
-          undefined,
-          "countDocuments",
-        )
-      const session = validateOptions(options, "countDocuments")
-      const mappedFilter = mapFilter(fields, filter, "countDocuments", false)
-      const result = await native.countDocuments(mappedFilter, session ? { session } : {})
+      const { session, mappedFilter } = prepareFilteredRead(
+        fields,
+        filter,
+        options,
+        "countDocuments",
+      )
+      const result = await native.countDocuments(mappedFilter, {
+        ...(session ? { session } : {}),
+        ...bsonReadOptions,
+      })
       if (typeof result !== "number") {
         throw new MongoShapeValidationError({
           operation: "countDocuments",
@@ -1711,7 +1721,7 @@ export function createBoundCollection<S extends FieldShape>(
       }
       return result
     },
-    async distinct(path: string, filter: Filter<S>, options?: DistinctOptions): Promise<unknown[]> {
+    async distinct(path: string, filter: Filter<S>, options?: SessionOptions): Promise<unknown[]> {
       if (arguments.length > 3)
         inputError(
           "arguments",
@@ -1730,39 +1740,28 @@ export function createBoundCollection<S extends FieldShape>(
           undefined,
           "distinct",
         )
-      if (!plainRecord(filter))
-        inputError(
-          "filter",
-          "invalidFilter",
-          "plain object",
-          actualKind(filter),
-          undefined,
-          "distinct",
-        )
-      const session = validateOptions(options, "distinct")
       const resolved = resolveFilterPath(
         fields,
         path,
         "distinct",
-        "path",
+        path,
         "string",
         "unsupportedDistinctPath",
       )
       if (resolved.field.kind === "object" || resolved.field.kind === "array")
         inputError(
-          "path",
+          path,
           "unsupportedDistinctPath",
           "scalar field path",
           resolved.field.kind,
           resolved.storedPath === path ? undefined : resolved.storedPath,
           "distinct",
         )
-      const mappedFilter = mapFilter(fields, filter, "distinct", false)
-      const values = await native.distinct(
-        resolved.storedPath,
-        mappedFilter,
-        session ? { session } : {},
-      )
+      const { session, mappedFilter } = prepareFilteredRead(fields, filter, options, "distinct")
+      const values = await native.distinct(resolved.storedPath, mappedFilter, {
+        ...(session ? { session } : {}),
+        ...bsonReadOptions,
+      })
       if (!Array.isArray(values))
         throw new MongoShapeValidationError({
           operation: "distinct",
@@ -1773,25 +1772,30 @@ export function createBoundCollection<S extends FieldShape>(
           actual: actualKind(values),
           ...(resolved.storedPath === path ? {} : { storedPath: resolved.storedPath }),
         })
-      const checked: unknown[] = []
-      for (const value of arrayItems(values, "distinct", "result", path, resolved.storedPath)) {
-        if (value === undefined) continue
-        if (
-          !(value === null && resolved.field.isNullable) &&
-          !matchesField(resolved.field.kind, value, resolved.field.choices)
-        ) {
-          throw typeMismatch(
-            "distinct",
-            "result",
-            path,
-            resolved.storedPath,
-            value === null ? resolved.field.kind : resolved.field.kind,
-            actualKind(value),
-          )
+      const items = arrayItems(values, "distinct", "result", path, resolved.storedPath)
+      for (const [rowIndex, value] of items.entries()) {
+        try {
+          if (
+            !(value === null && resolved.field.isNullable) &&
+            !matchesField(resolved.field.kind, value, resolved.field.choices)
+          ) {
+            throw typeMismatch(
+              "distinct",
+              "result",
+              path,
+              resolved.storedPath,
+              resolved.field.kind,
+              actualKind(value),
+            )
+          }
+        } catch (error) {
+          if (error instanceof MongoShapeValidationError && error.phase === "result") {
+            Object.assign(error, { rowIndex })
+          }
+          throw error
         }
-        checked.push(value)
       }
-      return checked
+      return items
     },
     find(filter?: Filter<S>, options?: FindOptions<S>): FindQuery<S> {
       if (arguments.length > 2) {

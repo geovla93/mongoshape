@@ -279,33 +279,63 @@ describe("installed application on a replica set", () => {
     const countDocuments = vi.spyOn(api.Collection.prototype, "countDocuments")
     const distinct = vi.spyOn(api.Collection.prototype, "distinct")
     try {
-      expect(await bound.countDocuments({ customerId: "c1" }, { session })).toBe(2)
+      expect(await bound.countDocuments({ "shipping.postalCode": "10558" })).toBe(2)
+      expect(await bound.countDocuments({ customerId: "none" })).toBe(0)
       expect(await bound.countDocuments({ customerId: "c1" }, { session })).toBe(
         await native.countDocuments({ customer_id: "c1" }),
       )
-      expect(await bound.countDocuments({ "shipping.postalCode": "10558" })).toBe(2)
-      expect(await bound.countDocuments({ "shipping.postalCode": "10558" })).toBe(
-        await native.countDocuments({ "shipping_address.postal_code": "10558" }),
-      )
-      expect(await bound.countDocuments({ customerId: "none" })).toBe(0)
-      expect(await bound.countDocuments({ customerId: "none" })).toBe(
-        await native.countDocuments({ customer_id: "none" }),
-      )
-      expect(await bound.distinct("customerId", {}, { session })).toEqual(["c1", "c2", "c3"])
+      expect((await bound.distinct("customerId", {}, { session })).toSorted()).toEqual([
+        "c1",
+        "c2",
+        "c3",
+      ])
       const typedPostalCodes = await bound.distinct("shipping.nullablePostalCode", {})
       const directPostalCodes = await native.distinct("shipping_address.postal_code_nullable", {})
-      expect(
-        typedPostalCodes.toSorted((left, right) =>
+      const sortPostalCodes = (values) =>
+        values.toSorted((left, right) =>
           left === null ? -1 : right === null ? 1 : left.localeCompare(right),
-        ),
-      ).toEqual([null, "10558"])
-      expect(new Set(typedPostalCodes)).toEqual(new Set(directPostalCodes))
+        )
+      expect(sortPostalCodes(typedPostalCodes)).toEqual(sortPostalCodes(directPostalCodes))
+      expect(typedPostalCodes).toHaveLength(2)
       expect(await bound.distinct("shipping.postalCode", {})).toEqual(["10558"])
       expect(await bound.distinct("customerId", { customerId: "missing" })).toEqual([])
+      const nestedDottedFilter = { "shipping.postalCode": "10558" }
+      const nestedDottedCallIndex = distinct.mock.calls.length
+      expect(await bound.distinct("customerId", nestedDottedFilter)).toEqual(["c1"])
+      expect(
+        await native.distinct("customer_id", { "shipping_address.postal_code": "10558" }),
+      ).toEqual(["c1"])
+      expect(distinct.mock.calls[nestedDottedCallIndex].slice(0, 2)).toStrictEqual([
+        "customer_id",
+        { "shipping_address.postal_code": "10558" },
+      ])
+      const nestedFilter = { shipping: { $ne: null } }
+      const nestedFilterCallIndex = distinct.mock.calls.length
+      expect(sortPostalCodes(await bound.distinct("shipping.postalCode", nestedFilter))).toEqual(
+        sortPostalCodes(
+          await native.distinct("shipping_address.postal_code", {
+            shipping_address: { $ne: null },
+          }),
+        ),
+      )
+      expect(distinct.mock.calls[nestedFilterCallIndex].slice(0, 2)).toStrictEqual([
+        "shipping_address.postal_code",
+        { shipping_address: { $ne: null } },
+      ])
 
-      expect(countDocuments).toHaveBeenCalledWith({ customer_id: "c1" }, { session })
-      expect(distinct).toHaveBeenCalledWith("customer_id", {}, { session })
-      expect(distinct).toHaveBeenCalledWith("shipping_address.postal_code_nullable", {}, {})
+      const sessionCountCall = countDocuments.mock.calls.find(
+        ([filter]) => filter.customer_id === "c1",
+      )
+      expect(sessionCountCall[0]).toStrictEqual({ customer_id: "c1" })
+      expect(distinct.mock.calls[0].slice(0, 2)).toStrictEqual(["customer_id", {}])
+      expect(
+        distinct.mock.calls.some(
+          ([path, filter]) =>
+            path === "shipping_address.postal_code_nullable" && Object.keys(filter).length === 0,
+        ),
+      ).toBe(true)
+      expect(distinct.mock.calls[0][2].session).toBe(session)
+      expect(sessionCountCall[1].session).toBe(session)
       const distinctCommand = commands.find(
         (event) =>
           event.commandName === "distinct" && event.command.distinct === "count_distinct_orders",
@@ -341,7 +371,8 @@ describe("installed application on a replica set", () => {
     await expect(bound.distinct("shipping", {})).rejects.toMatchObject({
       operation: "distinct",
       phase: "input",
-      path: "path",
+      path: "shipping",
+      storedPath: "shipping_address",
       reason: "unsupportedDistinctPath",
     })
     await expect(bound.distinct("tags", {})).rejects.toMatchObject({
@@ -352,7 +383,8 @@ describe("installed application on a replica set", () => {
     await expect(bound.distinct("addresses.postalCode", {})).rejects.toMatchObject({
       operation: "distinct",
       phase: "input",
-      path: "path",
+      path: "addresses.postalCode",
+      storedPath: "addresses",
       reason: "unsupportedDistinctPath",
     })
     await expect(
@@ -399,6 +431,65 @@ describe("installed application on a replica set", () => {
       expected: "string",
       actual: "number",
     })
+  })
+
+  it("rejects undefined and later invalid distinct values with their zero-based result index", async () => {
+    const definition = api.collection("invalid_distinct_array_orders", {
+      id: api.objectId("_id"),
+      label: api.string("stored_label"),
+    })
+    const bound = api.mongoshape(first, { schema: { orders: definition } }).orders
+    const distinct = vi.spyOn(api.Collection.prototype, "distinct")
+    try {
+      distinct.mockResolvedValueOnce(["valid", undefined])
+      const missing = await validationError(bound.distinct("label", {}))
+      expect(missing).toMatchObject({
+        operation: "distinct",
+        phase: "result",
+        path: "label",
+        storedPath: "stored_label",
+        rowIndex: 1,
+        reason: "typeMismatch",
+        expected: "string",
+        actual: "undefined",
+      })
+      distinct.mockResolvedValueOnce(["valid", 42])
+      const laterInvalid = await validationError(bound.distinct("label", {}))
+      expect(laterInvalid).toMatchObject({
+        operation: "distinct",
+        phase: "result",
+        path: "label",
+        rowIndex: 1,
+        expected: "string",
+        actual: "number",
+      })
+    } finally {
+      distinct.mockRestore()
+    }
+  })
+
+  it("uses standard BSON decoding for distinct values despite client useBigInt64", async () => {
+    const bigClient = new api.MongoClient(process.env.MONGODB_URI, { useBigInt64: true })
+    await bigClient.connect()
+    try {
+      const bigDb = bigClient.db(first.databaseName)
+      const bigId = new api.ObjectId()
+      await bigDb
+        .collection("distinct_bigint_orders")
+        .insertOne({ _id: bigId, amount: api.Long.fromString("45") })
+      const typed = api.mongoshape(bigDb, {
+        schema: {
+          orders: api.collection("distinct_bigint_orders", {
+            id: api.objectId("_id"),
+            amount: api.number(),
+          }),
+        },
+      }).orders
+      expect(await typed.distinct("amount", {})).toEqual([45])
+      expect(await bigDb.collection("distinct_bigint_orders").distinct("amount", {})).toEqual([45n])
+    } finally {
+      await bigClient.close()
+    }
   })
 
   it("keeps caller priority for mapped numeric field names and resolves ties by ID", async () => {

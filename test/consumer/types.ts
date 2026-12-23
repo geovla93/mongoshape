@@ -63,6 +63,7 @@ const distinctAddress = collection("distinct-address", {
   })
     .nullable()
     .optional(),
+  orderCode: string(),
   addresses: array(object({ postalCode: string("postal_code") })),
   tags: array(string()),
 })
@@ -73,6 +74,13 @@ void uniquePostalCodesExact
 const nullablePostalCodes = await distinctAddressBound.distinct("shipping.nullablePostalCode", {})
 const nullablePostalCodesExact: Equal<typeof nullablePostalCodes, (string | null)[]> = true
 void nullablePostalCodesExact
+const mixedDistinctPath = Math.random() > 0.5 ? "orderCode" : "shipping.nullablePostalCode"
+const mixedDistinctValues = await distinctAddressBound.distinct(mixedDistinctPath, {})
+const mixedDistinctExact: Equal<typeof mixedDistinctValues, string[] | (string | null)[]> = true
+void mixedDistinctExact
+const postalOrCountPath = Math.random() > 0.5 ? "shipping.nullablePostalCode" : "tags"
+// @ts-expect-error Arrays are rejected even when another union member is a scalar path.
+void distinctAddressBound.distinct(postalOrCountPath, {})
 // @ts-expect-error Distinct only accepts scalar application paths.
 void distinctAddressBound.distinct("shipping", {})
 // @ts-expect-error Distinct cannot target an array.
@@ -81,6 +89,28 @@ void distinctAddressBound.distinct("tags", {})
 void distinctAddressBound.distinct("addresses.postalCode", {})
 // @ts-expect-error Count options do not accept paging.
 void db.shopOrders.countDocuments({}, { skip: 1 })
+// @ts-expect-error Every count filter alternative must retain key validation.
+void db.shopOrders.countDocuments({ typo: true })
+// @ts-expect-error Count filters validate scalar values.
+void db.shopOrders.countDocuments({ customerId: 42 })
+// @ts-expect-error Count filters validate nested scalar values.
+void distinctAddressBound.countDocuments({ "shipping.postalCode": 42 })
+// @ts-expect-error Count requires a filter object.
+void db.shopOrders.countDocuments(42)
+declare const invalidCountFilter: { customerId: string } | { typo: true }
+// @ts-expect-error Every saved count filter alternative must retain key validation.
+void db.shopOrders.countDocuments(invalidCountFilter)
+declare const validCountFilter: { customerId: string } | { amount: number }
+void db.shopOrders.countDocuments(validCountFilter)
+declare const invalidDistinctFilter: { customerId: string } | { typo: true }
+// @ts-expect-error Every saved distinct filter alternative must retain key validation.
+void db.shopOrders.distinct("customerId", invalidDistinctFilter)
+// @ts-expect-error Distinct filters validate scalar values.
+void db.shopOrders.distinct("customerId", { customerId: 42 })
+// @ts-expect-error Distinct requires a filter object.
+void db.shopOrders.distinct("customerId", 42)
+declare const validDistinctFilter: { customerId: string } | { amount: number }
+void db.shopOrders.distinct("customerId", validDistinctFilter)
 // @ts-expect-error Distinct options do not accept projection.
 void db.shopOrders.distinct("customerId", {}, { projection: { customerId: 1 } })
 // @ts-expect-error Distinct options do not accept paging.
