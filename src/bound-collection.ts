@@ -335,12 +335,17 @@ type Exact<T, Allowed> = T &
       }
     : unknown)
 type ExactUnion<T, Allowed> = T extends unknown ? Exact<T, Allowed> : never
+type InvalidExactAlternative<T, Allowed> = T extends unknown
+  ? T extends Exact<T, Allowed>
+    ? never
+    : true
+  : never
 type ValidInsertBatch<I extends readonly unknown[], S extends FieldShape> = [I[number]] extends [
   never,
 ]
   ? never
   : [I[number]] extends [InsertDocument<S>]
-    ? Exclude<KeysOfUnion<I[number]>, keyof InsertDocument<S>> extends never
+    ? [InvalidExactAlternative<I[number], InsertDocument<S>>] extends [never]
       ? readonly ExactUnion<I[number], InsertDocument<S>>[]
       : never
     : never
@@ -460,7 +465,7 @@ export type Bound<S extends FieldShape> = {
     const I extends readonly InsertDocument<S>[],
     const Args extends [] | [SessionOptions] = [],
   >(
-    inputs: I & ValidInsertBatch<NoInfer<I>, S>,
+    inputs: I & ValidInsertBatch<I, S>,
     ...options: Args & NoInfer<ExactOptions<Args, SessionOptions>>
   ): Promise<ObjectId[]>
   findOne<const F extends Filter<S>, const Args extends [] | [FindOneOptions<S>] = []>(
@@ -498,7 +503,6 @@ export class MongoShapeValidationError extends Error {
     expected: string
     actual: string
     storedPath?: string
-    rowIndex?: number
   }) {
     super(
       `${details.operation} ${details.phase} validation failed at ${details.path}: expected ${details.expected}, got ${details.actual}`,
@@ -512,7 +516,6 @@ export class MongoShapeValidationError extends Error {
     this.name = "MongoShapeValidationError"
     if (details.storedPath !== undefined && details.storedPath !== details.path)
       this.storedPath = details.storedPath
-    if (details.rowIndex !== undefined) this.rowIndex = details.rowIndex
   }
   readonly operation: string
   readonly phase: "input" | "default" | "result"
@@ -626,7 +629,7 @@ const plainRecord = (value: unknown): value is Record<string, unknown> => {
 }
 const ownKeys = (value: object): (string | symbol)[] => Reflect.ownKeys(value)
 function arrayItems(
-  value: unknown[],
+  value: readonly unknown[],
   operation: string,
   phase: "input" | "default" | "result",
   path: string,
@@ -1748,27 +1751,21 @@ export function createBoundCollection<S extends FieldShape>(
       assertAcknowledgedConcern(native.writeConcern, session, "insertMany")
       // Validate every caller supplied value before invoking any insert default.
       const supplied: Record<string, unknown>[] = []
-      arrayItems(
-        inputs as unknown as unknown[],
-        "insertMany",
-        "input",
-        "inputs",
-        "inputs",
-        (input, rowIndex) =>
-          supplied.push(
-            withBatchRowIndex(rowIndex, () => {
-              if (!plainRecord(input))
-                return inputError(
-                  `inputs.${rowIndex}`,
-                  "invalidInput",
-                  "plain object",
-                  actualKind(input),
-                  undefined,
-                  "insertMany",
-                )
-              return preflightDocument(fields, input, "insertMany", "input")
-            }),
-          ),
+      arrayItems(inputs, "insertMany", "input", "inputs", "inputs", (input, rowIndex) =>
+        supplied.push(
+          withBatchRowIndex(rowIndex, () => {
+            if (!plainRecord(input))
+              return inputError(
+                `inputs.${rowIndex}`,
+                "invalidInput",
+                "plain object",
+                actualKind(input),
+                undefined,
+                "insertMany",
+              )
+            return preflightDocument(fields, input, "insertMany", "input")
+          }),
+        ),
       )
       const idField = Object.entries(fields).find(
         ([key, field]) => (field.storedName ?? key) === "_id",

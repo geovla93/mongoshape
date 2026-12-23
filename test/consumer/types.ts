@@ -774,6 +774,8 @@ const savedBatchIds = db.shopOrders.insertMany(savedBatch)
 const savedBatchResultExact: Equal<typeof savedBatchIds, Promise<ObjectId[]>> = true
 void savedBatchResultExact
 void db.shopOrders.insertMany([{ customerId: "c1", amount: 45 }], { session: readSession })
+// @ts-expect-error insertMany does not expose the driver's ordered option.
+void db.shopOrders.insertMany([{ customerId: "c1", amount: 45 }], { ordered: false })
 // @ts-expect-error Ordered batches must not be empty.
 void db.shopOrders.insertMany([])
 // @ts-expect-error Insert batches reject visible extra keys.
@@ -797,6 +799,25 @@ const batchAlternatives: (
 ]
 // @ts-expect-error Every alternative in a saved batch expression is checked.
 void db.shopOrders.insertMany(batchAlternatives)
+const nestedBatchDefinition = collection("nested-batches", {
+  id: objectId("_id"),
+  customerId: string("customer_id"),
+  billing: object("billing_address", { postalCode: string("postal_code") }),
+})
+const nestedBatchDb = mongoshape(nativeDb, { schema: { batch: nestedBatchDefinition } }).batch
+// @ts-expect-error Inline nested inserts reject extra keys.
+void nestedBatchDb.insertMany([
+  { customerId: "nested-extra", billing: { postalCode: "A2", extra: true } },
+])
+const nestedBatchAlternatives: (
+  | { customerId: string; billing: { postalCode: string } }
+  | { customerId: string; billing: { postalCode: string; extra: true } }
+)[] = [
+  { customerId: "nested-valid", billing: { postalCode: "A1" } },
+  { customerId: "nested-extra", billing: { postalCode: "A2", extra: true } },
+]
+// @ts-expect-error Every saved batch alternative rejects extra nested keys.
+void nestedBatchDb.insertMany(nestedBatchAlternatives)
 type IsAny<T> = 0 extends 1 & T ? true : false
 const idIsNotAny: Equal<IsAny<typeof row.id>, false> = true
 const selectedIsNotAny: Equal<IsAny<Selected>, false> = true

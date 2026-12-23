@@ -1877,23 +1877,31 @@ describe("installed application on a replica set", () => {
     const firstInput = { customerId: "batch-first", amount: 45 }
     const secondInput = { id: suppliedId, customerId: "batch-second", amount: 30 }
     const session = client.startSession()
+    const insertSpy = vi.spyOn(api.Collection.prototype, "insertMany")
     try {
       const ids = await bound.insertMany([firstInput, secondInput], { session })
       expect(ids).toHaveLength(2)
       expect(ids[0]).toBeInstanceOf(api.ObjectId)
       expect(ids[1]).toBe(suppliedId)
-      expect(
-        await first
-          .collection("orders")
-          .find({ _id: { $in: ids } })
-          .toArray(),
-      ).toHaveLength(2)
+      expect(await first.collection("orders").findOne({ _id: ids[0] })).toStrictEqual({
+        _id: ids[0],
+        customer_id: "batch-first",
+        amount: 45,
+      })
+      expect(await first.collection("orders").findOne({ _id: ids[1] })).toStrictEqual({
+        _id: suppliedId,
+        customer_id: "batch-second",
+        amount: 30,
+      })
       expect(firstInput).toStrictEqual({ customerId: "batch-first", amount: 45 })
       expect(secondInput).toStrictEqual({ id: suppliedId, customerId: "batch-second", amount: 30 })
+      expect(insertSpy).toHaveBeenCalledTimes(1)
+      expect(insertSpy.mock.calls[0][1].session).toBe(session)
       const event = commands.findLast((item) => item.commandName === "insert")
       expect(event.command.lsid).toEqual(session.id)
       expect(event.command.ordered).toBe(true)
     } finally {
+      insertSpy.mockRestore()
       await session.endSession()
     }
   })
@@ -1963,6 +1971,28 @@ describe("installed application on a replica set", () => {
         ]),
       )
       expect(lateUndefined).toMatchObject({ phase: "input", rowIndex: 1, path: "status" })
+      const lateMissing = await validationError(
+        bound.insertMany([
+          { customerId: "valid-again", amount: 1 },
+          { customerId: "missing-required" },
+        ]),
+      )
+      expect(lateMissing).toMatchObject({
+        phase: "input",
+        rowIndex: 1,
+        path: "amount",
+        reason: "missingField",
+      })
+      const unsupportedOrdered = await validationError(
+        bound.insertMany([{ customerId: "unsupported-option", amount: 1 }], {
+          ordered: false,
+        }),
+      )
+      expect(unsupportedOrdered).toMatchObject({
+        operation: "insertMany",
+        phase: "input",
+        path: "ordered",
+      })
       const sparse = []
       sparse.length = 2
       sparse[1] = { customerId: "sparse", amount: 2 }

@@ -216,9 +216,11 @@ if (
 }
 ```
 
+Additional scalar constructors include `boolean`, `date`, `decimal128`, `binary`, `uuid`, and `oneOf(["open", "paid"])`. BSON constructors accept the application's values from its `mongodb` package.
+
 ## Insert an ordered batch
 
-`insertMany` accepts a nonempty tuple or a typed array of insert inputs; an ordinary array is checked for nonemptiness at runtime. MongoShape checks every supplied field across the batch before running any insert defaults, then prepares and validates every complete document before submitting one ordered driver call. After the driver acknowledges the write, its positional `insertedIds` are returned in input order. The input objects are not changed.
+`insertMany` accepts a nonempty tuple or a typed array of insert inputs. An ordinary array is checked for nonemptiness at runtime. MongoShape checks every supplied field across the batch before running any insert defaults, then prepares and validates every complete document before submitting one ordered driver call. After the driver acknowledges the write, its positional `insertedIds` are returned in input order. The input objects are not changed.
 
 ```ts
 const existingId = new ObjectId()
@@ -228,9 +230,7 @@ const ids = await db.shopOrders.insertMany([
 ]) // ObjectId[]; ids[1] is existingId
 ```
 
-An invalid input or insert default prevents the batch from reaching MongoDB. A driver write failure is propagated unchanged. With ordered inserts, earlier documents may already have been stored when a later document fails; a network failure can leave the outcome unknown. MongoShape does not automatically retry or roll back the batch. Inspect the driver's partial result before deciding what to do next.
-
-Additional scalar constructors include `boolean`, `date`, `decimal128`, `binary`, `uuid`, and `oneOf(["open", "paid"])`. BSON constructors accept the application's values from its `mongodb` package.
+An invalid input or insert default prevents the batch from reaching MongoDB. A driver write failure is propagated unchanged. With ordered inserts, earlier documents may already have been stored when a later document fails. A network failure can leave the outcome unknown. MongoShape does not automatically retry or roll back the batch. Inspect the driver's partial result before deciding what to do next.
 
 ## Reuse addresses and set insert defaults
 
