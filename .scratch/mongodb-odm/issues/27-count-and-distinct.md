@@ -4,7 +4,7 @@
 
 **Blocked by:** 24 (Search nested fields and arrays)
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 - [ ] `countDocuments` accepts a filter and optional session and returns a number. `distinct` takes an application scalar path followed by its filter and optional session. Compare results with direct commands, including nested filters and mapped names. With no matches expect zero and an empty array respectively.
 - [ ] Check the exact element types. Missing paths contribute nothing. A missing or null address contributes no postal code. A nullable leaf can contribute null. No result includes undefined. A single invalid scalar rejects the entire result with its validation details.
