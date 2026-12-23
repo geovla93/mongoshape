@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from "node:fs/promises"
+import { mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { createRequire } from "node:module"
@@ -67,6 +67,41 @@ it("offers application field names in scalar filter completions", () => {
     []
   expect(entries).toEqual(expect.arrayContaining(["id", "customerId", "amount", "status"]))
   expect(entries).not.toContain("customer_id")
+})
+
+it("diagnoses missing parent guards on saved and returned nested updates", async () => {
+  const consumerRequire = createRequire(join(app.consumerDirectory, "package.json"))
+  const ts = consumerRequire("typescript")
+  const fileName = join(app.consumerDirectory, "guarded-update-diagnostic.ts")
+  await writeFile(
+    fileName,
+    [
+      'import { ObjectId } from "mongodb"',
+      'import { collection, mongoshape, object, objectId, string } from "mongoshape"',
+      'import type { Db } from "mongodb"',
+      'const definition = collection("orders", { id: objectId("_id"), shipping: object({ postalCode: string() }).nullable().optional() })',
+      "declare const native: Db",
+      "const bound = mongoshape(native, { schema: { orders: definition } }).orders",
+      "const saved = { id: new ObjectId() } as const",
+      'bound.updateOne(saved, { $set: { "shipping.postalCode": "11527" } })',
+      "const returned = () => ({ $and: [{ id: new ObjectId() }, { $or: [{ shipping: { $hasValue: true } }, { id: new ObjectId() }] }] }) as const",
+      'bound.updateMany(returned(), { $set: { "shipping.postalCode": "11527" } })',
+    ].join("\n"),
+  )
+  try {
+    const configPath = join(app.consumerDirectory, "tsconfig.json")
+    const config = ts.readConfigFile(configPath, ts.sys.readFile)
+    const parsed = ts.parseJsonConfigFileContent(config.config, ts.sys, app.consumerDirectory)
+    const program = ts.createProgram([fileName], parsed.options)
+    const diagnostics = ts
+      .getPreEmitDiagnostics(program)
+      .map((diagnostic) => ts.flattenDiagnosticMessageText(diagnostic.messageText, "\n"))
+      .join("\n")
+    expect(diagnostics).toContain("Update path 'shipping.postalCode'")
+    expect(diagnostics).toContain("condition on 'shipping'")
+  } finally {
+    await rm(fileName, { force: true })
+  }
 })
 
 it("declares the supported versions and shares the application's driver", () => {
@@ -3939,6 +3974,127 @@ describe("installed application on a replica set", () => {
       expected: "string",
       actual: "number",
     })
+  })
+
+  it("guards nested changes with unconditional parent conditions for every update operator", async () => {
+    const definition = api.collection("guarded_nested_changes", {
+      id: api.objectId("_id"),
+      shipping: api
+        .object("shipping_address", {
+          postalCode: api.string("postal_code"),
+          revision: api.number(),
+          label: api.string().optional(),
+        })
+        .nullable()
+        .optional(),
+    })
+    const native = first.collection("guarded_nested_changes")
+    const ids = [new api.ObjectId(), new api.ObjectId(), new api.ObjectId()]
+    await native.insertMany([
+      { _id: ids[0], shipping_address: { postal_code: "10558", revision: 1, label: "old" } },
+      { _id: ids[1], shipping_address: null },
+      { _id: ids[2] },
+    ])
+    const bound = api.mongoshape(first, { schema: { orders: definition } }).orders
+    const updateOneSpy = vi.spyOn(api.Collection.prototype, "updateOne")
+    const updateManySpy = vi.spyOn(api.Collection.prototype, "updateMany")
+
+    expect(
+      await bound.updateOne(
+        { id: ids[0], shipping: { $hasValue: true } },
+        { $set: { "shipping.postalCode": "11527" } },
+      ),
+    ).toStrictEqual({ matchedCount: 1, modifiedCount: 1 })
+    expect(await native.findOne({ _id: ids[0] })).toMatchObject({
+      shipping_address: { postal_code: "11527", revision: 1, label: "old" },
+    })
+    expect(
+      await bound.updateOne(
+        {
+          shipping: { $hasValue: true },
+          $or: [{ id: ids[0] }, { id: ids[1] }],
+        },
+        { $set: { "shipping.postalCode": "11527" } },
+      ),
+    ).toStrictEqual({ matchedCount: 1, modifiedCount: 0 })
+    expect(
+      await bound.updateOne(
+        { $and: [{ id: ids[0] }, { shipping: { $ne: null } }] },
+        { $inc: { "shipping.revision": 2 } },
+      ),
+    ).toStrictEqual({ matchedCount: 1, modifiedCount: 1 })
+    expect(
+      await bound.updateMany(
+        { id: ids[0], shipping: { $hasValue: true } },
+        { $unset: { "shipping.label": 1 } },
+      ),
+    ).toStrictEqual({ matchedCount: 1, modifiedCount: 1 })
+    expect(updateOneSpy.mock.calls[0][0]).toMatchObject({
+      $and: expect.arrayContaining([{ shipping_address: { $exists: true, $ne: null } }]),
+    })
+    expect(updateOneSpy.mock.calls[0][1]).toMatchObject({
+      $set: { "shipping_address.postal_code": "11527" },
+    })
+    expect(await native.findOne({ _id: ids[0] })).toMatchObject({
+      shipping_address: { postal_code: "11527", revision: 3 },
+    })
+    expect(await native.findOne({ _id: ids[0] })).not.toHaveProperty("shipping_address.label")
+
+    expect(
+      await bound.updateMany(
+        { shipping: { $hasValue: true } },
+        { $set: { "shipping.postalCode": "10001" } },
+      ),
+    ).toStrictEqual({ matchedCount: 1, modifiedCount: 1 })
+    expect(updateManySpy.mock.calls.at(-1)[0]).toMatchObject({
+      $and: expect.arrayContaining([{ shipping_address: { $exists: true, $ne: null } }]),
+    })
+    expect(await native.findOne({ _id: ids[1] })).toStrictEqual({
+      _id: ids[1],
+      shipping_address: null,
+    })
+    expect(await native.findOne({ _id: ids[2] })).toStrictEqual({ _id: ids[2] })
+
+    updateOneSpy.mockClear()
+    updateManySpy.mockClear()
+    for (const filter of [
+      { id: ids[0] },
+      { shipping: { $exists: true } },
+      { $or: [{ id: ids[0] }, { shipping: { $ne: null } }] },
+      {
+        $or: [
+          { id: ids[0], shipping: { $hasValue: true } },
+          { id: ids[1], shipping: { $hasValue: true } },
+        ],
+      },
+      { $and: [{ id: ids[0] }, { $or: [{ shipping: { $hasValue: true } }, { id: ids[1] }] }] },
+    ]) {
+      await expect(
+        bound.updateOne(filter, { $set: { "shipping.postalCode": "10558" } }),
+      ).rejects.toMatchObject({
+        operation: "updateOne",
+        phase: "input",
+        path: "shipping.postalCode",
+        reason: "unsafeNestedUpdate",
+      })
+    }
+    await expect(
+      bound.updateMany({}, { $set: { "shipping.postalCode": "10558" } }),
+    ).rejects.toMatchObject({ path: "shipping.postalCode", reason: "unsafeNestedUpdate" })
+    await expect(
+      bound.updateOne(
+        { shipping: { $hasValue: true } },
+        { $set: { "shipping.postalCode": 10558 } },
+      ),
+    ).rejects.toMatchObject({
+      path: "shipping.postalCode",
+      storedPath: "shipping_address.postal_code",
+      reason: "typeMismatch",
+      expected: "string",
+      actual: "number",
+    })
+    expect(updateOneSpy).not.toHaveBeenCalled()
+    expect(updateManySpy).not.toHaveBeenCalled()
   })
 
   it("allows literal and dynamically empty updateMany filters to update their separate sets", async () => {

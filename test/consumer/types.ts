@@ -72,6 +72,13 @@ const partialUpdateShape = collection("partial-update-shape", {
   }),
   maybeBox: object({ label: string() }).nullable(),
   optionalBox: object({ label: string() }).optional(),
+  guardedBox: object({
+    label: string(),
+    count: number(),
+    optionalLabel: string().optional(),
+  })
+    .nullable()
+    .optional(),
   tags: array(string()),
   addresses: array(object({ postalCode: string("postal_code") })),
   nullableNote: string().nullable(),
@@ -83,6 +90,52 @@ void partialUpdateBound.updateOne(
   { amount: 1 },
   { $set: { "box.innerCode": "x" } },
   { session: readSession },
+)
+void partialUpdateBound.updateOne(
+  { guardedBox: { $hasValue: true } },
+  { $set: { "guardedBox.label": "x" } },
+)
+void partialUpdateBound.updateMany(
+  { $and: [{ amount: 1 }, { guardedBox: { $ne: null } }] },
+  { $inc: { "guardedBox.count": 1 }, $unset: { "guardedBox.optionalLabel": 1 } },
+)
+const savedGuardedFilter = { guardedBox: { $hasValue: true } } as const
+void partialUpdateBound.updateOne(savedGuardedFilter, { $set: { "guardedBox.label": "x" } })
+const makeGuardedFilter = () => ({ guardedBox: { $hasValue: true } }) as const
+void partialUpdateBound.updateMany(makeGuardedFilter(), { $set: { "guardedBox.label": "x" } })
+// @ts-expect-error A nested update requires a parent guard.
+void partialUpdateBound.updateOne({ amount: 1 }, { $set: { "guardedBox.label": "x" } })
+void partialUpdateBound.updateOne(
+  { guardedBox: { $exists: true } },
+  // @ts-expect-error A nullable parent needs $hasValue: true or $ne: null.
+  { $set: { "guardedBox.label": "x" } },
+)
+void partialUpdateBound.updateOne(
+  // @ts-expect-error A widened guard cannot establish a nested update precondition.
+  { guardedBox: { $hasValue: true as boolean } },
+  { $set: { "guardedBox.label": "x" } },
+)
+void partialUpdateBound.updateOne(
+  { $or: [{ guardedBox: { $hasValue: true } }, { amount: 1 }] },
+  // @ts-expect-error Guards inside OR do not constrain every possible match.
+  { $set: { "guardedBox.label": "x" } },
+)
+void partialUpdateBound.updateOne(
+  { $and: [{ amount: 1 }, { $or: [{ guardedBox: { $hasValue: true } }, { amount: 2 }] }] },
+  // @ts-expect-error A conditional guard inside AND is not unconditional.
+  { $set: { "guardedBox.label": "x" } },
+)
+void partialUpdateBound.updateOne(
+  { $or: [{ guardedBox: { $hasValue: true } }, { guardedBox: { $hasValue: true } }] },
+  // @ts-expect-error Repeating a parent guard only inside every OR branch is not sufficient.
+  { $set: { "guardedBox.label": "x" } },
+)
+const makeConditionalGuard = () =>
+  Math.random() > 0.5 ? ({ guardedBox: { $hasValue: true } } as const) : ({ amount: 1 } as const)
+void partialUpdateBound.updateMany(
+  makeConditionalGuard(),
+  // @ts-expect-error Every possible function-returned filter needs the guard.
+  { $set: { "guardedBox.label": "x" } },
 )
 void partialUpdateBound.updateOne({ amount: 1 }, { $set: { "box.id": new ObjectId() } })
 void partialUpdateBound.updateOne(
