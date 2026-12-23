@@ -4,7 +4,7 @@
 
 **Blocked by:** 23 (Reuse scalar filters)
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 - [ ] `deleteOne` and `deleteMany` require a filter, accept an optional session and return an exact number. Compare a mapped customer filter with a direct lookup. Verify zero for no matches and exactly one deletion with multiple matches on the single-document method.
 - [ ] Reject a visibly empty single-delete filter at compile time. Reject both a literal empty filter and one that becomes empty at runtime on `deleteOne` before any driver operation. Check a missing filter and hidden invalid keys separately.
