@@ -18,6 +18,7 @@ An implementation-ready specification for the first npm release of a MongoDB lib
 
 ## Decisions so far
 
+- [Can deletes target one or many orders and report their acknowledged count?](issues/31-deletes.md) — All four acceptance items passed. Frozen install, check, build, 149/149 installed-consumer tests and the diff check passed against MongoDB Server 8.0.40.
 - [Can nested address fields be changed only when their parent exists?](issues/30-guarded-changes.md) — All four acceptance items passed. Frozen install, check, build, 132/132 installed-consumer tests and the diff check passed against MongoDB Server 8.0.40.
 - [Can typed updates change selected fields and compose with an audit insert in a transaction?](issues/29-partial-updates.md) — All six acceptance items passed. Frozen install, check, build and 130/130 installed-consumer tests passed against MongoDB Server 8.0.40. A real multi-update unique-key failure left earlier changes applied, while an injected driver error preserved its exact partial result.
 - [Can importers submit ordered batches and distinguish preflight failures from partial writes?](issues/28-ordered-inserts.md) — All five acceptance items passed. Frozen install, check, build and 99/99 installed-consumer tests passed against MongoDB Server 8.0.40. A duplicate-key error preserved its partial result, while a controlled post-write network failure demonstrated an unknown outcome without retry or rollback.
