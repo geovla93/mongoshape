@@ -252,6 +252,20 @@ try {
 
 Keep database work inside the `try` block and use the client and bound database before `client.close()` runs in `finally`. MongoShape rejects an inherited unacknowledged write concern (`w: 0`) before preparing an insert. An acknowledged database override or an acknowledged transaction permits the write. Typed reads use standard driver BSON promotion for that operation. A safe BSON integer can be returned as a number even when the client uses `useBigInt64`. An integer that the driver decodes as a `Long` fails number validation. Direct driver reads keep the client's configured decoding behavior.
 
+## Delete matching documents
+
+`deleteOne` and `deleteMany` require a typed filter and return the acknowledged deleted count. Filters use application field names and are mapped before the driver call. Both methods return `0` when nothing matches. `deleteOne` accepts only a nonempty filter and removes one matching document. `deleteMany` accepts an empty filter and removes every matching document, so `{}` targets the whole collection.
+
+```ts
+const removedCustomerOrders = await db.shopOrders.deleteMany(
+  { customerId: "c1", status: "open" },
+  { session },
+)
+const removedOne = await db.shopOrders.deleteOne({ id: orderId })
+```
+
+A condition can disappear from a filter at runtime, leaving `{}`. Callers targeting one customer must check that the customer condition is present before `deleteMany`. Otherwise, it can delete every document. An empty `deleteOne` filter fails before the driver call. Delete options support only `session`. Unacknowledged writes fail without exposing a count, and driver errors propagate unchanged.
+
 ## Insert and read an order
 
 After binding `db` inside the `try` block above, this code narrows an untrusted request, inserts it and reads the order back by the returned ID. The `InferCollectionInput` type is included in the imports above.

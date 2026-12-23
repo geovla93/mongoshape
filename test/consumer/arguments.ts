@@ -5,6 +5,14 @@ const client = new MongoClient("mongodb://127.0.0.1:27017")
 const orders = collection("orders", { id: objectId("_id"), customerId: string(), amount: number() })
 const bound = mongoshape(client.db(), { schema: { orders } }).orders
 const id = new ObjectId()
+void bound.deleteOne({ customerId: "c1" }, { session: client.startSession() })
+void bound.deleteMany({}, { session: client.startSession() })
+// @ts-expect-error deleteOne must not accept a visibly empty filter.
+void bound.deleteOne({})
+// @ts-expect-error Delete methods require a filter argument.
+void bound.deleteMany()
+// @ts-expect-error Delete filters reject hidden invalid keys.
+void bound.deleteMany({ id, typo: true })
 void bound.findOne({ id, amount: 1 }, { session: client.startSession() })
 void bound.findOne({})
 // @ts-expect-error unknown filter key

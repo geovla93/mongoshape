@@ -4,7 +4,7 @@ import { MongoShapeValidationError, inputError } from "./validation.js"
 export function assertAcknowledgedConcern(
   concern: DriverCollection["writeConcern"],
   session: ClientSession | undefined,
-  operation: "insertOne" | "insertMany" | "updateOne" | "updateMany",
+  operation: "insertOne" | "insertMany" | "updateOne" | "updateMany" | "deleteOne" | "deleteMany",
 ): void {
   if (concern?.w === 0 && !session?.inTransaction()) {
     inputError(
@@ -20,7 +20,7 @@ export function assertAcknowledgedConcern(
 
 export function assertAcknowledgedResult(
   result: { acknowledged: boolean },
-  operation: "insertOne" | "insertMany" | "updateOne" | "updateMany",
+  operation: "insertOne" | "insertMany" | "updateOne" | "updateMany" | "deleteOne" | "deleteMany",
 ): void {
   if (!result.acknowledged) {
     throw new MongoShapeValidationError({

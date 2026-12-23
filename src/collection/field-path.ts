@@ -33,6 +33,8 @@ export type FieldPathOperation =
   | "distinct"
   | "updateOne"
   | "updateMany"
+  | "deleteOne"
+  | "deleteMany"
 
 export const joinPath = (prefix: string, key: string): string => (prefix ? `${prefix}.${key}` : key)
 

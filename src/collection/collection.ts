@@ -19,6 +19,7 @@ import {
   type ExactOptions,
 } from "./read-options.js"
 import { executeUpdate, type UpdateArgument, type UpdateResult } from "./update.js"
+import { executeDelete, type DeleteResult } from "./delete.js"
 import type { UpdatePathsValid, UpdateGuardsValid } from "./update-guards.js"
 import {
   MongoShapeValidationError,
@@ -76,6 +77,14 @@ export type Collection<S extends FieldShape> = {
       UpdateGuardsValid<S, F, U>,
     ...options: Args & NoInfer<ExactOptions<Args, SessionOptions>>
   ): Promise<UpdateResult>
+  deleteOne<const F extends Filter<S>, const Args extends [] | [SessionOptions] = []>(
+    filter: F & AtLeastOne<Filter<S>> & NoInfer<ExactFilter<F, Filter<S>>>,
+    ...options: Args & NoInfer<ExactOptions<Args, SessionOptions>>
+  ): Promise<DeleteResult>
+  deleteMany<const F extends Filter<S>, const Args extends [] | [SessionOptions] = []>(
+    filter: F & NoInfer<ExactFilter<F, Filter<S>>>,
+    ...options: Args & NoInfer<ExactOptions<Args, SessionOptions>>
+  ): Promise<DeleteResult>
   findOne<const F extends Filter<S>, const Args extends [] | [FindOneOptions<S>] = []>(
     filter: F & NoInfer<ExactFilter<F, Filter<S>>>,
     ...options: Args & NoInfer<ExactOptions<Args, FindOneOptions<S>, S>>
@@ -129,6 +138,8 @@ export function createCollection<S extends FieldShape>(
     | "insertMany"
     | "updateOne"
     | "updateMany"
+    | "deleteOne"
+    | "deleteMany"
     | "writeConcern"
   >,
 ): Collection<S> {
@@ -193,6 +204,14 @@ export function createCollection<S extends FieldShape>(
     ): Promise<UpdateResult> {
       assertArgumentCount(arguments, 3, "filter, update and options", "updateMany")
       return executeUpdate(fields, native, filter, update, options, "updateMany")
+    },
+    async deleteOne(filter: Filter<S>, options?: SessionOptions): Promise<DeleteResult> {
+      assertArgumentCount(arguments, 2, "filter and options", "deleteOne")
+      return executeDelete(fields, native, filter, options, "deleteOne")
+    },
+    async deleteMany(filter: Filter<S>, options?: SessionOptions): Promise<DeleteResult> {
+      assertArgumentCount(arguments, 2, "filter and options", "deleteMany")
+      return executeDelete(fields, native, filter, options, "deleteMany")
     },
     async findOne(filter: Filter<S>, options?: FindOneOptions<S>): Promise<DocumentOf<S> | null> {
       assertArgumentCount(arguments, 2, "filter and options", "findOne")

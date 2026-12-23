@@ -148,7 +148,7 @@ function collectUnconditionalParentGuards(
 
 export function hasFilterCondition(
   filter: Record<string, unknown>,
-  operation: "updateOne" | "updateMany",
+  operation: "updateOne" | "updateMany" | "deleteOne" | "deleteMany",
 ): boolean {
   const entries = ownDataSnapshot(filter, operation, "filter", "input")
   const conditions = Object.entries(entries)
