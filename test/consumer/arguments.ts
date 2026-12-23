@@ -15,7 +15,10 @@ void bound.findOne({ id }, { projection: { amount: 1 } })
 const savedFilter = { id, typo: true }
 // @ts-expect-error saved filter with an extra key
 void bound.findOne(savedFilter)
-const savedOptions = { session: client.startSession(), projection: { amount: 1, typo: 1 } }
+const savedOptions = {
+  session: client.startSession(),
+  projection: { amount: 1 as const, typo: 1 as const },
+}
 // @ts-expect-error saved options with an extra key
 void bound.findOne({ id }, savedOptions)
 const validSavedFilter = { id, amount: 1 }

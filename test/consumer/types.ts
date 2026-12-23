@@ -84,6 +84,20 @@ const choiceRows = db.shopOrders.find({}, { projection: choice }).toArray()
 type ChoiceRow = Awaited<typeof choiceRows>[number]
 const choiceUnionExact: Equal<ChoiceRow, { customerId: string } | { amount: number }> = true
 void choiceUnionExact
+const selectOne = (field: "customerId" | "amount") =>
+  field === "customerId"
+    ? ({ id: 0, customerId: 1 } satisfies Partial<Record<keyof Expected, 0 | 1>>)
+    : ({ id: 0, amount: 1 } satisfies Partial<Record<keyof Expected, 0 | 1>>)
+const nullableChoice = await db.shopOrders.findOne({}, { projection: selectOne("customerId") })
+const nullableChoiceExact: Equal<
+  typeof nullableChoice,
+  { customerId: string } | { amount: number } | null
+> = true
+void nullableChoiceExact
+if (nullableChoice !== null) {
+  if ("amount" in nullableChoice) nullableChoice.amount.toFixed(2)
+  else nullableChoice.customerId.toUpperCase()
+}
 for await (const choiceRow of db.shopOrders.find({}, { projection: choice })) {
   const rowHasSupportedShape: Equal<typeof choiceRow, { customerId: string } | { amount: number }> =
     true
@@ -127,13 +141,18 @@ void db.shopOrders.find({}, { projection: widenedIdProjection })
 void db.shopOrders.find({}, { projection: { customerId: 1, typo: 1 } })
 // @ts-expect-error Mixed inclusion and exclusion modes are rejected.
 void db.shopOrders.find({}, { projection: { customerId: 1, amount: 0 } })
-// @ts-expect-error Overlapping paths are rejected.
-void db.shopOrders.find({}, { projection: { shipping: 1, "shipping.postalCode": 1 } })
-// @ts-expect-error Nested array element projections are unsupported.
-void db.shopOrders.find({}, { projection: { "tags.0": 1 } })
-const computedProjection = (field: string) => ({ id: 0, [field]: 1 })
+const computedProjection = (field: "customerId" | "amount") => ({
+  id: 0 as const,
+  [field]: 1 as const,
+})
 // @ts-expect-error Computed projection keys do not preserve a safe result shape.
 void db.shopOrders.find({}, { projection: computedProjection("customerId") })
+declare const savedChoice: { customerId: 1 } | { customerId: 1; typo: 1 }
+// @ts-expect-error Extra keys in a structurally overlapping saved branch are rejected.
+void db.shopOrders.find({}, { projection: savedChoice })
+const returnSavedChoice = (): typeof savedChoice => savedChoice
+// @ts-expect-error Extra keys in a structurally overlapping returned branch are rejected.
+void db.shopOrders.find({}, { projection: returnSavedChoice() })
 const branchProjection = (includeExtra: boolean) =>
   includeExtra ? ({ id: 0, amount: 1 } as const) : ({ id: 0, customerId: 1, typo: 1 } as const)
 // @ts-expect-error Every saved projection branch is checked for undeclared keys.

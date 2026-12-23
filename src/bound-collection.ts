@@ -124,8 +124,13 @@ type ProjectionHasMixedModes<S extends FieldShape, P> = 1 extends P[Exclude<
     ? true
     : false
   : false
-type ProjectionArgument<S extends FieldShape, P> = P extends unknown
-  ? ProjectionFlagsValid<P> extends true
+type ProjectionArgument<S extends FieldShape, P> = Record<
+  Exclude<KeysOfUnion<P>, ProjectionPath<S>>,
+  never
+> &
+  (P extends unknown ? ProjectionArgumentBranch<S, P> : never)
+type ProjectionArgumentBranch<S extends FieldShape, P> =
+  ProjectionFlagsValid<P> extends true
     ? string extends keyof P
       ? never
       : keyof P extends never
@@ -135,10 +140,9 @@ type ProjectionArgument<S extends FieldShape, P> = P extends unknown
           : ProjectionHasMixedModes<S, P> extends true
             ? never
             : ProjectionOverlapKeys<P> extends never
-              ? P & Record<Exclude<KeysOfUnion<P>, ProjectionPath<S>>, never>
+              ? P
               : never
     : never
-  : never
 type ProjectionFlagsValid<P> = {
   [K in keyof P]-?: {} extends Pick<P, K>
     ? [Exclude<P[K], undefined>] extends [never]
