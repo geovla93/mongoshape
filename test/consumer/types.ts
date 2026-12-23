@@ -41,6 +41,8 @@ const updateResultExact: Equal<
 void updateResultExact
 void paymentOrdersBound.updateOne({ customerId: "c1" }, { $set: { status: "paid" } })
 void paymentOrdersBound.updateMany({}, { $set: { status: "paid" } })
+// @ts-expect-error Explicit undefined is not omission in a partial update.
+void paymentOrdersBound.updateOne({ customerId: "c1" }, { $set: { status: undefined } })
 // @ts-expect-error Every update needs a non-empty operator.
 void paymentOrdersBound.updateOne({ customerId: "c1" }, {})
 // @ts-expect-error Every update operator needs at least one path.
@@ -59,8 +61,11 @@ const partialUpdateShape = collection("partial-update-shape", {
   id: objectId("_id"),
   amount: number(),
   amountDecimal: decimal128(),
+  nullableAmount: number().nullable(),
+  optionalAmount: number().optional(),
   note: string().optional().default("new"),
   box: object({
+    id: objectId("_id"),
     innerCode: string("inner_code"),
     count: number(),
     optionalLabel: string().optional(),
@@ -68,6 +73,8 @@ const partialUpdateShape = collection("partial-update-shape", {
   maybeBox: object({ label: string() }).nullable(),
   optionalBox: object({ label: string() }).optional(),
   tags: array(string()),
+  addresses: array(object({ postalCode: string("postal_code") })),
+  nullableNote: string().nullable(),
 })
 const partialUpdateBound = mongoshape(nativeDb, {
   schema: { partialUpdateShape },
@@ -77,15 +84,24 @@ void partialUpdateBound.updateOne(
   { $set: { "box.innerCode": "x" } },
   { session: readSession },
 )
+void partialUpdateBound.updateOne({ amount: 1 }, { $set: { "box.id": new ObjectId() } })
 void partialUpdateBound.updateOne(
   { amount: 1 },
-  { $set: { box: { innerCode: "complete", count: 2 } } },
+  { $set: { box: { id: new ObjectId(), innerCode: "complete", count: 2 } } },
 )
 // @ts-expect-error A whole embedded value must contain its required fields.
 void partialUpdateBound.updateOne({ amount: 1 }, { $set: { box: {} } })
 void partialUpdateBound.updateMany(
   {},
-  { $set: { tags: ["sale"] }, $unset: { note: 1 }, $inc: { amount: 2 } },
+  {
+    $set: {
+      tags: ["sale"],
+      addresses: [{ postalCode: "10558" }],
+      nullableNote: null,
+    },
+    $unset: { note: 1 },
+    $inc: { amount: 2 },
+  },
 )
 void partialUpdateBound.updateOne(
   { amount: 1 },
@@ -115,6 +131,31 @@ void partialUpdateBound.updateOne({ amount: 1 }, { $set: { "tags.0": "x" } })
 void partialUpdateBound.updateOne({ amount: 1 }, { $unset: { amount: 1 } })
 // @ts-expect-error Nullable numeric fields cannot be incremented.
 void partialUpdateBound.updateOne({ amount: 1 }, { $inc: { amountDecimal: null } })
+// @ts-expect-error Nullable numeric fields cannot be incremented.
+void partialUpdateBound.updateOne({ amount: 1 }, { $inc: { nullableAmount: 1 } })
+// @ts-expect-error Optional numeric fields cannot be incremented.
+void partialUpdateBound.updateOne({ amount: 1 }, { $inc: { optionalAmount: 1 } })
+const savedUpdate = { $set: { status: "paid", statuz: "paid" } } as const
+// @ts-expect-error Saved updates reject extra keys at the consuming call.
+void paymentOrdersBound.updateOne({ customerId: "c1" }, savedUpdate)
+const makeUpdate = () => ({ $set: { status: "paid", statuz: "paid" } }) as const
+// @ts-expect-error Function-returned updates reject extra keys at the consuming call.
+void paymentOrdersBound.updateOne({ customerId: "c1" }, makeUpdate())
+const savedFilter = { status: "paid", statuz: "paid" }
+// @ts-expect-error Saved filters reject extra keys at the consuming call.
+void paymentOrdersBound.updateMany(savedFilter, { $set: { status: "paid" } })
+const makeFilter = () => ({ status: "paid", statuz: "paid" })
+// @ts-expect-error Function-returned filters reject extra keys at the consuming call.
+void paymentOrdersBound.updateMany(makeFilter(), { $set: { status: "paid" } })
+const updateAlternatives =
+  Math.random() > 0.5
+    ? ({ $set: { status: "paid" } } as const)
+    : ({ $set: { status: "paid", statuz: "paid" } } as const)
+// @ts-expect-error Every visible update alternative must be valid.
+void paymentOrdersBound.updateMany({ customerId: "c1" }, updateAlternatives)
+const validUpdateAlternatives =
+  Math.random() > 0.5 ? ({ $set: { amount: 1 } } as const) : ({ $inc: { amount: 1 } } as const)
+void partialUpdateBound.updateMany({}, validUpdateAlternatives)
 declare const readSession: ClientSession
 const schemaKeys: Equal<keyof typeof db, "shopOrders"> = true
 void schemaKeys

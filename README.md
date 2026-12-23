@@ -63,6 +63,7 @@ import {
   mongoshape,
   number,
   objectId,
+  oneOf,
   string,
   MongoShapeValidationError,
 } from "mongoshape"
@@ -74,6 +75,7 @@ const orders = collection("orders", {
   id: objectId("_id"),
   customerId: string("customer_id"),
   amount: number(),
+  status: oneOf(["open", "paid"]).default("open"),
 })
 const client = new MongoClient(uri)
 await client.connect()
@@ -86,6 +88,7 @@ try {
     _id: orderId,
     customer_id: "c1",
     amount: 65,
+    status: "open",
   })
 
   const session = client.startSession()
@@ -110,7 +113,7 @@ try {
 }
 ```
 
-`shopOrders` is the application binding and targets the stored collection `orders`. Filters and returned documents use application field names. Direct driver calls use stored names such as `_id` and `customer_id`. The lookup result has required `id`, `customerId` and `amount` fields, or is `null` when no order matches.
+`shopOrders` is the application binding and targets the stored collection `orders`. Filters and returned documents use application field names. Direct driver calls use stored names such as `_id` and `customer_id`. The lookup result has required `id`, `customerId`, `amount` and `status` fields, or is `null` when no order matches.
 
 ## Save and consume a find
 
@@ -137,7 +140,7 @@ const customers = await db.shopOrders
   .toArray() // { customerId: string }[]
 
 const withoutAmount = await db.shopOrders.findOne({}, { projection: { amount: 0 } })
-// { id: ObjectId; customerId: string } | null
+// { id: ObjectId; customerId: string; status: "open" | "paid" } | null
 
 function chooseField(field: "customerId" | "amount") {
   return field === "customerId"
@@ -206,7 +209,11 @@ const adjusted = await db.shopOrders.updateMany(
 )
 ```
 
-`$set` accepts complete values for declared fields. Nested paths can change a field only below required, non-nullable embedded documents; array element paths are unsupported. `$unset` removes optional fields, including fields with insert defaults. `$inc` applies only to required, non-nullable number or Decimal128 fields and uses the matching numeric type. Nested `$unset` and `$inc` paths also require required, non-nullable parents. Updates preserve fields they do not name and do not apply insert defaults. Root IDs cannot be changed. `updateOne` rejects an empty filter, while `updateMany` accepts one and can affect every document. Invalid updates fail before the driver call. An unacknowledged result fails without exposing counts, and driver errors propagate unchanged.
+`$set` accepts complete values for declared fields. Nested paths can change a field only below required, non-nullable embedded documents. Array element paths are unsupported. `$unset` removes optional fields, including fields with insert defaults. `$inc` applies only to required, non-nullable number or Decimal128 fields and uses the matching numeric type. Nested `$unset` and `$inc` paths require parent documents that are required and non-nullable. Updates preserve fields they do not name and do not apply insert defaults. Root IDs cannot be changed. `updateOne` rejects an empty filter, while `updateMany` accepts one and can affect every document. Invalid updates fail before the driver call. An unacknowledged result fails without exposing counts, and driver errors propagate unchanged.
+
+A multi-document update can leave some changes applied when the driver reports an error. Inspect its attached partial result before deciding whether to retry.
+
+Validation checks the update filter and selected changes. Existing fields outside the update can remain malformed. A later read that includes one can still fail validation.
 
 The caller controls transaction lifetime. A typed update and direct driver writes can share the same session and be committed or aborted together:
 

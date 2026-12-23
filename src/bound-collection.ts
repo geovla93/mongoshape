@@ -144,35 +144,30 @@ type FindOptions<S extends FieldShape, P extends Projection<S> = Projection<S>> 
 }
 type ProjectionSimplify<T> = { [K in keyof T]: T[K] } & {}
 type SessionOptions = { readonly session?: ClientSession }
-type UpdateSetPath<S extends FieldShape, Prefix extends string = ""> = {
-  [K in keyof S & string]: K extends RootKey<S>
-    ? never
-    : | `${Prefix}${K}`
-      | (S[K] extends {
-          readonly kind: "object"
-          readonly children?: infer C
-          readonly isOptional: false
-          readonly isNullable: false
-        }
-          ? C extends FieldShape
-            ? UpdateSetPath<C, `${Prefix}${K}.`>
-            : never
-          : never)
-}[keyof S & string]
-type UpdateFieldAtPath<
+type UpdateSetPathName<
   S extends FieldShape,
-  Path extends string,
-> = Path extends `${infer H}.${infer T}`
-  ? H extends keyof S
-    ? S[H] extends { readonly kind: "object"; readonly children?: infer C }
-      ? C extends FieldShape
-        ? UpdateFieldAtPath<C, T>
-        : never
-      : never
-    : never
-  : Path extends keyof S
-    ? S[Path]
-    : never
+  K extends keyof S & string,
+  Prefix extends string,
+  Root extends boolean,
+> = Root extends true ? (K extends RootKey<S> ? never : `${Prefix}${K}`) : `${Prefix}${K}`
+type UpdateSetPath<
+  S extends FieldShape,
+  Prefix extends string = "",
+  Root extends boolean = true,
+> = {
+  [K in keyof S & string]:
+    | UpdateSetPathName<S, K, Prefix, Root>
+    | (S[K] extends {
+        readonly kind: "object"
+        readonly children?: infer C
+        readonly isOptional: false
+        readonly isNullable: false
+      }
+        ? C extends FieldShape
+          ? UpdateSetPath<C, `${Prefix}${K}.`, false>
+          : never
+        : never)
+}[keyof S & string]
 type UpdateValue<F> = F extends { readonly kind: "object"; readonly children?: infer C }
   ? C extends FieldShape
     ? DocumentOf<C> | (F extends { readonly isNullable: true } ? null : never)
@@ -235,15 +230,20 @@ type UpdateConflicts<U> =
   | UpdateWithinPathConflict<UpdatePathsOf<U, "$set">>
   | UpdateWithinPathConflict<UpdatePathsOf<U, "$unset">>
   | UpdateWithinPathConflict<UpdatePathsOf<U, "$inc">>
-type UpdatePathsValid<U> = UpdateConflicts<U> extends never ? unknown : never
+type InvalidUpdateAlternative<U> = U extends unknown
+  ? UpdateConflicts<U> extends never
+    ? never
+    : true
+  : never
+type UpdatePathsValid<U> = [InvalidUpdateAlternative<U>] extends [never] ? unknown : never
 type NonEmpty<T> = AtLeastOne<T>
 type UpdateArgument<S extends FieldShape> = NonEmpty<{
   readonly $set?: NonEmpty<{
-    readonly [P in UpdateSetPath<S>]: UpdateValue<UpdateFieldAtPath<S, P>>
+    readonly [P in UpdateSetPath<S>]: UpdateValue<FieldAtPath<S, P>>
   }>
   readonly $unset?: NonEmpty<{ readonly [P in UpdateDescendantPaths<S, "unset">]: 1 }>
   readonly $inc?: NonEmpty<{
-    readonly [P in UpdateDescendantPaths<S, "inc">]: FieldValueOf<UpdateFieldAtPath<S, P>>
+    readonly [P in UpdateDescendantPaths<S, "inc">]: FieldValueOf<FieldAtPath<S, P>>
   }>
 }>
 type UpdateResult = { matchedCount: number; modifiedCount: number }
@@ -715,7 +715,7 @@ const withBatchRowIndex = <T>(rowIndex: number, validate: () => T): T => {
 function assertAcknowledgedConcern(
   concern: DriverCollection["writeConcern"],
   session: ClientSession | undefined,
-  operation: "insertOne" | "insertMany",
+  operation: "insertOne" | "insertMany" | "updateOne" | "updateMany",
 ): void {
   if (concern?.w === 0 && !session?.inTransaction()) {
     inputError(
@@ -730,7 +730,7 @@ function assertAcknowledgedConcern(
 }
 function assertAcknowledgedResult(
   result: { acknowledged: boolean },
-  operation: "insertOne" | "insertMany",
+  operation: "insertOne" | "insertMany" | "updateOne" | "updateMany",
 ): void {
   if (!result.acknowledged) {
     throw new MongoShapeValidationError({
@@ -1482,10 +1482,11 @@ function resolveFilterPath(
   errorPath: string,
   actual: string,
   arrayPathReason = "unsupportedFilter",
-): { field: FieldShape[string]; storedPath: string } {
+): { field: FieldShape[string]; storedPath: string; parents: FieldShape[string][] } {
   const parts = schemaPath.split(".")
   let current = fields
   let storedPath = ""
+  const parents: FieldShape[string][] = []
   for (let index = 0; index < parts.length; index++) {
     const part = parts[index]!
     const field = Object.hasOwn(current, part) ? current[part] : undefined
@@ -1519,9 +1520,10 @@ function resolveFilterPath(
           operation,
         )
       current = field.children
+      parents.push(field)
     }
   }
-  return { field: current[parts.at(-1)!]!, storedPath }
+  return { field: current[parts.at(-1)!]!, storedPath, parents }
 }
 
 function mapFilter(
@@ -1869,13 +1871,14 @@ function mapUpdate(
         "unsupportedUpdatePath",
       )
       const field = resolved.field
+      const fieldStoredPath = resolved.storedPath === path ? undefined : resolved.storedPath
       if (resolved.storedPath === "_id")
         inputError(
-          `update.${operator}.${path}`,
+          path,
           "immutableField",
           "mutable field path",
           "root ID",
-          resolved.storedPath,
+          fieldStoredPath,
           operation,
         )
       if (
@@ -1885,40 +1888,32 @@ function mapUpdate(
         )
       )
         inputError(
-          `update.${operator}.${path}`,
+          path,
           "overlappingPath",
           "non-overlapping update paths",
           "overlap",
-          resolved.storedPath,
+          fieldStoredPath,
           operation,
         )
       usedPaths.push(path)
-      if (path.includes(".")) {
-        const parts = path.split(".")
-        let current: FieldShape = fields
-        for (const part of parts.slice(0, -1)) {
-          const parent = current[part]!
-          const children = parent.children
-          if (parent.kind !== "object" || parent.isOptional || parent.isNullable || !children)
-            inputError(
-              `update.${operator}.${path}`,
-              "unsafeNestedUpdate",
-              "required non-nullable embedded document parents",
-              "optional or nullable parent",
-              resolved.storedPath,
-              operation,
-            )
-          current = children!
-        }
-      }
+      for (const parent of resolved.parents)
+        if (parent.isOptional || parent.isNullable)
+          inputError(
+            path,
+            "unsafeNestedUpdate",
+            "required non-nullable embedded document parents",
+            "optional or nullable parent",
+            fieldStoredPath,
+            operation,
+          )
       if (operator === "$unset") {
         if (!field.isOptional || value !== 1)
           inputError(
-            `update.${operator}.${path}`,
+            path,
             "unsupportedUnset",
             "optional field and value 1",
             actualKind(value),
-            resolved.storedPath,
+            fieldStoredPath,
             operation,
           )
         mappedValues[resolved.storedPath] = ""
@@ -1931,26 +1926,25 @@ function mapUpdate(
           field.isOptional
         )
           inputError(
-            `update.${operator}.${path}`,
+            path,
             "unsupportedIncrement",
             "required non-nullable number or Decimal128 field",
             actualKind(value),
-            resolved.storedPath,
+            fieldStoredPath,
             operation,
           )
         if (!matchesField(field.kind, value))
           inputError(
-            `update.${operator}.${path}`,
+            path,
             "typeMismatch",
             field.kind,
             actualKind(value),
-            resolved.storedPath,
+            fieldStoredPath,
             operation,
           )
         mappedValues[resolved.storedPath] = value
         continue
       }
-      preflightValue(field, value, path, resolved.storedPath, operation, "input")
       mappedValues[resolved.storedPath] = prepareUpdateFieldValue(
         field,
         value,
@@ -1971,10 +1965,11 @@ function prepareUpdateFieldValue(
   storedPath: string,
   operation: "updateOne" | "updateMany",
 ): unknown {
+  const errorStoredPath = storedPath === path ? undefined : storedPath
   if (value === null && field.isNullable) return null
   if (field.kind === "object" && field.children) {
     if (!plainRecord(value))
-      inputError(path, "typeMismatch", "object", actualKind(value), storedPath, operation)
+      inputError(path, "typeMismatch", "object", actualKind(value), errorStoredPath, operation)
     const snapshot = ownDataSnapshot(
       value as Record<string, unknown>,
       operation,
@@ -1983,6 +1978,16 @@ function prepareUpdateFieldValue(
       storedPath,
       field.children,
     )
+    for (const key of Object.keys(snapshot))
+      if (!Object.hasOwn(field.children, key))
+        inputError(
+          `${path}.${key}`,
+          "unknownField",
+          "declared field",
+          actualKind(snapshot[key]),
+          undefined,
+          operation,
+        )
     const mapped: Record<string, unknown> = Object.create(null) as Record<string, unknown>
     for (const [key, child] of Object.entries(field.children)) {
       const childPath = joinPath(path, key)
@@ -2011,7 +2016,7 @@ function prepareUpdateFieldValue(
   }
   if (field.kind === "array" && field.element) {
     if (!Array.isArray(value))
-      inputError(path, "typeMismatch", "array", actualKind(value), storedPath, operation)
+      inputError(path, "typeMismatch", "array", actualKind(value), errorStoredPath, operation)
     return arrayItems(value as readonly unknown[], operation, "input", path, storedPath).map(
       (item, index) =>
         prepareUpdateFieldValue(
@@ -2024,39 +2029,15 @@ function prepareUpdateFieldValue(
     )
   }
   if (!matchesField(field.kind, value, field.choices))
-    inputError(path, "typeMismatch", field.kind, actualKind(value), storedPath, operation)
+    inputError(path, "typeMismatch", field.kind, actualKind(value), errorStoredPath, operation)
   return value
-}
-
-function assertUpdateConcern(
-  concern: DriverCollection["writeConcern"],
-  session: ClientSession | undefined,
-  operation: "updateOne" | "updateMany",
-): void {
-  if (concern?.w === 0 && !session?.inTransaction())
-    inputError(
-      "writeConcern",
-      "unacknowledgedWrite",
-      "acknowledged write concern",
-      "unacknowledged",
-      undefined,
-      operation,
-    )
 }
 
 function assertUpdateResult(
   result: { acknowledged: boolean; matchedCount: number; modifiedCount: number },
   operation: "updateOne" | "updateMany",
 ): UpdateResult {
-  if (!result.acknowledged)
-    throw new MongoShapeValidationError({
-      operation,
-      phase: "result",
-      path: "result",
-      reason: "unacknowledged",
-      expected: "acknowledged update with matched and modified counts",
-      actual: "unacknowledged",
-    })
+  assertAcknowledgedResult(result, operation)
   if (typeof result.matchedCount !== "number" || typeof result.modifiedCount !== "number")
     throw new MongoShapeValidationError({
       operation,
@@ -2069,15 +2050,52 @@ function assertUpdateResult(
   return { matchedCount: result.matchedCount, modifiedCount: result.modifiedCount }
 }
 
-function hasFilterCondition(filter: Record<string, unknown>): boolean {
-  return ownKeys(filter).some((key) => {
-    if (key !== "$and" && key !== "$or") return true
-    const descriptor = Object.getOwnPropertyDescriptor(filter, key)
-    if (!descriptor || !("value" in descriptor) || !Array.isArray(descriptor.value)) return true
-    return descriptor.value.some(
-      (branch: unknown) => plainRecord(branch) && hasFilterCondition(branch),
-    )
-  })
+async function executeUpdate(
+  fields: FieldShape,
+  native: Pick<DriverCollection, "updateOne" | "updateMany" | "writeConcern">,
+  filter: Filter<FieldShape>,
+  update: unknown,
+  options: SessionOptions | undefined,
+  operation: "updateOne" | "updateMany",
+): Promise<UpdateResult> {
+  if (!plainRecord(filter))
+    inputError("filter", "invalidFilter", "plain object", actualKind(filter), undefined, operation)
+  const session = validateOptions(options, operation)
+  assertAcknowledgedConcern(native.writeConcern, session, operation)
+  const mappedFilter = mapFilter(fields, filter, operation, false)
+  if (operation === "updateOne" && !hasFilterCondition(mappedFilter, operation))
+    inputError("filter", "emptyFilter", "non-empty filter", "empty object", undefined, operation)
+  const mappedUpdate = mapUpdate(fields, update as Record<string, unknown>, operation)
+  const result =
+    operation === "updateOne"
+      ? session
+        ? await native.updateOne(mappedFilter, mappedUpdate, { session })
+        : await native.updateOne(mappedFilter, mappedUpdate)
+      : session
+        ? await native.updateMany(mappedFilter, mappedUpdate, { session })
+        : await native.updateMany(mappedFilter, mappedUpdate)
+  return assertUpdateResult(result, operation)
+}
+
+function hasFilterCondition(
+  filter: Record<string, unknown>,
+  operation: "updateOne" | "updateMany",
+): boolean {
+  const entries = ownDataSnapshot(filter, operation, "filter", "input")
+  const conditions = Object.entries(entries)
+  const ordinaryCondition = conditions.some(([key]) => key !== "$and" && key !== "$or")
+  const and = entries.$and
+  const or = entries.$or
+  const andCondition =
+    and !== undefined &&
+    Array.isArray(and) &&
+    and.some((branch) => plainRecord(branch) && hasFilterCondition(branch, operation))
+  const orCondition =
+    or !== undefined &&
+    Array.isArray(or) &&
+    or.length > 0 &&
+    or.every((branch) => plainRecord(branch) && hasFilterCondition(branch, operation))
+  return ordinaryCondition || andCondition || orCondition
 }
 
 export function createBoundCollection<S extends FieldShape>(
@@ -2221,32 +2239,7 @@ export function createBoundCollection<S extends FieldShape>(
           undefined,
           "updateOne",
         )
-      if (!plainRecord(filter))
-        inputError(
-          "filter",
-          "invalidFilter",
-          "plain object",
-          actualKind(filter),
-          undefined,
-          "updateOne",
-        )
-      if (!hasFilterCondition(filter))
-        inputError(
-          "filter",
-          "emptyFilter",
-          "non-empty filter",
-          "empty object",
-          undefined,
-          "updateOne",
-        )
-      const session = validateOptions(options, "updateOne")
-      assertUpdateConcern(native.writeConcern, session, "updateOne")
-      const mappedFilter = mapFilter(fields, filter, "updateOne", false)
-      const mappedUpdate = mapUpdate(fields, update as Record<string, unknown>, "updateOne")
-      const result = session
-        ? await native.updateOne(mappedFilter, mappedUpdate, { session })
-        : await native.updateOne(mappedFilter, mappedUpdate)
-      return assertUpdateResult(result, "updateOne")
+      return executeUpdate(fields, native, filter, update, options, "updateOne")
     },
     async updateMany(
       filter: Filter<S>,
@@ -2262,23 +2255,7 @@ export function createBoundCollection<S extends FieldShape>(
           undefined,
           "updateMany",
         )
-      if (!plainRecord(filter))
-        inputError(
-          "filter",
-          "invalidFilter",
-          "plain object",
-          actualKind(filter),
-          undefined,
-          "updateMany",
-        )
-      const session = validateOptions(options, "updateMany")
-      assertUpdateConcern(native.writeConcern, session, "updateMany")
-      const mappedFilter = mapFilter(fields, filter, "updateMany", false)
-      const mappedUpdate = mapUpdate(fields, update as Record<string, unknown>, "updateMany")
-      const result = session
-        ? await native.updateMany(mappedFilter, mappedUpdate, { session })
-        : await native.updateMany(mappedFilter, mappedUpdate)
-      return assertUpdateResult(result, "updateMany")
+      return executeUpdate(fields, native, filter, update, options, "updateMany")
     },
     async findOne(filter: Filter<S>, options?: FindOneOptions<S>): Promise<DocumentOf<S> | null> {
       if (arguments.length > 2)

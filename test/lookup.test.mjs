@@ -3649,12 +3649,15 @@ describe("installed application on a replica set", () => {
     })
   })
 
-  it("maps selected payment changes, preserves unrelated data and reports update counts", async () => {
+  const makePartialUpdateFixture = async (name) => {
     let defaultCalls = 0
-    const definition = api.collection("partial_updates", {
+    const definition = api.collection(name, {
       id: api.objectId("_id"),
       customerId: api.string("customer_id"),
       amount: api.number(),
+      decimalAmount: api.decimal128(),
+      nullableAmount: api.number().nullable(),
+      optionalAmount: api.number().optional(),
       status: api.oneOf(["open", "paid"]),
       note: api
         .string()
@@ -3671,27 +3674,36 @@ describe("installed application on a replica set", () => {
       maybeShipping: api.object({ label: api.string() }).nullable(),
       optionalShipping: api.object({ label: api.string() }).optional(),
       tags: api.array(api.string()),
+      addresses: api.array(api.object({ postalCode: api.string("postal_code") })),
+      nullableNote: api.string().nullable(),
     })
-    const native = first.collection("partial_updates")
+    const native = first.collection(name)
     const ids = [new api.ObjectId(), new api.ObjectId(), new api.ObjectId()]
     await native.insertMany(
       ids.map((_id, index) => ({
         _id,
         customer_id: `c${index}`,
         amount: 10 + index,
+        decimalAmount: api.Decimal128.fromString("1.0"),
+        nullableAmount: 2,
+        optionalAmount: 3,
         status: index === 0 ? "paid" : "open",
         note: "preserve",
         shipping: { postal_code: "10558", revision: 0, label: "remove", extra: "keep" },
         maybeShipping: null,
         tags: ["old"],
+        addresses: [{ postal_code: "10558" }],
+        nullableNote: "keep",
         untouched: "keep",
       })),
     )
     const bound = api.mongoshape(first, { schema: { orders: definition } }).orders
-    const updateOneSpy = vi.spyOn(api.Collection.prototype, "updateOne")
-    const updateManySpy = vi.spyOn(api.Collection.prototype, "updateMany")
-    findOne.mockClear()
-    const findSpy = vi.spyOn(api.Collection.prototype, "find")
+    return { bound, defaultCalls: () => defaultCalls, ids, native }
+  }
+
+  it("returns update counts for matching, already changed and missing documents", async () => {
+    const { bound, ids } = await makePartialUpdateFixture("partial_update_counts")
+
     expect(await bound.updateOne({ customerId: "c1" }, { $set: { status: "paid" } })).toStrictEqual(
       {
         matchedCount: 1,
@@ -3704,138 +3716,269 @@ describe("installed application on a replica set", () => {
     })
     expect(
       await bound.updateOne({ id: new api.ObjectId() }, { $set: { status: "paid" } }),
-    ).toStrictEqual({
-      matchedCount: 0,
-      modifiedCount: 0,
-    })
+    ).toStrictEqual({ matchedCount: 0, modifiedCount: 0 })
     expect(
       await bound.updateMany({}, { $set: { status: "paid" }, $inc: { amount: 1 } }),
-    ).toStrictEqual({
-      matchedCount: 3,
-      modifiedCount: 3,
-    })
+    ).toStrictEqual({ matchedCount: 3, modifiedCount: 3 })
+  })
+
+  it("maps nested changes and replaces complete embedded and array values", async () => {
+    const { bound, defaultCalls, ids, native } = await makePartialUpdateFixture(
+      "partial_update_mapped_values",
+    )
+    const updateOneSpy = vi.spyOn(api.Collection.prototype, "updateOne")
+    const updateManySpy = vi.spyOn(api.Collection.prototype, "updateMany")
+
     expect(
       await bound.updateOne({ id: ids[1] }, { $set: { "shipping.postalCode": "10001" } }),
-    ).toStrictEqual({
-      matchedCount: 1,
-      modifiedCount: 1,
-    })
+    ).toStrictEqual({ matchedCount: 1, modifiedCount: 1 })
     expect(
       await bound.updateOne(
         { id: ids[1] },
         { $inc: { "shipping.revision": 1 }, $unset: { "shipping.label": 1 } },
       ),
-    ).toStrictEqual({
-      matchedCount: 1,
-      modifiedCount: 1,
-    })
+    ).toStrictEqual({ matchedCount: 1, modifiedCount: 1 })
     expect(
       await bound.updateOne(
         { id: ids[1] },
-        { $set: { shipping: { postalCode: "10002", revision: 4 } } },
+        {
+          $set: {
+            shipping: { postalCode: "10002", revision: 4 },
+            tags: ["new", "sale"],
+            addresses: [{ postalCode: "10001" }, { postalCode: "10002" }],
+            nullableNote: null,
+          },
+        },
       ),
-    ).toStrictEqual({
-      matchedCount: 1,
-      modifiedCount: 1,
-    })
+    ).toStrictEqual({ matchedCount: 1, modifiedCount: 1 })
     expect(await bound.updateOne({ id: ids[1] }, { $unset: { note: 1 } })).toStrictEqual({
       matchedCount: 1,
       modifiedCount: 1,
     })
-    expect(findOne).not.toHaveBeenCalled()
-    expect(findSpy).not.toHaveBeenCalled()
+
     const saved = await native.findOne({ _id: ids[1] })
     expect(saved).toMatchObject({
       _id: ids[1],
       customer_id: "c1",
-      amount: 12,
-      status: "paid",
+      amount: 11,
+      status: "open",
       shipping: { postal_code: "10002", revision: 4 },
-      tags: ["old"],
+      tags: ["new", "sale"],
+      addresses: [{ postal_code: "10001" }, { postal_code: "10002" }],
+      nullableNote: null,
       untouched: "keep",
     })
     expect(saved).not.toHaveProperty("note")
-    expect(updateOneSpy).toHaveBeenCalledTimes(7)
-    expect(defaultCalls).toBe(0)
-    expect(updateManySpy).toHaveBeenCalledTimes(1)
-    expect((await native.find({ _id: { $in: ids } }).toArray()).map((row) => row._id)).toEqual(ids)
-    const commandsForUpdates = commands.filter((event) => event.commandName === "update")
-    expect(
-      commandsForUpdates.some((event) => JSON.stringify(event.command).includes("customer_id")),
-    ).toBe(true)
-    expect(
-      commandsForUpdates.some((event) =>
-        JSON.stringify(event.command).includes("shipping.postal_code"),
-      ),
-    ).toBe(true)
-    expect(
-      commandsForUpdates.some((event) =>
-        JSON.stringify(event.command).includes("shipping.revision"),
-      ),
-    ).toBe(true)
+    expect(updateOneSpy).toHaveBeenCalledTimes(4)
+    expect(updateManySpy).not.toHaveBeenCalled()
+    expect(defaultCalls()).toBe(0)
+  })
 
-    const dynamicDefinition = api.collection("partial_updates_dynamic", {
-      id: api.objectId("_id"),
-      customerId: api.string("customer_id"),
-      amount: api.number(),
-      status: api.oneOf(["open", "paid"]),
-      shipping: api.object({ postalCode: api.string("postal_code"), revision: api.number() }),
-      maybeShipping: api.object({ label: api.string() }).nullable(),
-      optionalShipping: api.object({ label: api.string() }).optional(),
-      tags: api.array(api.string()),
-    })
-    const dynamicNative = first.collection("partial_updates_dynamic")
-    const dynamicBound = api.mongoshape(first, { schema: { orders: dynamicDefinition } }).orders
-    const dynamicIds = [new api.ObjectId(), new api.ObjectId(), new api.ObjectId()]
-    await dynamicNative.insertMany(
-      dynamicIds.map((_id, index) => ({
-        _id,
-        customer_id: `dynamic-${index}`,
-        amount: index + 1,
-        status: "open",
-        shipping: { postal_code: "10000", revision: 0 },
-        maybeShipping: null,
-        tags: [],
-      })),
-    )
-    const dynamicFilter = Object.fromEntries([])
+  it("increments required numeric fields with the matching numeric value type", async () => {
+    const { bound, ids, native } = await makePartialUpdateFixture("partial_update_numeric_types")
+    const updateOneSpy = vi.spyOn(api.Collection.prototype, "updateOne")
+
     expect(
-      await dynamicBound.updateMany(dynamicFilter, { $set: { status: "paid" } }),
-    ).toStrictEqual({
-      matchedCount: 3,
-      modifiedCount: 3,
-    })
-    expect(
-      (await dynamicNative.find({ _id: { $in: dynamicIds } }).toArray()).map((row) => row._id),
-    ).toEqual(dynamicIds)
-    expect(
-      (await dynamicNative.find({ _id: { $in: dynamicIds } }).toArray()).every(
-        (row) => row.status === "paid",
+      await bound.updateOne(
+        { id: ids[1] },
+        { $inc: { decimalAmount: api.Decimal128.fromString("1.5") } },
       ),
-    ).toBe(true)
+    ).toStrictEqual({ matchedCount: 1, modifiedCount: 1 })
+    expect((await native.findOne({ _id: ids[1] })).decimalAmount.toString()).toBe("2.5")
 
     updateOneSpy.mockClear()
-    updateManySpy.mockClear()
-    const emptyDynamicFilter = Object.fromEntries([])
-    for (const [filter, update] of [
-      [{}, { $set: { status: "paid" } }],
-      [emptyDynamicFilter, { $set: { status: "paid" } }],
-      [{ $and: [{}] }, { $set: { status: "paid" } }],
-      [{ id: ids[0] }, {}],
-      [{ id: ids[0] }, { $set: { "maybeShipping.label": "x" } }],
-      [{ id: ids[0] }, { $set: { "optionalShipping.label": "x" } }],
-      [{ id: ids[0] }, { $set: { "tags.0": "x" } }],
-      [{ id: ids[0] }, { $set: { id: ids[2] } }],
-      [{ id: ids[0] }, { $unset: { customerId: 1 } }],
-      [{ id: ids[0] }, { $inc: { status: 1 } }],
-      [{ id: ids[0] }, { $set: { amount: undefined } }],
-    ]) {
-      await expect(bound.updateOne(filter, update)).rejects.toBeInstanceOf(
+    for (const update of [
+      { $inc: { decimalAmount: 1 } },
+      { $inc: { nullableAmount: 1 } },
+      { $inc: { optionalAmount: 1 } },
+    ])
+      await expect(bound.updateOne({ id: ids[1] }, update)).rejects.toBeInstanceOf(
         api.MongoShapeValidationError,
       )
-    }
     expect(updateOneSpy).not.toHaveBeenCalled()
-    expect(updateManySpy).not.toHaveBeenCalled()
+  })
+
+  it("updates a selected field while preserving a malformed unrelated stored field", async () => {
+    const definition = api.collection("partial_update_legacy", {
+      id: api.objectId("_id"),
+      status: api.oneOf(["open", "paid"]),
+      amount: api.number(),
+    })
+    const native = first.collection("partial_update_legacy")
+    const malformedId = new api.ObjectId()
+    await native.insertOne({ _id: malformedId, status: "open", amount: "45" })
+    const bound = api.mongoshape(first, { schema: { orders: definition } }).orders
+    const findOneSpy = vi.spyOn(api.Collection.prototype, "findOne")
+    const findSpy = vi.spyOn(api.Collection.prototype, "find")
+
+    expect(await bound.updateOne({ id: malformedId }, { $set: { status: "paid" } })).toStrictEqual({
+      matchedCount: 1,
+      modifiedCount: 1,
+    })
+    expect(findOneSpy).not.toHaveBeenCalled()
+    expect(findSpy).not.toHaveBeenCalled()
+    expect(await native.findOne({ _id: malformedId })).toMatchObject({
+      status: "paid",
+      amount: "45",
+    })
+    expect(await bound.findOne({ id: malformedId }, { projection: { status: 1 } })).toMatchObject({
+      status: "paid",
+    })
+  })
+
+  it.each([
+    [{ id: "bad" }, { $set: { status: "paid" } }],
+    [{ id }, {}],
+    [{ id }, { $set: { "maybeShipping.label": "x" } }],
+    [{ id }, { $set: { "optionalShipping.label": "x" } }],
+    [{ id }, { $set: { "tags.0": "x" } }],
+    [{ id }, { $set: { id: "root-id" } }],
+    [{ id }, { $unset: { customerId: 1 } }],
+    [{ id }, { $inc: { status: 1 } }],
+    [{ id }, { $set: { amount: undefined } }],
+    [{ id }, { $set: { "shipping.postalCode": 42 } }],
+    [{ id }, { $set: { shipping: { postalCode: "x", revision: 1 }, "shipping.postalCode": "y" } }],
+    [{ id }, { $set: { shipping: { postalCode: "x", revision: 1, postal_code: "hidden" } } }],
+    [{ id }, { $set: { addresses: [{ postalCode: "x", postal_code: "hidden" }] } }],
+    [{ id }, { $set: { shipping: { postalCode: "x" } } }],
+    [{ id }, { $set: { "shipping.revision": 2 }, $inc: { "shipping.revision": 1 } }],
+  ])("rejects invalid update input before the driver call: %j", async (filter, update) => {
+    const { bound } = await makePartialUpdateFixture("partial_update_invalid")
+    const updateOneSpy = vi.spyOn(api.Collection.prototype, "updateOne")
+
+    await expect(bound.updateOne(filter, update)).rejects.toBeInstanceOf(
+      api.MongoShapeValidationError,
+    )
+    expect(updateOneSpy).not.toHaveBeenCalled()
+  })
+
+  it("maps nested update errors to application and stored field paths", async () => {
+    const { bound } = await makePartialUpdateFixture("partial_update_error_paths")
+    const error = await validationError(
+      bound.updateOne({ id }, { $set: { "shipping.postalCode": 42 } }),
+    )
+
+    expect(error).toMatchObject({
+      operation: "updateOne",
+      phase: "input",
+      path: "shipping.postalCode",
+      storedPath: "shipping.postal_code",
+      reason: "typeMismatch",
+      expected: "string",
+      actual: "number",
+    })
+  })
+
+  it("allows literal and dynamically empty updateMany filters to update their separate sets", async () => {
+    const results = []
+    for (const [name, filter] of [
+      ["partial_update_empty_literal", {}],
+      ["partial_update_empty_dynamic", Object.fromEntries([])],
+    ]) {
+      const definition = api.collection(name, {
+        id: api.objectId("_id"),
+        status: api.string(),
+      })
+      const native = first.collection(name)
+      const ids = [new api.ObjectId(), new api.ObjectId(), new api.ObjectId()]
+      await native.insertMany(ids.map((_id) => ({ _id, status: "open" })))
+      const bound = api.mongoshape(first, { schema: { orders: definition } }).orders
+
+      expect(await bound.updateMany(filter, { $set: { status: "paid" } })).toStrictEqual({
+        matchedCount: 3,
+        modifiedCount: 3,
+      })
+      const rows = await native.find({}).toArray()
+      results.push({
+        ids: new Set(rows.map((row) => row._id.toHexString())),
+        statuses: rows.map((row) => row.status).sort(),
+      })
+      expect(results.at(-1).ids).toEqual(new Set(ids.map((value) => value.toHexString())))
+    }
+    expect(results.map((result) => result.statuses)).toEqual([
+      ["paid", "paid", "paid"],
+      ["paid", "paid", "paid"],
+    ])
+  })
+
+  it("rejects an updateOne filter whose only OR branch can match every document", async () => {
+    const definition = api.collection("unrestricted_update_filter", {
+      id: api.objectId("_id"),
+      status: api.oneOf(["open", "paid"]),
+    })
+    const bound = api.mongoshape(first, { schema: { orders: definition } }).orders
+    const updateOneSpy = vi.spyOn(api.Collection.prototype, "updateOne")
+
+    await expect(
+      bound.updateOne({ $or: [{ id }, {}] }, { $set: { status: "paid" } }),
+    ).rejects.toMatchObject({
+      operation: "updateOne",
+      phase: "input",
+      path: "filter",
+      reason: "emptyFilter",
+    })
+    expect(updateOneSpy).not.toHaveBeenCalled()
+  })
+
+  it("allows a restricted updateOne filter alongside an unrestricted OR branch", async () => {
+    const definition = api.collection("restricted_update_filter", {
+      id: api.objectId("_id"),
+      status: api.oneOf(["open", "paid"]),
+    })
+    const native = first.collection("restricted_update_filter")
+    const ids = [new api.ObjectId(), new api.ObjectId(), new api.ObjectId()]
+    await native.insertMany(ids.map((_id) => ({ _id, status: "open" })))
+    const bound = api.mongoshape(first, { schema: { orders: definition } }).orders
+
+    expect(
+      await bound.updateOne(
+        { id: ids[0], $or: [{ status: "paid" }, {}] },
+        { $set: { status: "paid" } },
+      ),
+    ).toStrictEqual({ matchedCount: 1, modifiedCount: 1 })
+    expect((await native.find({}).toArray()).map((row) => row.status).sort()).toEqual([
+      "open",
+      "open",
+      "paid",
+    ])
+  })
+
+  it("updates one document when multiple documents match", async () => {
+    const definition = api.collection("single_update_multiple_matches", {
+      id: api.objectId("_id"),
+      status: api.oneOf(["open", "paid"]),
+    })
+    const native = first.collection("single_update_multiple_matches")
+    const ids = [new api.ObjectId(), new api.ObjectId(), new api.ObjectId()]
+    await native.insertMany(ids.map((_id) => ({ _id, status: "open" })))
+    const bound = api.mongoshape(first, { schema: { orders: definition } }).orders
+
+    expect(await bound.updateOne({ status: "open" }, { $set: { status: "paid" } })).toStrictEqual({
+      matchedCount: 1,
+      modifiedCount: 1,
+    })
+    expect((await native.find({}).toArray()).filter((row) => row.status === "paid")).toHaveLength(1)
+  })
+
+  it("maps and permits a nested stored `_id` change", async () => {
+    const definition = api.collection("nested_id_update", {
+      id: api.objectId("_id"),
+      metadata: api.object({ id: api.objectId("_id") }),
+    })
+    const native = first.collection("nested_id_update")
+    const rootId = new api.ObjectId()
+    const nestedId = new api.ObjectId()
+    const replacementId = new api.ObjectId()
+    await native.insertOne({ _id: rootId, metadata: { _id: nestedId } })
+    const bound = api.mongoshape(first, { schema: { orders: definition } }).orders
+
+    expect(
+      await bound.updateOne({ id: rootId }, { $set: { "metadata.id": replacementId } }),
+    ).toStrictEqual({ matchedCount: 1, modifiedCount: 1 })
+    expect(await native.findOne({ _id: rootId })).toMatchObject({
+      _id: rootId,
+      metadata: { _id: replacementId },
+    })
   })
 
   it("shares the caller's session with a direct audit insert and preserves driver failures", async () => {
@@ -3872,10 +4015,19 @@ describe("installed application on a replica set", () => {
     expect(await audit.countDocuments({ orderId: committedId })).toBe(1)
     expect(await audit.countDocuments({ orderId: abortedId })).toBe(0)
     expect(updateSpy.mock.calls.slice(-2).every((call) => call[2]?.session)).toBe(true)
+  })
 
+  it("preserves update driver errors and rejects unacknowledged results", async () => {
+    const definition = api.collection("update_result_errors", {
+      id: api.objectId("_id"),
+      status: api.oneOf(["open", "paid"]),
+    })
+    const bound = api.mongoshape(first, { schema: { orders: definition } }).orders
+    const errorId = new api.ObjectId()
+    const updateSpy = vi.spyOn(api.Collection.prototype, "updateOne")
     const driverError = new api.MongoServerError({ message: "controlled update failure", code: 91 })
     updateSpy.mockRejectedValueOnce(driverError)
-    await expect(bound.updateOne({ id: committedId }, { $set: { status: "open" } })).rejects.toBe(
+    await expect(bound.updateOne({ id: errorId }, { $set: { status: "open" } })).rejects.toBe(
       driverError,
     )
     updateSpy.mockImplementationOnce(async () => ({
@@ -3884,7 +4036,7 @@ describe("installed application on a replica set", () => {
       modifiedCount: 0,
     }))
     await expect(
-      bound.updateOne({ id: committedId }, { $set: { status: "open" } }),
+      bound.updateOne({ id: errorId }, { $set: { status: "open" } }),
     ).rejects.toMatchObject({
       operation: "updateOne",
       phase: "result",
@@ -3937,9 +4089,55 @@ describe("installed application on a replica set", () => {
         matchedCount: 1,
         modifiedCount: 1,
       })
+
+      const transactionalId = new api.ObjectId()
+      await acknowledgedDatabase
+        .collection("unacknowledged_updates")
+        .insertOne({ _id: transactionalId, status: "open" })
+      const transactionSession = unacknowledgedClient.startSession()
+      const transactionSpy = vi.spyOn(api.Collection.prototype, "updateOne")
+      try {
+        transactionSession.startTransaction({ writeConcern: { w: 1 } })
+        expect(
+          await acknowledgedBound.updateOne(
+            { id: transactionalId },
+            { $set: { status: "paid" } },
+            { session: transactionSession },
+          ),
+        ).toStrictEqual({ matchedCount: 1, modifiedCount: 1 })
+        expect(transactionSpy.mock.calls.at(-1)?.[2]?.session).toBe(transactionSession)
+        await transactionSession.commitTransaction()
+      } finally {
+        await transactionSession.endSession()
+      }
+      expect(
+        await acknowledgedDatabase
+          .collection("unacknowledged_updates")
+          .findOne({ _id: transactionalId }),
+      ).toMatchObject({ status: "paid" })
     } finally {
       await unacknowledgedClient.close()
     }
+  })
+
+  it("preserves a multi-update driver error and its partial result by identity", async () => {
+    const definition = api.collection("multi_update_driver_error", {
+      id: api.objectId("_id"),
+      status: api.string(),
+    })
+    const bound = api.mongoshape(first, { schema: { orders: definition } }).orders
+    const partialResult = { modifiedCount: 1 }
+    const driverError = Object.assign(
+      new api.MongoServerError({ message: "controlled multi-update failure", code: 91 }),
+      { result: partialResult },
+    )
+    const updateManySpy = vi
+      .spyOn(api.Collection.prototype, "updateMany")
+      .mockRejectedValueOnce(driverError)
+
+    await expect(bound.updateMany({}, { $set: { status: "paid" } })).rejects.toBe(driverError)
+    expect(driverError.result).toBe(partialResult)
+    expect(updateManySpy).toHaveBeenCalledTimes(1)
   })
 
   it("preserves a partial result when an ordered multi-update hits a unique key", async () => {
