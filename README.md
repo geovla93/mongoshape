@@ -162,8 +162,6 @@ const order: NewOrder = { customerId: "c1", amount: 45, billing: { postalCode: "
 
 On insert, the omitted status becomes `"open"`, shipping becomes `null`, and billing retains its required `postalCode` key. A supplied `"paid"` status or shipping value takes precedence. Reads return application field names such as `shipping.postalCode`. Direct driver calls use stored names such as `shipping_address.postal_code`. For an older order with no shipping key, the inferred full read type keeps `shipping` optional. Use `"shipping" in order` to distinguish absence from `null`.
 
-## Build and test the package
-
 ## Store arrays of values and documents
 
 Array and element rules are independent. `tags` below can be omitted, set to `null`, be empty, or contain nullable string elements. Embedded address arrays keep mapped field names and apply defaults independently to each non-null element.
@@ -179,6 +177,8 @@ const orders = collection("orders", {
 ```
 
 On insert, `tags` preserves omission, `null`, `[]` and values such as `[null, "sale"]`. Every address requires `postalCode`; omitted `country` defaults to `"US"` for that element. Reads map `postal_code` back to `postalCode` and discard undeclared fields recursively.
+
+## Build and test the package
 
 Use the pnpm version pinned in `package.json` and run `pnpm install --frozen-lockfile` in the checkout. Use `pnpm typecheck` to check the source without emitting files. `pnpm build` runs that check and bundles the ESM entry point and declarations with tsdown. MongoDB stays external so the application supplies the driver.
 
