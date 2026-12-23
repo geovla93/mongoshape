@@ -641,6 +641,7 @@ describe("installed application on a replica set", () => {
         .nullable()
         .optional(),
       tags: api.array(api.string().nullable()).nullable().optional(),
+      plainTags: api.array(api.string()).optional(),
       note: api.string().nullable().optional(),
     })
     const bound = api.mongoshape(first, { schema: { nestedFilters: definition } }).nestedFilters
@@ -649,7 +650,12 @@ describe("installed application on a replica set", () => {
       { shipping: null, tags: null, note: null },
       { shipping: { postalCode: "10558" }, tags: [] },
       { shipping: { postalCode: "11527" }, tags: [null] },
-      { shipping: { postalCode: "12548" }, tags: ["sale"], note: "written" },
+      {
+        shipping: { postalCode: "12548" },
+        tags: ["sale"],
+        plainTags: ["sale"],
+        note: "written",
+      },
     ]
     const ids = await Promise.all(rows.map((row) => bound.insertOne(row)))
 
@@ -667,6 +673,13 @@ describe("installed application on a replica set", () => {
       { id: ids[3] },
     ])
     expect(await bound.find({ shipping: { $hasValue: true } }).toArray()).toHaveLength(3)
+    expect(await bound.find({ shipping: { $ne: null } }).toArray()).toHaveLength(3)
+    expect(await bound.find({ shipping: { $exists: false, $hasValue: true } }).toArray()).toEqual(
+      [],
+    )
+    expect(await bound.find({ shipping: { $hasValue: true, $exists: false } }).toArray()).toEqual(
+      [],
+    )
     expect(
       (await bound.find({ shipping: { $isNull: true } }).toArray()).map((row) => row.id),
     ).toEqual([ids[1]])
@@ -679,6 +692,17 @@ describe("installed application on a replica set", () => {
     expect(
       (await bound.find({ tags: { $contains: null } }).toArray()).map((row) => row.id),
     ).toEqual([ids[3]])
+    const savedNonNullContains = { tags: { $contains: "sale" } }
+    const savedNullContains = { tags: { $contains: null } }
+    const returnedContains = (value) => ({ tags: { $contains: value } })
+    expect(await bound.find(savedNonNullContains).toArray()).toMatchObject([{ id: ids[4] }])
+    expect(await bound.findOne(savedNonNullContains)).toMatchObject({ id: ids[4] })
+    expect(await bound.find(returnedContains(null)).toArray()).toMatchObject([{ id: ids[3] }])
+    expect(await bound.findOne(returnedContains(null))).toMatchObject({ id: ids[3] })
+    expect(await bound.find(savedNullContains).toArray()).toMatchObject([{ id: ids[3] }])
+    expect(await bound.findOne(savedNullContains)).toMatchObject({ id: ids[3] })
+    expect(await bound.find(returnedContains("sale")).toArray()).toMatchObject([{ id: ids[4] }])
+    expect(await bound.findOne(returnedContains("sale"))).toMatchObject({ id: ids[4] })
     expect(
       (await bound.find({ tags: { $exists: true, $contains: null } }).toArray()).map(
         (row) => row.id,
@@ -692,6 +716,15 @@ describe("installed application on a replica set", () => {
     expect((await bound.find({ note: { $isNull: true } }).toArray()).map((row) => row.id)).toEqual([
       ids[1],
     ])
+    expect(
+      (
+        await bound
+          .find({ $or: [{ tags: { $isNull: true } }, { tags: { $contains: null } }] })
+          .toArray()
+      )
+        .map((row) => row.id)
+        .sort(),
+    ).toEqual([ids[1], ids[3]].sort())
 
     const findSpy = vi.spyOn(api.Collection.prototype, "find")
     expect(() => bound.find({ "shipping_address.postal_code": "10558" })).toThrow(
@@ -708,6 +741,72 @@ describe("installed application on a replica set", () => {
     )
     expect(() => bound.find({ tags: { $contains: 42 } })).toThrow(
       expect.objectContaining({ reason: "typeMismatch", path: "tags.$contains" }),
+    )
+    for (const badFilter of [
+      { addresses: { $contains: { postalCode: "x" } } },
+      { addresses: { $contains: { $eq: null } } },
+      { "addresses.postalCode": "x" },
+      { "shipping.postal_code": "x" },
+      { "shipping_address.postal_code": "x" },
+      { "address_list.postal_code": "x" },
+      { tags: { $contains: { $gt: "a" } } },
+      { plainTags: { $contains: null } },
+    ])
+      expect(() => bound.find(badFilter)).toThrow(api.MongoShapeValidationError)
+    expect(findSpy).not.toHaveBeenCalled()
+  })
+
+  it("keeps optional embedded presence and null checks precise in logical filters", async () => {
+    const definition = api.collection("optional_embedded_filters", {
+      id: api.objectId("_id"),
+      address: api.object("address_doc", { postalCode: api.string("postal_code") }).optional(),
+    })
+    const bound = api.mongoshape(first, {
+      schema: { optionalEmbeddedFilters: definition },
+    }).optionalEmbeddedFilters
+    const ids = await Promise.all([
+      bound.insertOne({}),
+      bound.insertOne({ address: { postalCode: "10558" } }),
+    ])
+    expect(
+      (await bound.find({ address: { $hasValue: true } }).toArray()).map((row) => row.id),
+    ).toEqual([ids[1]])
+    expect(
+      (await bound.find({ $or: [{ address: { $hasValue: true } }, { id: ids[0] }] }).toArray())
+        .map((row) => row.id)
+        .sort(),
+    ).toEqual([...ids].sort())
+
+    const findSpy = vi.spyOn(api.Collection.prototype, "find")
+    const accessorFilter = {}
+    Object.defineProperty(accessorFilter, "address.postalCode", {
+      get() {
+        throw new Error("must not invoke filter getters")
+      },
+    })
+    expect(() => bound.find(accessorFilter)).toThrow(
+      expect.objectContaining({
+        path: "address.postalCode",
+        storedPath: "address_doc.postal_code",
+        reason: "invalidFilter",
+      }),
+    )
+    const unknownAccessor = {}
+    Object.defineProperty(unknownAccessor, "address.postal_code", {
+      get() {
+        throw new Error("must not run")
+      },
+    })
+    let unknownError
+    try {
+      bound.find(unknownAccessor)
+    } catch (error) {
+      unknownError = error
+    }
+    expect(unknownError).toMatchObject({ path: "address.postal_code", reason: "invalidFilter" })
+    expect(unknownError).not.toHaveProperty("storedPath")
+    expect(() => bound.find({ address: { $ne: null } })).toThrow(
+      expect.objectContaining({ path: "address", reason: "unsupportedFilter" }),
     )
     expect(findSpy).not.toHaveBeenCalled()
   })

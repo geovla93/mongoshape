@@ -42,7 +42,9 @@ const nestedBound = mongoshape(client.db(), {
       shipping: object({ postalCode: string("postal_code") })
         .nullable()
         .optional(),
+      addresses: array(object({ postalCode: string("postal_code") })),
       tags: array(string().nullable()).nullable().optional(),
+      plainTags: array(string()).optional(),
       note: string().nullable().optional(),
     }),
   },
@@ -54,6 +56,15 @@ const returnedPostalFilter = (postalCode: string) => ({ "shipping.postalCode": p
 void nestedBound.find(returnedPostalFilter("10558"))
 void nestedBound.find({ "shipping.postalCode": { $exists: true } })
 void nestedBound.find({ shipping: { $hasValue: true } })
+const optionalAddressBound = mongoshape(client.db(), {
+  schema: {
+    orders: collection("orders", {
+      id: objectId("_id"),
+      shipping: object({ postalCode: string("postal_code") }).optional(),
+    }),
+  },
+}).orders
+void optionalAddressBound.find({ shipping: { $hasValue: true } })
 void nestedBound.find({ shipping: null })
 void nestedBound.find({ shipping: { $ne: null } })
 void nestedBound.find({ tags: { $isNull: true } })
@@ -62,10 +73,16 @@ void nestedBound.find({ tags: { $contains: null } })
 void nestedBound.find({ note: null })
 // @ts-expect-error Stored field names cannot replace application field paths.
 void nestedBound.find({ "shipping_address.postal_code": "10558" })
+// @ts-expect-error A mixed application and stored path is not a declared field path.
+void nestedBound.find({ "shipping.postal_code": "10558" })
 // @ts-expect-error A path cannot cross an array or use a numeric array index.
 void nestedBound.find({ "tags.0": null })
+// @ts-expect-error A path cannot cross an array of embedded documents.
+void nestedBound.find({ "addresses.postalCode": "10558" })
 // @ts-expect-error Non-nullable fields do not accept null comparisons.
 void nestedBound.find({ "shipping.postalCode": null })
+// @ts-expect-error Non-nullable embedded documents do not accept null comparisons.
+void optionalAddressBound.find({ shipping: null })
 // @ts-expect-error Non-nullable fields do not support $isNull.
 void nestedBound.find({ "shipping.postalCode": { $isNull: true } })
 // @ts-expect-error $isNull only accepts the literal true flag.
@@ -74,8 +91,12 @@ void nestedBound.find({ tags: { $isNull: false } })
 void nestedBound.find({ shipping: { $hasValue: false } })
 // @ts-expect-error Array membership validates the element type.
 void nestedBound.find({ tags: { $contains: 42 } })
+// @ts-expect-error A non-nullable array element cannot be matched against null.
+void nestedBound.find({ plainTags: { $contains: null } })
 // @ts-expect-error Array membership does not accept a whole embedded document.
 void nestedBound.find({ tags: { $contains: { value: "x" } } })
+// @ts-expect-error Array membership does not compare an embedded document as a whole.
+void nestedBound.find({ addresses: { $contains: { postalCode: "x" } } })
 // @ts-expect-error Array membership does not accept nested element paths.
 void nestedBound.find({ tags: { $contains: { $eq: null } } })
 // @ts-expect-error $contains is only available for arrays.

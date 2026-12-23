@@ -44,31 +44,21 @@ type NullableOperators<F> = F extends { readonly isNullable: true }
       readonly $ne?: null
     }
   : unknown
+type ObjectFilterOperators<F> = {
+  readonly $exists?: boolean
+  readonly $hasValue?: true
+} & NullableOperators<F>
 type ObjectFilterValue<F> =
-  | ({
-      readonly $exists?: boolean
-      readonly $hasValue?: true
-    } & NullableOperators<F> &
-      AtLeastOne<
-        {
-          readonly $exists?: boolean
-          readonly $hasValue?: true
-        } & NullableOperators<F>
-      >)
+  | (ObjectFilterOperators<F> & AtLeastOne<ObjectFilterOperators<F>>)
   | (F extends { readonly isNullable: true } ? null : never)
 type ElementValue<E> = E extends { readonly kind: "object" | "array" }
   ? never
   : FieldValueOf<E> | (E extends { readonly isNullable: true } ? null : never)
-type ArrayFilterValue<F> = {
+type ArrayFilterOperators<F> = {
   readonly $exists?: boolean
   readonly $contains?: F extends { readonly element?: infer E } ? ElementValue<E> : never
-} & (F extends { readonly isNullable: true } ? { readonly $isNull?: true } : unknown) &
-  AtLeastOne<
-    {
-      readonly $exists?: boolean
-      readonly $contains?: F extends { readonly element?: infer E } ? ElementValue<E> : never
-    } & (F extends { readonly isNullable: true } ? { readonly $isNull?: true } : unknown)
-  >
+} & (F extends { readonly isNullable: true } ? { readonly $isNull?: true } : unknown)
+type ArrayFilterValue<F> = ArrayFilterOperators<F> & AtLeastOne<ArrayFilterOperators<F>>
 type FieldFilterValue<F> = F extends { readonly kind: "object" }
   ? ObjectFilterValue<F>
   : F extends { readonly kind: "array" }
@@ -667,16 +657,26 @@ function* filterEntries(
     }
     const descriptor = Object.getOwnPropertyDescriptor(value, key)
     if (!descriptor || !("value" in descriptor)) {
-      const field = fields && Object.hasOwn(fields, key) ? fields[key] : undefined
-      const mapped = field ? (field.storedName ?? key) : key
       const appPath = path ? joinPath(path, key) : key
-      const fullStored = storedPath ? joinPath(storedPath, mapped) : mapped
+      let fullStored: string | undefined
+      if (storedPath && key.startsWith("$")) fullStored = joinPath(storedPath, key)
+      else if (fields) {
+        try {
+          const resolved = resolveFilterPath(fields, key, operation, appPath, "accessor")
+          const mapped = storedPath
+            ? joinPath(storedPath, resolved.storedPath)
+            : resolved.storedPath
+          if (mapped !== appPath) fullStored = mapped
+        } catch (error) {
+          if (!(error instanceof MongoShapeValidationError)) throw error
+        }
+      }
       inputError(
         appPath,
         "invalidFilter",
         "data property",
         "accessor",
-        fields && !field ? undefined : fullStored === appPath ? undefined : fullStored,
+        fullStored === appPath ? undefined : fullStored,
         operation,
       )
       continue
@@ -837,7 +837,8 @@ function mapFilter(
             `${fullStored}.$hasValue`,
             operation,
           )
-        operators.push(["$exists", true], ["$ne", null])
+        expressions.push({ [stored]: { $exists: true, $ne: null } })
+        hasSpecialCondition = true
         continue
       }
       if (operator === "$isNull") {
@@ -889,20 +890,20 @@ function mapFilter(
         hasSpecialCondition = true
         continue
       }
+      if (operator === "$exists") {
+        if (typeof value !== "boolean")
+          inputError(
+            `${path}.$exists`,
+            "typeMismatch",
+            "boolean",
+            actualKind(value),
+            `${fullStored}.$exists`,
+            operation,
+          )
+        operators.push([operator, value])
+        continue
+      }
       if (field.kind === "object" || field.kind === "array") {
-        if (operator === "$exists") {
-          if (typeof value !== "boolean")
-            inputError(
-              `${path}.$exists`,
-              "typeMismatch",
-              "boolean",
-              actualKind(value),
-              `${fullStored}.$exists`,
-              operation,
-            )
-          operators.push([operator, value])
-          continue
-        }
         if (
           (operator === "$eq" || operator === "$ne") &&
           value === null &&
@@ -922,19 +923,6 @@ function mapFilter(
           fullStored,
           operation,
         )
-      }
-      if (operator === "$exists") {
-        if (typeof value !== "boolean")
-          inputError(
-            `${path}.$exists`,
-            "typeMismatch",
-            "boolean",
-            actualKind(value),
-            `${fullStored}.$exists`,
-            operation,
-          )
-        operators.push([operator, value])
-        continue
       }
       const operatorKind = Object.hasOwn(scalarFilterOperators, operator)
         ? scalarFilterOperators[operator as keyof typeof scalarFilterOperators]
