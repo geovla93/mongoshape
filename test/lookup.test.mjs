@@ -640,6 +640,9 @@ describe("installed application on a replica set", () => {
         .object("shipping_address", { postalCode: api.string("postal_code") })
         .nullable()
         .optional(),
+      addresses: api
+        .array("address_list", api.object({ postalCode: api.string("postal_code") }))
+        .optional(),
       tags: api.array(api.string().nullable()).nullable().optional(),
       plainTags: api.array(api.string()).optional(),
       note: api.string().nullable().optional(),
@@ -674,6 +677,12 @@ describe("installed application on a replica set", () => {
     ])
     expect(await bound.find({ shipping: { $hasValue: true } }).toArray()).toHaveLength(3)
     expect(await bound.find({ shipping: { $ne: null } }).toArray()).toHaveLength(3)
+    expect((await bound.find({ shipping: null }).toArray()).map((row) => row.id).sort()).toEqual(
+      [ids[0], ids[1]].sort(),
+    )
+    expect(
+      (await bound.find({ shipping: { $eq: null } }).toArray()).map((row) => row.id).sort(),
+    ).toEqual([ids[0], ids[1]].sort())
     expect(await bound.find({ shipping: { $exists: false, $hasValue: true } }).toArray()).toEqual(
       [],
     )
@@ -727,6 +736,8 @@ describe("installed application on a replica set", () => {
     ).toEqual([ids[1], ids[3]].sort())
 
     const findSpy = vi.spyOn(api.Collection.prototype, "find")
+    const findOneSpy = vi.spyOn(api.Collection.prototype, "findOne")
+    findOneSpy.mockClear()
     expect(() => bound.find({ "shipping_address.postal_code": "10558" })).toThrow(
       expect.objectContaining({ reason: "unknownField", path: "shipping_address.postal_code" }),
     )
@@ -742,18 +753,27 @@ describe("installed application on a replica set", () => {
     expect(() => bound.find({ tags: { $contains: 42 } })).toThrow(
       expect.objectContaining({ reason: "typeMismatch", path: "tags.$contains" }),
     )
-    for (const badFilter of [
-      { addresses: { $contains: { postalCode: "x" } } },
-      { addresses: { $contains: { $eq: null } } },
-      { "addresses.postalCode": "x" },
-      { "shipping.postal_code": "x" },
-      { "shipping_address.postal_code": "x" },
-      { "address_list.postal_code": "x" },
-      { tags: { $contains: { $gt: "a" } } },
-      { plainTags: { $contains: null } },
-    ])
-      expect(() => bound.find(badFilter)).toThrow(api.MongoShapeValidationError)
+    const invalidFilters = [
+      [
+        { addresses: { $contains: { postalCode: "x" } } },
+        "addresses.$contains",
+        "unsupportedOperator",
+      ],
+      [{ addresses: { $contains: { $eq: null } } }, "addresses.$contains", "unsupportedOperator"],
+      [{ "addresses.postalCode": "x" }, "addresses.postalCode", "unsupportedFilter"],
+      [{ "shipping.postal_code": "x" }, "shipping.postal_code", "unknownField"],
+      [{ "shipping_address.postal_code": "x" }, "shipping_address.postal_code", "unknownField"],
+      [{ "address_list.postal_code": "x" }, "address_list.postal_code", "unknownField"],
+      [{ shipping: { postalCode: "x" } }, "shipping", "unsupportedFilter"],
+      [{ tags: { $contains: { $gt: "a" } } }, "tags.$contains", "typeMismatch"],
+      [{ plainTags: { $contains: null } }, "plainTags.$contains", "typeMismatch"],
+    ]
+    for (const [badFilter, path, reason] of invalidFilters) {
+      expect(() => bound.find(badFilter)).toThrow(expect.objectContaining({ path, reason }))
+      await expect(bound.findOne(badFilter)).rejects.toMatchObject({ path, reason })
+    }
     expect(findSpy).not.toHaveBeenCalled()
+    expect(findOneSpy).not.toHaveBeenCalled()
   })
 
   it("keeps optional embedded presence and null checks precise in logical filters", async () => {

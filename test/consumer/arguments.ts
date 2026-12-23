@@ -56,6 +56,17 @@ const returnedPostalFilter = (postalCode: string) => ({ "shipping.postalCode": p
 void nestedBound.find(returnedPostalFilter("10558"))
 void nestedBound.find({ "shipping.postalCode": { $exists: true } })
 void nestedBound.find({ shipping: { $hasValue: true } })
+const savedContainsFilter = { tags: { $contains: "sale" } }
+void nestedBound.find(savedContainsFilter)
+const returnedContainsFilter = (value: string | null) => ({ tags: { $contains: value } })
+void nestedBound.find(returnedContainsFilter("sale"))
+void nestedBound.find(returnedContainsFilter(null))
+const invalidSavedContainsFilter = { tags: { $contains: 42 } }
+// @ts-expect-error Saved filters retain element value validation.
+void nestedBound.find(invalidSavedContainsFilter)
+const returnedInvalidContainsFilter = (value: number) => ({ tags: { $contains: value } })
+// @ts-expect-error Returned filters retain element value validation.
+void nestedBound.find(returnedInvalidContainsFilter(42))
 const optionalAddressBound = mongoshape(client.db(), {
   schema: {
     orders: collection("orders", {
@@ -67,6 +78,8 @@ const optionalAddressBound = mongoshape(client.db(), {
 void optionalAddressBound.find({ shipping: { $hasValue: true } })
 void nestedBound.find({ shipping: null })
 void nestedBound.find({ shipping: { $ne: null } })
+// @ts-expect-error Embedded documents cannot be compared as whole values.
+void nestedBound.find({ shipping: { postalCode: "10558" } })
 void nestedBound.find({ tags: { $isNull: true } })
 void nestedBound.find({ note: { $isNull: true } })
 void nestedBound.find({ tags: { $contains: null } })
