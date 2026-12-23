@@ -204,14 +204,24 @@ describe("installed application on a replica set", () => {
     expect(await bound.find({ note: { $exists: true } }).toArray()).toHaveLength(3)
     expect(await bound.find({ customerId: { $gt: "c1" } }).toArray()).toHaveLength(1)
     expect(await bound.find({ status: { $gte: "paid" } }).toArray()).toHaveLength(2)
-    expect(await bound.find({ $or: [{ customerId: "c2" }, { amount: { $lte: 10 } }] }).toArray()).toHaveLength(2)
     expect(await bound.find({}).toArray()).toHaveLength(3)
     const orResult = await bound.find({ $or: [{ customerId: "c2" }, { amount: { $lte: 10 } }] }).toArray()
     expect(orResult).toHaveLength(2)
     const orCommand = commands.filter(event => event.commandName === "find" && event.command.find === "scalar_filters").at(-1)
     expect(orCommand.command.filter).toStrictEqual({ $or: [{ customer_id: "c2" }, { amount: { $lte: 10 } }] })
     const directOrResult = await first.collection("scalar_filters").find({ $or: [{ customer_id: "c2" }, { amount: { $lte: 10 } }] }).toArray()
-    expect(orResult.map(row => row.id)).toEqual(directOrResult.map(row => row._id))
+    expect(orResult.map(row => row.id.toHexString()).sort()).toEqual(directOrResult.map(row => row._id.toHexString()).sort())
+    const nested = await bound.find({
+      $and: [{ status: "paid" }, { $or: [{ customerId: "c1" }, { amount: { $gte: 70 } }] }],
+    }).toArray()
+    const nestedCommand = commands.filter(event => event.commandName === "find" && event.command.find === "scalar_filters").at(-1)
+    expect(nestedCommand.command.filter).toStrictEqual({
+      $and: [{ status: "paid" }, { $or: [{ customer_id: "c1" }, { amount: { $gte: 70 } }] }],
+    })
+    const nestedDirect = await first.collection("scalar_filters").find({
+      $and: [{ status: "paid" }, { $or: [{ customer_id: "c1" }, { amount: { $gte: 70 } }] }],
+    }).toArray()
+    expect(nested.map(row => row.id.toHexString()).sort()).toEqual(nestedDirect.map(row => row._id.toHexString()).sort())
 
     const reusable = { customerId: "c3" }
     const captured = bound.find(reusable)
@@ -231,10 +241,13 @@ describe("installed application on a replica set", () => {
     const findSpy = vi.spyOn(api.Collection.prototype, "find")
     const invalid = [
       [{ status: "pending" }, "status", undefined],
+      [{ customerId: "c1", statuz: "paid" }, "statuz", undefined],
+      [{ status: /paid/ }, "status", undefined],
       [{ amount: { $in: [1, "two"] } }, "amount.$in.1", undefined],
       [{ $and: [] }, "$and", undefined],
       [{ $or: [] }, "$or", undefined],
       [{ $or: [{ amount: { $gt: 1 } }, { statuz: "paid" }] }, "$or.1.statuz", undefined],
+      [{ $and: [{ customerId: "c1" }, { $or: [{ customerId: "c2" }, { customerId: { $in: ["c2"], $bad: true } }] }] }, "$and.1.$or.1.customerId.$bad", "$and.1.$or.1.customer_id.$bad"],
       [{ status: { $regex: "paid" } }, "status.$regex", undefined],
       [{ note: { $in: [null] } }, "note.$in.0", undefined],
       [{ customerId: { $nin: ["c1", 4] } }, "customerId.$nin.1", "customer_id.$nin.1"],
@@ -289,7 +302,6 @@ describe("installed application on a replica set", () => {
     expect(await bound.findOne({ note: { $eq: null } })).toMatchObject({ customerId: "c1" })
     expect(await bound.findOne({ note: { $exists: false } })).toBeNull()
     expect(await bound.find({ customerId: { $in: ["c1"] }, $and: [{ note: { $exists: true } }] }).toArray()).toHaveLength(1)
-    expect(await bound.find({ $or: [{ customerId: "c1" }, { amount: { $gte: 2 } }] }).toArray()).toHaveLength(2)
     expect(await bound.find({ details: { $exists: false }, tags: { $exists: false } }).toArray()).toHaveLength(2)
     expect(await bound.find({ amount: { $in: [] } }).toArray()).toHaveLength(0)
     expect(await bound.find({ amount: { $nin: [] } }).toArray()).toHaveLength(2)
@@ -304,8 +316,6 @@ describe("installed application on a replica set", () => {
       placedAt: { $gte: new Date("2026-02-01") }, price: { $gt: api.Decimal128.fromString("2") },
     }).toArray()
     expect(bsonMatches.map(row => row.id)).toEqual(bsonDirect.map(row => row._id))
-    findOne.mockClear()
-
     const hiddenKey = Symbol("hidden")
     const hiddenTop = { note: "gift" }
     Object.defineProperty(hiddenTop, hiddenKey, { value: true })

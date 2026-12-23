@@ -58,22 +58,25 @@ type Exact<T, Allowed> = T &
             : T[K]
           : T[K] }
     : unknown)
-type ExactFilter<T, Allowed> = T &
-  Record<Exclude<KeysOfUnion<T>, keyof Allowed>, never> &
-  (NonNullable<T> extends Record<string, unknown>
-    ? { [K in keyof T & keyof Allowed]?: NonNullable<T[K]> extends readonly (infer Item)[]
-        ? NonNullable<Allowed[K]> extends readonly (infer AllowedItem)[]
-          ? readonly (ExactFilter<Exclude<Item, null | undefined>, Exclude<AllowedItem, null | undefined>> | Extract<Item, null | undefined>)[] | Extract<T[K], null | undefined>
-          : T[K]
-        : NonNullable<T[K]> extends Record<string, unknown>
-          ? NonNullable<Allowed[K]> extends Record<string, unknown>
-            ? ExactFilter<NonNullable<T[K]>, NonNullable<Allowed[K]>> | Extract<T[K], null | undefined>
-            : NonNullable<T[K]> & Record<
-                Exclude<keyof NonNullable<T[K]>, keyof Extract<NonNullable<Allowed[K]>, Record<string, unknown>>>,
-                never
-              > | Extract<T[K], null | undefined>
-          : T[K] }
+type ExactFilterValue<T, Allowed, Logical extends boolean = false> = T extends null | undefined
+  ? T
+  : T extends readonly (infer Item)[]
+    ? [NonNullable<Allowed>] extends [readonly (infer AllowedItem)[]]
+      ? readonly (Logical extends true ? ExactFilter<Item, AllowedItem> : ExactFilterValue<Item, AllowedItem>)[]
+      : T
+    : T extends Record<string, unknown>
+      ? [Extract<Allowed, Record<string, unknown>>] extends [never]
+        ? T
+        : T & Record<Exclude<KeysOfUnion<T>, keyof Extract<Allowed, Record<string, unknown>>>, never>
+      : T
+type ValuesAtKey<T, K extends PropertyKey> = T extends unknown ? K extends keyof T ? T[K] : never : never
+type ExactFilter<T, Allowed> = T & Record<Exclude<KeysOfUnion<T>, keyof Allowed>, never> &
+  ([T] extends [Record<string, unknown>]
+    ? { [K in KeysOfUnion<T> & keyof Allowed]?: K extends "$and" | "$or"
+        ? ExactFilterValue<ValuesAtKey<T, K>, Allowed[K], true>
+        : ExactFilterValue<ValuesAtKey<T, K>, Allowed[K]> }
     : unknown)
+type FilterCheck<T, S extends FieldShape> = [T] extends [ExactFilter<T, Filter<S>>] ? unknown : never
 type ExactOptions<Args extends [] | [OperationOptions]> = Args extends []
   ? []
   : Args extends [infer Option]
@@ -88,13 +91,13 @@ export type Bound<S extends FieldShape> = {
     ...options: Args & NoInfer<ExactOptions<Args>>
   ): Promise<ObjectId>
   findOne<const F extends Filter<S>, const Args extends [] | [OperationOptions] = []>(
-    filter: ExactFilter<F, Filter<S>>,
-    ...options: Args & NoInfer<ExactOptions<Args>>
+    filter: F,
+    ...options: Args & NoInfer<ExactOptions<Args>> & FilterCheck<F, S>
   ): Promise<DocumentOf<S> | null>
   find(): FindQuery<S>
   find<const F extends Filter<S>, const Args extends [] | [OperationOptions] = []>(
-    filter: ExactFilter<F, Filter<S>>,
-    ...options: Args & NoInfer<ExactOptions<Args>>
+    filter: F,
+    ...options: Args & NoInfer<ExactOptions<Args>> & FilterCheck<F, S>
   ): FindQuery<S>
 }
 export class MongoShapeValidationError extends Error {
@@ -501,9 +504,10 @@ const bsonReadOptions = {
   promoteBuffers: false,
   raw: false,
 } as const
-const scalarFilterOperators = new Set(["$eq", "$ne", "$in", "$nin", "$lt", "$lte", "$gt", "$gte"])
-const membershipFilterOperators = new Set(["$in", "$nin"])
-const orderedFilterOperators = new Set(["$lt", "$lte", "$gt", "$gte"])
+const scalarFilterOperators = {
+  $eq: "value", $ne: "value", $in: "list", $nin: "list",
+  $lt: "ordered", $lte: "ordered", $gt: "ordered", $gte: "ordered",
+} as const
 
 function filterSnapshot(value: Record<string, unknown>, operation: "find" | "findOne", path: string, storedPath?: string, fields?: FieldShape): Record<string, unknown> {
   const snapshot: Record<string, unknown> = Object.create(null) as Record<string, unknown>
@@ -571,10 +575,11 @@ function mapFilter(fields: FieldShape, filter: Record<string, unknown>, operatio
         if (typeof value !== "boolean") inputError(`${path}.$exists`, "typeMismatch", "boolean", actualKind(value), `${fullStored}.$exists`, operation)
         operators.push([operator, value]); continue
       }
-      if (scalarFilterOperators.has(operator)) {
-        if (orderedFilterOperators.has(operator) && !["number", "decimal128", "date", "string", "oneOf"].includes(field.kind))
+      const operatorKind = scalarFilterOperators[operator as keyof typeof scalarFilterOperators]
+      if (operatorKind !== undefined) {
+        if (operatorKind === "ordered" && !["number", "decimal128", "date", "string", "oneOf"].includes(field.kind))
           inputError(`${path}.${operator}`, "unsupportedOperator", "ordered scalar field", actualKind(value), `${fullStored}.${operator}`, operation)
-        if (membershipFilterOperators.has(operator)) {
+        if (operatorKind === "list") {
           if (!Array.isArray(value)) inputError(`${path}.${operator}`, "typeMismatch", "array", actualKind(value), `${fullStored}.${operator}`, operation)
           operators.push([operator, arrayItems(value as unknown[], operation, "input", `${path}.${operator}`, `${fullStored}.${operator}`).map((item, index) => validate(item, `.${operator}.${index}`))])
         } else operators.push([operator, validate(value, `.${operator}`, operator === "$eq" || operator === "$ne")])

@@ -72,9 +72,20 @@ void filterDb.find({ note: null, status: { $ne: "open" } })
 void filterDb.find({ customerId: "c1" })
 // @ts-expect-error Regular expressions are not scalar filter values.
 void filterDb.find({ customerId: { $regex: "c1" } })
+// @ts-expect-error A RegExp value is unsupported too.
+void filterDb.find({ customerId: /c1/ })
 void filterDb.find({ status: { $eq: "paid", $exists: true, $nin: ["open"] } })
 const readonlyLogicalFilter = { $and: [{ customerId: "c1" }, { status: "paid" }] } as const
 void filterDb.find(readonlyLogicalFilter)
+const readonlyNestedLogicalFilter = {
+  $and: [{ status: "paid" }, { $or: [{ customerId: "c1" }, { amount: { $gte: 1 } }] }],
+} as const
+void filterDb.find(readonlyNestedLogicalFilter)
+const nestedExtraFilter = () => ({
+  $and: [{ status: "paid" }, { $or: [{ customerId: "c1" }, { amount: { $gte: 1 }, statuz: true }] }],
+} as const)
+// @ts-expect-error A saved nested branch rejects an extra field beside a valid filter.
+void filterDb.find(nestedExtraFilter())
 void filterDb.find({ note: null, status: "paid" })
 void filterDb.find({ enabled: { $exists: true } })
 // @ts-expect-error Boolean conditions do not support ordered operators, even beside $exists.
@@ -93,6 +104,23 @@ void presenceFilterDb.find({ tags: {} })
 const savedMixedOperators = () => ({ amount: { $gt: 1, $bad: true } })
 // @ts-expect-error A mixed condition checks unknown operators even when saved.
 void filterDb.find(savedMixedOperators())
+// @ts-expect-error A mixed condition is rejected inside a logical branch.
+void filterDb.find({ $and: [{ amount: { $gt: 1, $bad: true } }] })
+const mixedOperatorUnion = (): { amount: { $gt: number; $bad: true } } | { status: "paid" } =>
+  Math.random() > 0.5 ? { amount: { $gt: 1, $bad: true } } : { status: "paid" }
+// @ts-expect-error Every alternative in a saved union is checked.
+void filterDb.find(mixedOperatorUnion())
+const scalarOperatorUnion = (): { amount: number } | { amount: { $gt: number; $bad: true } } =>
+  Math.random() > 0.5 ? { amount: 1 } : { amount: { $gt: 1, $bad: true } }
+// @ts-expect-error A scalar branch does not hide an invalid operator branch.
+void filterDb.find(scalarOperatorUnion())
+const nestedOperatorUnion = (): { $and: readonly [{ status: "paid" }] } | {
+  $or: readonly [{ customerId: string }, { customerId: { $in: string[]; $bad: true } }]
+} => Math.random() > 0.5
+  ? { $and: [{ status: "paid" }] }
+  : { $or: [{ customerId: "c1" }, { customerId: { $in: ["c2"], $bad: true } }] }
+// @ts-expect-error A bad operator in one nested returned alternative remains rejected.
+void filterDb.find(nestedOperatorUnion())
 // @ts-expect-error Empty scalar condition objects are invalid.
 void filterDb.find({ amount: {} })
 // @ts-expect-error Direct null equality is only valid for nullable fields.
