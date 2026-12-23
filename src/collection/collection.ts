@@ -19,7 +19,7 @@ import {
   type ExactOptions,
 } from "./read-options.js"
 import { executeUpdate, type UpdateArgument, type UpdateResult } from "./update.js"
-import { executeDelete, type DeleteResult } from "./delete.js"
+import { executeDelete } from "./delete.js"
 import type { UpdatePathsValid, UpdateGuardsValid } from "./update-guards.js"
 import {
   MongoShapeValidationError,
@@ -80,11 +80,11 @@ export type Collection<S extends FieldShape> = {
   deleteOne<const F extends Filter<S>, const Args extends [] | [SessionOptions] = []>(
     filter: F & AtLeastOne<Filter<S>> & NoInfer<ExactFilter<F, Filter<S>>>,
     ...options: Args & NoInfer<ExactOptions<Args, SessionOptions>>
-  ): Promise<DeleteResult>
+  ): Promise<number>
   deleteMany<const F extends Filter<S>, const Args extends [] | [SessionOptions] = []>(
     filter: F & NoInfer<ExactFilter<F, Filter<S>>>,
     ...options: Args & NoInfer<ExactOptions<Args, SessionOptions>>
-  ): Promise<DeleteResult>
+  ): Promise<number>
   findOne<const F extends Filter<S>, const Args extends [] | [FindOneOptions<S>] = []>(
     filter: F & NoInfer<ExactFilter<F, Filter<S>>>,
     ...options: Args & NoInfer<ExactOptions<Args, FindOneOptions<S>, S>>
@@ -205,11 +205,11 @@ export function createCollection<S extends FieldShape>(
       assertArgumentCount(arguments, 3, "filter, update and options", "updateMany")
       return executeUpdate(fields, native, filter, update, options, "updateMany")
     },
-    async deleteOne(filter: Filter<S>, options?: SessionOptions): Promise<DeleteResult> {
+    async deleteOne(filter: Filter<S>, options?: SessionOptions): Promise<number> {
       assertArgumentCount(arguments, 2, "filter and options", "deleteOne")
       return executeDelete(fields, native, filter, options, "deleteOne")
     },
-    async deleteMany(filter: Filter<S>, options?: SessionOptions): Promise<DeleteResult> {
+    async deleteMany(filter: Filter<S>, options?: SessionOptions): Promise<number> {
       assertArgumentCount(arguments, 2, "filter and options", "deleteMany")
       return executeDelete(fields, native, filter, options, "deleteMany")
     },

@@ -9,10 +9,23 @@ void bound.deleteOne({ customerId: "c1" }, { session: client.startSession() })
 void bound.deleteMany({}, { session: client.startSession() })
 // @ts-expect-error deleteOne must not accept a visibly empty filter.
 void bound.deleteOne({})
-// @ts-expect-error Delete methods require a filter argument.
+// @ts-expect-error deleteOne requires a filter argument.
+void bound.deleteOne()
+// @ts-expect-error deleteMany requires a filter argument.
 void bound.deleteMany()
+// @ts-expect-error deleteOne rejects unsupported options.
+void bound.deleteOne({ customerId: "c1" }, { limit: 1 })
+// @ts-expect-error deleteMany rejects unsupported options.
+void bound.deleteMany({}, { limit: 1 })
+// @ts-expect-error Delete filters reject hidden invalid keys.
+void bound.deleteOne({ id, typo: true })
 // @ts-expect-error Delete filters reject hidden invalid keys.
 void bound.deleteMany({ id, typo: true })
+const invalidSavedDeleteFilter = { customerId: "c1", typo: true }
+// @ts-expect-error Saved delete filters reject hidden invalid keys.
+void bound.deleteOne(invalidSavedDeleteFilter)
+// @ts-expect-error Saved delete filters reject hidden invalid keys.
+void bound.deleteMany(invalidSavedDeleteFilter)
 void bound.findOne({ id, amount: 1 }, { session: client.startSession() })
 void bound.findOne({})
 // @ts-expect-error unknown filter key

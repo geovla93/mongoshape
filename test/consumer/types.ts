@@ -51,9 +51,7 @@ void deleteManyCount
 void paymentOrdersBound.deleteOne({ customerId: "c1" }, { session: readSession })
 void paymentOrdersBound.deleteMany({}, { session: readSession })
 // @ts-expect-error deleteOne requires a visibly non-empty filter.
-void paymentOrdersBound.deleteOne({}, {})
-// @ts-expect-error Every delete needs a filter.
-void paymentOrdersBound.deleteMany()
+void paymentOrdersBound.deleteOne({})
 // @ts-expect-error Explicit undefined is not omission in a partial update.
 void paymentOrdersBound.updateOne({ customerId: "c1" }, { $set: { status: undefined } })
 // @ts-expect-error Every update needs a non-empty operator.

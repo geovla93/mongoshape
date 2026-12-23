@@ -1,10 +1,18 @@
 import type { ClientSession, Collection as DriverCollection } from "mongodb"
 import { MongoShapeValidationError, inputError } from "./validation.js"
 
+type WriteOperation =
+  | "insertOne"
+  | "insertMany"
+  | "updateOne"
+  | "updateMany"
+  | "deleteOne"
+  | "deleteMany"
+
 export function assertAcknowledgedConcern(
   concern: DriverCollection["writeConcern"],
   session: ClientSession | undefined,
-  operation: "insertOne" | "insertMany" | "updateOne" | "updateMany" | "deleteOne" | "deleteMany",
+  operation: WriteOperation,
 ): void {
   if (concern?.w === 0 && !session?.inTransaction()) {
     inputError(
@@ -20,7 +28,7 @@ export function assertAcknowledgedConcern(
 
 export function assertAcknowledgedResult(
   result: { acknowledged: boolean },
-  operation: "insertOne" | "insertMany" | "updateOne" | "updateMany" | "deleteOne" | "deleteMany",
+  operation: WriteOperation,
 ): void {
   if (!result.acknowledged) {
     throw new MongoShapeValidationError({
