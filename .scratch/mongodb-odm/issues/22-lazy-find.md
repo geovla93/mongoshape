@@ -4,7 +4,7 @@
 
 **Blocked by:** 18 (Install MongoShape and find an order by ID)
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 - [ ] An unfiltered search and a search with an empty filter and options both work. No matches produce an empty array or zero iterations. Assert exact full read types separately for the array element and the iteration variable. Require an existence check before indexed access.
 - [ ] Validate and capture inputs synchronously. Invalid inputs throw before any driver operation. Mutating the supplied filter cannot change the saved query. Building it performs no database work.
