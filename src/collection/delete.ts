@@ -26,10 +26,9 @@ export async function executeDelete(
   const mappedFilter = mapFilter(fields, filter, operation, false)
   if (operation === "deleteOne" && !hasFilterCondition(mappedFilter, operation))
     inputError("filter", "emptyFilter", "non-empty filter", "empty object", undefined, operation)
-  const deleteOperation = native[operation]
   const result = session
-    ? await deleteOperation.call(native, mappedFilter, { session })
-    : await deleteOperation.call(native, mappedFilter)
+    ? await native[operation](mappedFilter, { session })
+    : await native[operation](mappedFilter)
   assertAcknowledgedResult(result, operation)
   if (typeof result.deletedCount !== "number")
     throw new MongoShapeValidationError({

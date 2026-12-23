@@ -4228,52 +4228,50 @@ describe("installed application on a replica set", () => {
     ])
   })
 
-  it("deletes one mapped customer match and preserves the other customer", async () => {
-    const definition = api.collection("delete_one_orders", {
-      id: api.objectId("_id"),
-      customerId: api.string("customer_id"),
-      status: api.oneOf(["open", "paid"]),
-    })
-    const native = first.collection("delete_one_orders")
-    const ids = [new api.ObjectId(), new api.ObjectId(), new api.ObjectId()]
-    await native.insertMany([
-      { _id: ids[0], customer_id: "c1", status: "open" },
-      { _id: ids[1], customer_id: "c1", status: "open" },
-      { _id: ids[2], customer_id: "c2", status: "open" },
-    ])
-    const bound = api.mongoshape(first, { schema: { orders: definition } }).orders
-    const session = client.startSession()
-    const deleteOneSpy = vi.spyOn(api.Collection.prototype, "deleteOne")
-    const deleteManySpy = vi.spyOn(api.Collection.prototype, "deleteMany")
-    try {
-      commands.length = 0
-      const customerOrders = await native.find({ customer_id: "c1" }).toArray()
-      expect(customerOrders).toHaveLength(2)
-      expect(await bound.deleteOne({ customerId: "c1" }, { session })).toBe(1)
-      expect(deleteOneSpy.mock.calls.at(-1)?.[1]?.session).toBe(session)
-      expect(deleteOneSpy.mock.calls.at(-1)?.[0]).toStrictEqual({ customer_id: "c1" })
-      const deleteCommand = commands.find((event) => event.commandName === "delete")
-      expect(deleteCommand?.command.deletes).toEqual([{ q: { customer_id: "c1" }, limit: 1 }])
-      const remainingCustomerOrders = await native.find({ customer_id: "c1" }).toArray()
-      expect(remainingCustomerOrders).toHaveLength(1)
-      expect([ids[0], ids[1]]).toContainEqual(remainingCustomerOrders[0]._id)
-
-      expect(await bound.deleteMany({ customerId: "c1" }, { session })).toBe(1)
-      expect(deleteManySpy.mock.calls.at(-1)?.[0]).toStrictEqual({ customer_id: "c1" })
-      expect(deleteManySpy.mock.calls.at(-1)?.[1]?.session).toBe(session)
-      const deleteManyCommand = commands.filter((event) => event.commandName === "delete").at(-1)
-      expect(deleteManyCommand?.command.deletes).toEqual([{ q: { customer_id: "c1" }, limit: 0 }])
-
-      expect(await bound.deleteOne({ id: new api.ObjectId() }, { session })).toBe(0)
-      expect(deleteOneSpy.mock.calls.at(-1)?.[0]).toStrictEqual({ _id: expect.any(api.ObjectId) })
-      expect(await bound.deleteMany({ customerId: "missing" }, { session })).toBe(0)
-      expect(await native.find({ customer_id: "c2" }).toArray()).toMatchObject([
-        { _id: ids[2], customer_id: "c2" },
+  it.each([
+    ["deleteOne", 1, 1],
+    ["deleteMany", 2, 0],
+  ])(
+    "%s deletes the mapped customer matches and preserves other customers",
+    async (operation, expectedDeleted, limit) => {
+      const definition = api.collection(`mapped_${operation}_orders`, {
+        id: api.objectId("_id"),
+        customerId: api.string("customer_id"),
+        status: api.oneOf(["open", "paid"]),
+      })
+      const native = first.collection(`mapped_${operation}_orders`)
+      const ids = [new api.ObjectId(), new api.ObjectId(), new api.ObjectId()]
+      await native.insertMany([
+        { _id: ids[0], customer_id: "c1", status: "open" },
+        { _id: ids[1], customer_id: "c1", status: "open" },
+        { _id: ids[2], customer_id: "c2", status: "open" },
       ])
-    } finally {
-      await session.endSession()
-    }
-  })
+      const bound = api.mongoshape(first, { schema: { orders: definition } }).orders
+      const session = client.startSession()
+      const deleteSpy = vi.spyOn(api.Collection.prototype, operation)
+      try {
+        commands.length = 0
+        const customerOrders = await native.find({ customer_id: "c1" }).toArray()
+        expect(customerOrders).toHaveLength(2)
+        expect(await bound[operation]({ customerId: "c1" }, { session })).toBe(expectedDeleted)
+        expect(deleteSpy.mock.calls.at(-1)?.[1]?.session).toBe(session)
+        expect(deleteSpy.mock.calls.at(-1)?.[0]).toStrictEqual({ customer_id: "c1" })
+        const deleteCommand = commands.find((event) => event.commandName === "delete")
+        expect(deleteCommand?.command.deletes).toEqual([{ q: { customer_id: "c1" }, limit }])
+        const remainingCustomerOrders = await native.find({ customer_id: "c1" }).toArray()
+        expect(remainingCustomerOrders).toHaveLength(2 - expectedDeleted)
+        expect(
+          remainingCustomerOrders.every((row) => [ids[0], ids[1]].some((id) => id.equals(row._id))),
+        ).toBe(true)
+        expect(await bound[operation]({ customerId: "missing" }, { session })).toBe(0)
+        expect(await native.find({ customer_id: "c2" }).toArray()).toMatchObject([
+          { _id: ids[2], customer_id: "c2" },
+        ])
+      } finally {
+        await session.endSession()
+      }
+    },
+  )
 
   it.each([
     ["literal", () => ({})],
@@ -4327,107 +4325,84 @@ describe("installed application on a replica set", () => {
     expect(await native.countDocuments({})).toBe(0)
   })
 
-  it("rejects unsupported deleteOne options before a driver call", async () => {
-    const definition = api.collection("delete_write_contract", {
-      id: api.objectId("_id"),
-      status: api.string(),
-    })
-    const bound = api.mongoshape(first, { schema: { orders: definition } }).orders
-    const deleteOneSpy = vi.spyOn(api.Collection.prototype, "deleteOne")
-    await expect(bound.deleteOne({ status: "open" }, { limit: 1 })).rejects.toMatchObject({
-      operation: "deleteOne",
-      phase: "input",
-      path: "limit",
-      reason: "unsupportedOption",
-    })
-    expect(deleteOneSpy).not.toHaveBeenCalled()
-  })
+  it.each(["deleteOne", "deleteMany"])(
+    "rejects unsupported %s options before a driver call",
+    async (operation) => {
+      const definition = api.collection(`unsupported_${operation}_options`, {
+        id: api.objectId("_id"),
+        status: api.string(),
+      })
+      const bound = api.mongoshape(first, { schema: { orders: definition } }).orders
+      const deleteSpy = vi.spyOn(api.Collection.prototype, operation)
+      await expect(bound[operation]({ status: "open" }, { limit: 1 })).rejects.toMatchObject({
+        operation,
+        phase: "input",
+        path: "limit",
+        reason: "unsupportedOption",
+      })
+      expect(deleteSpy).not.toHaveBeenCalled()
+    },
+  )
 
-  it("rejects unsupported deleteMany options before a driver call", async () => {
-    const definition = api.collection("delete_many_write_contract", {
-      id: api.objectId("_id"),
-      status: api.string(),
-    })
-    const bound = api.mongoshape(first, { schema: { orders: definition } }).orders
-    const deleteManySpy = vi.spyOn(api.Collection.prototype, "deleteMany")
-    await expect(bound.deleteMany({ status: "open" }, { limit: 1 })).rejects.toMatchObject({
-      operation: "deleteMany",
-      phase: "input",
-      path: "limit",
-      reason: "unsupportedOption",
-    })
-    expect(deleteManySpy).not.toHaveBeenCalled()
-  })
+  it.each([
+    ["deleteOne", "missing"],
+    ["deleteMany", "missing"],
+    ["deleteOne", "hidden"],
+    ["deleteMany", "hidden"],
+  ])(
+    "rejects %s with a %s filter without calling either driver method",
+    async (operation, kind) => {
+      const definition = api.collection(`invalid_${operation}_${kind}_filter`, {
+        id: api.objectId("_id"),
+        status: api.string(),
+      })
+      const bound = api.mongoshape(first, { schema: { orders: definition } }).orders
+      const deleteOneSpy = vi.spyOn(api.Collection.prototype, "deleteOne")
+      const deleteManySpy = vi.spyOn(api.Collection.prototype, "deleteMany")
+      const call =
+        kind === "missing" ? bound[operation]() : bound[operation]({ status: "open", hidden: true })
+      const error = await validationError(call)
+      expect(error).toMatchObject(
+        kind === "missing"
+          ? { operation, phase: "input", path: "filter", reason: "invalidFilter" }
+          : { operation, phase: "input", path: "hidden" },
+      )
+      expect(deleteOneSpy).not.toHaveBeenCalled()
+      expect(deleteManySpy).not.toHaveBeenCalled()
+    },
+  )
 
-  it("rejects invalid delete inputs without calling either driver method", async () => {
-    const definition = api.collection("invalid_delete_inputs", {
+  it.each(["deleteOne", "deleteMany"])("preserves %s driver error identity", async (operation) => {
+    const definition = api.collection(`driver_error_${operation}`, {
       id: api.objectId("_id"),
       status: api.string(),
     })
     const bound = api.mongoshape(first, { schema: { orders: definition } }).orders
-    const deleteOneSpy = vi.spyOn(api.Collection.prototype, "deleteOne")
-    const deleteManySpy = vi.spyOn(api.Collection.prototype, "deleteMany")
-    await expect(bound.deleteOne()).rejects.toMatchObject({
-      operation: "deleteOne",
-      phase: "input",
-      path: "filter",
-      reason: "invalidFilter",
-    })
-    await expect(bound.deleteMany()).rejects.toMatchObject({
-      operation: "deleteMany",
-      phase: "input",
-      path: "filter",
-      reason: "invalidFilter",
-    })
-    await expect(bound.deleteOne({ status: "open", hidden: true })).rejects.toMatchObject({
-      operation: "deleteOne",
-      phase: "input",
-      path: "hidden",
-    })
-    await expect(bound.deleteMany({ status: "open", hidden: true })).rejects.toMatchObject({
-      operation: "deleteMany",
-      phase: "input",
-      path: "hidden",
-    })
-    expect(deleteOneSpy).not.toHaveBeenCalled()
-    expect(deleteManySpy).not.toHaveBeenCalled()
-  })
-
-  it("preserves deleteOne driver errors and rejects unacknowledged results", async () => {
-    const definition = api.collection("delete_one_result_contract", {
-      id: api.objectId("_id"),
-      status: api.string(),
-    })
-    const bound = api.mongoshape(first, { schema: { orders: definition } }).orders
-    const deleteOneSpy = vi.spyOn(api.Collection.prototype, "deleteOne")
+    const deleteSpy = vi.spyOn(api.Collection.prototype, operation)
     const driverError = new api.MongoServerError({ message: "controlled delete failure", code: 91 })
-    deleteOneSpy.mockRejectedValueOnce(driverError)
-    await expect(bound.deleteOne({ status: "open" })).rejects.toBe(driverError)
-    deleteOneSpy.mockImplementationOnce(async () => ({ acknowledged: false }))
-    await expect(bound.deleteOne({ status: "open" })).rejects.toMatchObject({
-      operation: "deleteOne",
-      phase: "result",
-      reason: "unacknowledged",
-    })
+    deleteSpy.mockRejectedValueOnce(driverError)
+    await expect(bound[operation]({ status: "open" })).rejects.toBe(driverError)
   })
 
-  it("preserves deleteMany driver errors and rejects unacknowledged results", async () => {
-    const definition = api.collection("delete_many_result_contract", {
-      id: api.objectId("_id"),
-      status: api.string(),
-    })
-    const bound = api.mongoshape(first, { schema: { orders: definition } }).orders
-    const deleteManySpy = vi.spyOn(api.Collection.prototype, "deleteMany")
-    const driverError = new api.MongoServerError({ message: "controlled delete failure", code: 91 })
-    deleteManySpy.mockRejectedValueOnce(driverError)
-    await expect(bound.deleteMany({ status: "open" })).rejects.toBe(driverError)
-    deleteManySpy.mockImplementationOnce(async () => ({ acknowledged: false }))
-    await expect(bound.deleteMany({ status: "open" })).rejects.toMatchObject({
-      operation: "deleteMany",
-      phase: "result",
-      reason: "unacknowledged",
-    })
-  })
+  it.each(["deleteOne", "deleteMany"])(
+    "rejects an unacknowledged %s result without its count",
+    async (operation) => {
+      const definition = api.collection(`unacknowledged_${operation}_result`, {
+        id: api.objectId("_id"),
+        status: api.string(),
+      })
+      const bound = api.mongoshape(first, { schema: { orders: definition } }).orders
+      const deleteSpy = vi.spyOn(api.Collection.prototype, operation)
+      deleteSpy.mockImplementationOnce(async () => ({ acknowledged: false, deletedCount: 99 }))
+      const error = await validationError(bound[operation]({ status: "open" }))
+      expect(error).toMatchObject({
+        operation,
+        phase: "result",
+        reason: "unacknowledged",
+      })
+      expect(error.deletedCount).toBeUndefined()
+    },
+  )
 
   it("rejects inherited unacknowledged delete concern before driver calls", async () => {
     const unacknowledgedClient = new api.MongoClient(process.env.MONGODB_URI, {
