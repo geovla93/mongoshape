@@ -211,21 +211,21 @@ const adjusted = await db.shopOrders.updateMany(
 
 `$set` accepts complete values for declared fields. Nested paths can change a field only below required, non-nullable embedded documents. Array element paths are unsupported. `$unset` removes optional fields, including fields with insert defaults. `$inc` applies only to required, non-nullable number or Decimal128 fields and uses the matching numeric type. Nested `$unset` and `$inc` paths require parent documents that are required and non-nullable. Updates preserve fields they do not name and do not apply insert defaults. Root IDs cannot be changed. `updateOne` rejects an empty filter, while `updateMany` accepts one and can affect every document. Invalid updates fail before the driver call. An unacknowledged result fails without exposing counts, and driver errors propagate unchanged.
 
-A multi-document update can leave some changes applied when the driver reports an error. Inspect its attached partial result before deciding whether to retry.
+A multi-document update can leave some changes applied when the driver reports an error. Inspect its attached partial result, when provided, before deciding whether to retry.
 
 Validation checks the update filter and selected changes. Existing fields outside the update can remain malformed. A later read that includes one can still fail validation.
 
-The caller controls transaction lifetime. A typed update and direct driver writes can share the same session and be committed or aborted together:
+The caller controls transaction lifetime. A typed update and direct driver writes can share the same session and be committed or aborted together.
 
 ```ts
 const session = client.startSession()
-session.startTransaction()
 try {
+  session.startTransaction()
   await db.shopOrders.updateOne({ id: orderId }, { $set: { status: "paid" } }, { session })
   await nativeDb.collection("payment_audit").insertOne({ orderId }, { session })
   await session.commitTransaction()
 } catch (error) {
-  await session.abortTransaction()
+  if (session.inTransaction()) await session.abortTransaction()
   throw error
 } finally {
   await session.endSession()
