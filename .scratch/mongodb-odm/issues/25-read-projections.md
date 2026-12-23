@@ -4,7 +4,7 @@
 
 **Blocked by:** 21 (Store arrays of values and documents), 22 (Stream and rerun order searches)
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 - [ ] Both `find` and `findOne` accept an inline projection in the options alongside a session. Include with 1 or exclude with 0. Keep the ID by default and allow only the ID to differ from the mode. Reject mixed modes, overlapping paths and element selections. Select or exclude arrays whole.
 - [ ] Excluding the ID and selecting the customer gives exactly one string field. An amount access fails. Excluding only amount preserves all other fields. `findOne` also permits null. Check array and async row types independently.
