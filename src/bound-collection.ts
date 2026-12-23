@@ -15,6 +15,7 @@ import {
   type FieldShape,
   type FieldValueOf,
   type InsertDocument,
+  type RootKey,
 } from "./field-model.js"
 
 type ScalarValue<F> = FieldValueOf<F> | (F extends { readonly isNullable: true } ? null : never)
@@ -109,10 +110,11 @@ type OperationOptions<S extends FieldShape, P extends Projection<S> = Projection
   readonly projection?: P
 }
 type ProjectionOverlapKeys<P> = {
-  [K in keyof P & string]: Extract<
-    Exclude<keyof P & string, K>,
-    `${K}.${string}` | `${string}.${K}`
-  >
+  [K in keyof P & string]:
+    | Extract<Exclude<keyof P & string, K>, `${K}.${string}`>
+    | {
+        [Other in Exclude<keyof P & string, K>]: K extends `${Other}.${string}` ? Other : never
+      }[Exclude<keyof P & string, K>]
 }[keyof P & string]
 type ProjectionHasMixedModes<S extends FieldShape, P> = 1 extends P[Exclude<
   keyof P,
@@ -126,7 +128,7 @@ type ProjectionArgument<S extends FieldShape, P> = P extends unknown
   ? string extends keyof P
     ? never
     : keyof P extends never
-      ? P
+      ? never
       : {} extends P
         ? never
         : ProjectionHasMixedModes<S, P> extends true
@@ -135,15 +137,8 @@ type ProjectionArgument<S extends FieldShape, P> = P extends unknown
             ? P & Record<Exclude<KeysOfUnion<P>, ProjectionPath<S>>, never>
             : never
   : never
-type ProjectionFromArgs<Args> = Args extends [infer Option]
-  ? Option extends { readonly projection: infer P }
-    ? P
-    : never
-  : never
 type RootProjectionKeys<S extends FieldShape, P> = Extract<keyof S, keyof P>
-type ProjectionIdKey<S extends FieldShape> = {
-  [K in keyof S]: S[K] extends { readonly storedName: "_id" } ? K : never
-}[keyof S]
+type ProjectionIdKey<S extends FieldShape> = RootKey<S>
 type IsIncluded<P, K extends PropertyKey> = K extends keyof P
   ? P[K] extends 1
     ? true
@@ -160,10 +155,18 @@ type IncludedRootKeys<S extends FieldShape, P> = {
 type ExcludedRootKeys<S extends FieldShape, P> = {
   [K in RootProjectionKeys<S, P>]: IsExcluded<P, K> extends true ? K : never
 }[RootProjectionKeys<S, P>]
-type HasIncludedProjection<S extends FieldShape, P> = P extends object
-  ? 1 extends P[Exclude<keyof P, ProjectionIdKey<S>>]
+type HasIncludedProjection<S extends FieldShape, P, Root extends boolean> = P extends object
+  ? 1 extends P[Exclude<keyof P, Root extends true ? ProjectionIdKey<S> : never>]
     ? true
-    : false
+    : 0 extends P[Exclude<keyof P, Root extends true ? ProjectionIdKey<S> : never>]
+      ? false
+      : Root extends true
+        ? ProjectionIdKey<S> extends keyof P
+          ? 1 extends P[ProjectionIdKey<S>]
+            ? true
+            : false
+          : false
+        : false
   : false
 type NestedKeysFor<P, K extends string> = {
   [Path in keyof P & string]: Path extends `${K}.${infer Child}`
@@ -172,13 +175,16 @@ type NestedKeysFor<P, K extends string> = {
       : never
     : never
 }[keyof P & string]
+type ProjectionBelow<P, K extends string> = {
+  [Path in keyof P & string as Path extends `${K}.${infer Child}` ? Child : never]: P[Path]
+}
 type NestedIncluded<S extends FieldShape, P> = {
   [K in keyof S & string as NestedKeysFor<P, K> extends never ? never : K]?: S[K] extends {
     readonly kind: "object"
     readonly children?: infer C
   }
     ? C extends FieldShape
-      ? Pick<DocumentOf<C>, Extract<NestedKeysFor<P, K & string>, keyof DocumentOf<C>>>
+      ? ProjectedDocument<C, ProjectionBelow<P, K & string>, false>
       : never
     : never
 }
@@ -189,27 +195,38 @@ type NestedExcludedKeysFor<P, K extends string> = {
       : never
     : never
 }[keyof P & string]
-type NestedExcludedValue<Value, Keys> = Value extends null | undefined
+type OmitNested<Value, Paths> = Value extends null | undefined
   ? Value
   : Value extends object
-    ? Omit<Value, Extract<Keys, keyof Value>>
+    ? {
+        [K in keyof Value as K extends Paths ? never : K]: K extends keyof Value
+          ? Extract<Paths, `${Extract<K, string>}.${string}`> extends infer ChildPaths
+            ? [ChildPaths] extends [never]
+              ? Value[K]
+              : OmitNested<
+                  Value[K],
+                  ChildPaths extends `${Extract<K, string>}.${infer Child}` ? Child : never
+                >
+            : Value[K]
+          : never
+      }
     : Value
 type NestedExcluded<S extends FieldShape, P> = {
   [
     K in keyof DocumentOf<S> as NestedExcludedKeysFor<P, K & string> extends never ? never : K
-  ]: NestedExcludedValue<DocumentOf<S>[K], NestedExcludedKeysFor<P, K & string>>
+  ]: OmitNested<DocumentOf<S>[K], NestedExcludedKeysFor<P, K & string>>
 }
-type IncludedProjection<S extends FieldShape, P> = ProjectionSimplify<
+type IncludedProjection<S extends FieldShape, P, Root extends boolean> = ProjectionSimplify<
   Pick<
     DocumentOf<S>,
     Extract<
       | IncludedRootKeys<S, P>
-      | ({
-          [K in keyof S]: S[K] extends { readonly storedName: "_id" } ? K : never
-        }[keyof S] extends infer Id
-          ? Id extends ExcludedRootKeys<S, P>
-            ? never
-            : Id
+      | (Root extends true
+          ? RootKey<S> extends infer Id
+            ? Id extends ExcludedRootKeys<S, P>
+              ? never
+              : Id
+            : never
           : never),
       keyof DocumentOf<S>
     >
@@ -219,16 +236,24 @@ type IncludedProjection<S extends FieldShape, P> = ProjectionSimplify<
 type ExcludedProjection<S extends FieldShape, P> = ProjectionSimplify<
   Omit<DocumentOf<S>, ExcludedRootKeys<S, P> | keyof NestedExcluded<S, P>> & NestedExcluded<S, P>
 >
-type ProjectedDocument<S extends FieldShape, P> = [P] extends [never]
+type ProjectedDocument<S extends FieldShape, P, Root extends boolean = true> = [P] extends [never]
   ? DocumentOf<S>
   : P extends unknown
-    ? HasIncludedProjection<S, P> extends true
-      ? IncludedProjection<S, P>
+    ? HasIncludedProjection<S, P, Root> extends true
+      ? IncludedProjection<S, P, Root>
       : ExcludedProjection<S, P>
     : never
-type QueryDocument<S extends FieldShape, Args> = [ProjectionFromArgs<Args>] extends [never]
-  ? DocumentOf<S>
-  : ProjectedDocument<S, ProjectionFromArgs<Args>>
+type QueryDocument<S extends FieldShape, Args> = Args extends [infer Option]
+  ? Option extends unknown
+    ? Option extends { readonly projection: infer P }
+      ? ProjectedDocument<S, P>
+      : Option extends { readonly projection?: infer P }
+        ? [P] extends [never]
+          ? DocumentOf<S>
+          : never
+        : DocumentOf<S>
+    : never
+  : DocumentOf<S>
 type KeysOfUnion<T> = T extends unknown ? keyof T : never
 type Exact<T, Allowed> = T &
   Record<Exclude<KeysOfUnion<T>, keyof Allowed>, never> &
@@ -277,6 +302,15 @@ type ExactFilter<T, Allowed> = T &
           : ExactFilterValue<ValuesAtKey<T, K>, Allowed[K]>
       }
     : unknown)
+type ProjectionOptionConstraint<Option, S extends FieldShape> = Option extends unknown
+  ? Option extends { readonly projection: infer P }
+    ? { readonly projection: ProjectionArgument<S, P> }
+    : Option extends { readonly projection?: infer P }
+      ? [P] extends [never]
+        ? unknown
+        : never
+      : unknown
+  : never
 type ExactOptions<
   Args,
   Allowed = OperationOptions<FieldShape>,
@@ -288,11 +322,7 @@ type ExactOptions<
         Option &
           Allowed &
           Record<Exclude<KeysOfUnion<Option>, keyof Allowed>, never> &
-          (Option extends { readonly projection: infer P }
-            ? {
-                readonly projection: ProjectionArgument<S, P>
-              }
-            : unknown),
+          ProjectionOptionConstraint<Option, S>,
       ]
     : never
 export interface FindQuery<S extends FieldShape, D = DocumentOf<S>> extends AsyncIterable<D> {
@@ -358,6 +388,14 @@ const actualKind = (value: unknown): string => {
   return typeof value
 }
 const joinPath = (prefix: string, key: string): string => (prefix ? `${prefix}.${key}` : key)
+const setOwn = <T>(target: Record<string, T>, key: string, value: T): void => {
+  Object.defineProperty(target, key, {
+    value,
+    enumerable: true,
+    configurable: true,
+    writable: true,
+  })
+}
 const typeMismatch = (
   operation: string,
   phase: "input" | "default" | "result",
@@ -492,10 +530,11 @@ const ownDataSnapshot = (
   }
   return snapshot
 }
-function validateOptions(
-  options: OperationOptions<FieldShape> | undefined,
+function readOptionValues(
+  options: OperationOptions<FieldShape> | SessionOptions | undefined,
   operation: string,
-): ClientSession | undefined {
+  allowed: readonly string[],
+): Record<string, unknown> | undefined {
   if (options === undefined) return undefined
   if (!plainRecord(options)) {
     inputError(
@@ -509,8 +548,15 @@ function validateOptions(
   }
   const values = ownDataSnapshot(options, operation, "options")
   for (const key of Object.keys(values)) {
-    if (key !== "session") {
-      inputError(key, "unsupportedOption", "session", actualKind(values[key]), undefined, operation)
+    if (!allowed.includes(key)) {
+      inputError(
+        key,
+        "unsupportedOption",
+        allowed.join(" or "),
+        actualKind(values[key]),
+        undefined,
+        operation,
+      )
     }
   }
   if (Object.hasOwn(values, "session") && !(values.session instanceof ClientSession)) {
@@ -523,7 +569,13 @@ function validateOptions(
       operation,
     )
   }
-  return values.session as ClientSession | undefined
+  return values
+}
+function validateOptions(
+  options: SessionOptions | undefined,
+  operation: string,
+): ClientSession | undefined {
+  return readOptionValues(options, operation, ["session"])?.session as ClientSession | undefined
 }
 function validateReadOptions(
   options: OperationOptions<FieldShape> | undefined,
@@ -533,37 +585,22 @@ function validateReadOptions(
   session?: ClientSession
   projection?: Record<string, 0 | 1>
   mappedProjection?: Record<string, 0 | 1>
+  selectedFields?: FieldShape
 } {
-  if (options === undefined) return {}
-  if (!plainRecord(options))
-    inputError(
-      "options",
-      "invalidOptions",
-      "plain object",
-      actualKind(options),
-      undefined,
-      operation,
-    )
-  const values = ownDataSnapshot(options, operation, "options")
+  const values = readOptionValues(options, operation, ["session", "projection"])
+  if (values === undefined) return {}
   let session: ClientSession | undefined
   let projection: Record<string, 0 | 1> | undefined
   let mappedProjection: Record<string, 0 | 1> | undefined
+  let selectedFields: FieldShape | undefined
   for (const key of Object.keys(values)) {
     if (key === "session") {
-      if (!(values.session instanceof ClientSession))
-        inputError(
-          "session",
-          "invalidOption",
-          "ClientSession",
-          actualKind(values.session),
-          undefined,
-          operation,
-        )
       session = values.session as ClientSession
     } else if (key === "projection") {
       const mapped = mapProjection(fields, values.projection, operation)
       projection = mapped.application
       mappedProjection = mapped.stored
+      selectedFields = mapped.selectedFields
     } else {
       inputError(
         key,
@@ -577,14 +614,24 @@ function validateReadOptions(
   }
   return {
     ...(session ? { session } : {}),
-    ...(projection && mappedProjection ? { projection, mappedProjection } : {}),
+    ...(projection && mappedProjection
+      ? {
+          projection,
+          mappedProjection,
+          ...(selectedFields === undefined ? {} : { selectedFields }),
+        }
+      : {}),
   }
 }
 function mapProjection(
   fields: FieldShape,
   value: unknown,
   operation: "find" | "findOne",
-): { application: Record<string, 0 | 1>; stored: Record<string, 0 | 1> } {
+): {
+  application: Record<string, 0 | 1>
+  stored: Record<string, 0 | 1>
+  selectedFields: FieldShape
+} {
   if (!plainRecord(value))
     return inputError(
       "projection",
@@ -597,9 +644,14 @@ function mapProjection(
   const mapped: Record<string, 0 | 1> = {}
   const application: Record<string, 0 | 1> = {}
   const appPaths: string[] = []
+  const idKey = Object.entries(fields).find(
+    ([key, field]) => (field.storedName ?? key) === "_id",
+  )?.[0]
   let includes = false
   let excludes = false
+  let hasSelection = false
   for (const [path, flag] of filterEntries(value, operation, "projection", undefined, fields)) {
+    hasSelection = true
     if (flag !== 0 && flag !== 1)
       return inputError(
         `projection.${path}`,
@@ -614,16 +666,26 @@ function mapProjection(
       path,
       operation,
       `projection.${path}`,
-      "unknownField",
+      "string",
+      "unsupportedProjection",
     )
     appPaths.push(path)
-    application[path] = flag as 0 | 1
-    if (path !== "id" && resolved.storedPath !== "_id") {
+    setOwn(application, path, flag as 0 | 1)
+    if (path !== idKey) {
       if (flag === 1) includes = true
       else excludes = true
     }
-    mapped[resolved.storedPath] = flag as 0 | 1
+    setOwn(mapped, resolved.storedPath, flag as 0 | 1)
   }
+  if (!hasSelection)
+    inputError(
+      "projection",
+      "emptyProjection",
+      "non-empty projection",
+      "empty object",
+      undefined,
+      operation,
+    )
   if (includes && excludes)
     inputError(
       "projection",
@@ -649,7 +711,13 @@ function mapProjection(
         )
     }
   }
-  return { application, stored: mapped }
+  const inclusion = includes || (!excludes && idKey !== undefined && application[idKey] === 1)
+  if (!inclusion && idKey && application[idKey] === 1) delete mapped._id
+  return {
+    application,
+    stored: mapped,
+    selectedFields: projectedFields(fields, application, inclusion),
+  }
 }
 function projectedFields(
   fields: FieldShape,
@@ -665,32 +733,33 @@ function projectedFields(
       candidate.startsWith(`${path}.`),
     )
     if (includes) {
-      if (flag === 1 || (field.storedName === "_id" && flag !== 0)) output[key] = field
+      if (flag === 1 || (appPrefix === "" && (field.storedName ?? key) === "_id" && flag !== 0))
+        setOwn(output, key, field)
       else if (nestedSelections.length > 0 && field.kind === "object" && field.children) {
         const children = projectedFields(field.children, projection, true, path)
-        output[key] = new Field(
-          "object",
-          field.storedName,
-          undefined,
-          children,
-          undefined,
-          true,
-          false,
+        setOwn(
+          output,
+          key,
+          new Field("object", field.storedName, undefined, children, undefined, true, false),
         )
       }
     } else if (flag !== 0) {
       if (nestedSelections.length > 0 && field.kind === "object" && field.children) {
         const children = projectedFields(field.children, projection, false, path)
-        output[key] = new Field(
-          "object",
-          field.storedName,
-          undefined,
-          children,
-          undefined,
-          field.isOptional,
-          field.isNullable,
+        setOwn(
+          output,
+          key,
+          new Field(
+            "object",
+            field.storedName,
+            undefined,
+            children,
+            undefined,
+            field.isOptional,
+            field.isNullable,
+          ),
         )
-      } else output[key] = field
+      } else setOwn(output, key, field)
     }
   }
   return output
@@ -1010,6 +1079,7 @@ function resolveFilterPath(
   operation: "find" | "findOne",
   errorPath: string,
   actual: string,
+  arrayPathReason = "unsupportedFilter",
 ): { field: FieldShape[string]; storedPath: string } {
   const parts = schemaPath.split(".")
   let current = fields
@@ -1031,7 +1101,7 @@ function resolveFilterPath(
       if (field.kind === "array")
         inputError(
           errorPath,
-          "unsupportedFilter",
+          arrayPathReason,
           "path that does not cross an array",
           "array path",
           storedPath,
@@ -1390,7 +1460,7 @@ export function createBoundCollection<S extends FieldShape>(
         )
       if (!plainRecord(filter))
         inputError("filter", "invalidFilter", "plain object", actualKind(filter))
-      const { session, projection, mappedProjection } = validateReadOptions(
+      const { session, projection, mappedProjection, selectedFields } = validateReadOptions(
         options,
         fields,
         "findOne",
@@ -1403,11 +1473,7 @@ export function createBoundCollection<S extends FieldShape>(
       })
       if (raw === null) return null
       if (!projection) return validateStoredDocument(fields, raw, "findOne", "result")
-      const includes = Object.entries(projection).some(
-        ([path, flag]) => path !== "_id" && flag === 1,
-      )
-      const selectedFields = projectedFields(fields, projection, includes)
-      return validateStoredDocument(selectedFields, raw, "findOne", "result") as DocumentOf<S>
+      return validateStoredDocument(selectedFields!, raw, "findOne", "result") as DocumentOf<S>
     },
     find(filter?: Filter<S>, options?: OperationOptions<S>): FindQuery<S> {
       if (arguments.length > 2) {
@@ -1430,7 +1496,11 @@ export function createBoundCollection<S extends FieldShape>(
           undefined,
           "find",
         )
-      const { session, projection, mappedProjection } = validateReadOptions(options, fields, "find")
+      const {
+        session,
+        mappedProjection,
+        selectedFields: projectedShape,
+      } = validateReadOptions(options, fields, "find")
       const mappedFilter = mapFilter(fields, providedFilter, "find", true)
       const makeCursor = (): FindCursor =>
         native.find(mappedFilter, {
@@ -1438,13 +1508,7 @@ export function createBoundCollection<S extends FieldShape>(
           ...(mappedProjection ? { projection: mappedProjection } : {}),
           ...bsonReadOptions,
         })
-      const selectedFields = projection
-        ? projectedFields(
-            fields,
-            projection,
-            Object.entries(projection).some(([path, flag]) => path !== "_id" && flag === 1),
-          )
-        : fields
+      const selectedFields = projectedShape ?? fields
 
       const validatedRows = async function* (): AsyncIterableIterator<DocumentOf<S>> {
         const cursor = makeCursor()
@@ -1488,5 +1552,5 @@ export function createBoundCollection<S extends FieldShape>(
         [Symbol.asyncIterator]: validatedRows,
       }
     },
-  }
+  } as unknown as Bound<S>
 }

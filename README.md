@@ -129,7 +129,7 @@ The array elements and iteration variables are full reads, and each returned doc
 
 ## Project a read
 
-Put a MongoDB inclusion or exclusion projection beside the session in the read options. Keep the ID by default; `id` can be excluded from an inclusion projection. Arrays are selected whole. The returned type contains only the selected fields, and result validation checks those fields before returning a row.
+Put a MongoDB inclusion or exclusion projection beside the session in the read options. Keep the ID by default. An ID-only inclusion such as `{ id: 1 }` returns only the ID, while `{ id: 1, amount: 0 }` keeps the other fields and excludes `amount`. Arrays are selected whole. The returned type contains only the selected fields, and result validation checks those fields before returning a row. A projection must select at least one path. An empty projection is rejected so its type cannot be mistaken for a full read.
 
 ```ts
 const customers = await db.shopOrders
