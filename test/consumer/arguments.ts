@@ -176,6 +176,14 @@ type GroupEqual<A, B> =
 type PostalGroupRowIsExact = GroupEqual<typeof postalGroup, { _id: string | null; rows: number }>
 const postalGroupRowIsExact: PostalGroupRowIsExact = true
 void postalGroupRowIsExact
+const nullableKeyChoice: "$shipping.postalCode" | null =
+  Math.random() > 0.5 ? "$shipping.postalCode" : null
+const unionKeyGroups = postalGroupBound
+  .aggregate()
+  .group({ _id: nullableKeyChoice, rows: { $count: {} } })
+type UnionKeyRow = Awaited<ReturnType<typeof unionKeyGroups.toArray>>[number]
+const unionKeyRowIsExact: GroupEqual<UnionKeyRow, { _id: string | null; rows: number }> = true
+void unionKeyRowIsExact
 const postalRows = await postalGroups.toArray()
 type PostalArrayRowIsExact = GroupEqual<
   (typeof postalRows)[number],
@@ -196,6 +204,18 @@ const literalGroups = reportBound.aggregate().group({ _id: "$status", rows: { $c
 declare const literalGroup: Awaited<ReturnType<typeof literalGroups.toArray>>[number]
 const statusKey: "open" | "paid" = literalGroup._id
 void statusKey
+const invalidSumAlternatives =
+  Math.random() > 0.5 ? ({ $sum: "$amount" } as const) : ({ $sum: "$status" } as const)
+// @ts-expect-error Every possible accumulator path must be numeric.
+reportBound.aggregate().group({ _id: null, total: invalidSumAlternatives })
+const invalidCountAlternatives =
+  Math.random() > 0.5 ? ({ $count: {} } as const) : ({ $count: { extra: true } } as const)
+// @ts-expect-error Every possible count accumulator must be an empty object.
+reportBound.aggregate().group({ _id: null, rows: invalidCountAlternatives })
+const mixedInvalidAccumulator =
+  Math.random() > 0.5 ? ({ $sum: "$amount" } as const) : ({ $count: { extra: true } } as const)
+// @ts-expect-error Every accumulator alternative must be valid.
+reportBound.aggregate().group({ _id: null, total: mixedInvalidAccumulator })
 // @ts-expect-error $count accepts only an empty object.
 postalGroupBound.aggregate().group({ _id: null, rows: { $count: { extra: true } } })
 // @ts-expect-error $count accepts only an empty object.

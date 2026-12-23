@@ -54,9 +54,12 @@ type SumReference<S extends FieldShape> = `$${Extract<SumPath<S>, string>}`
 type GroupArgument<S extends FieldShape> = {
   readonly _id: Ref<S> | null
 }
-type GroupKeyField<S extends FieldShape, A> = A extends { readonly _id: null }
+type GroupKeyField<S extends FieldShape, A> = A extends { readonly _id: infer Key }
+  ? GroupKeyFieldValue<S, Key>
+  : never
+type GroupKeyFieldValue<S extends FieldShape, Key> = Key extends null
   ? Field<"oneOf", undefined, null, false, true>
-  : A extends { readonly _id: `$${infer P}` }
+  : Key extends `$${infer P}`
     ? P extends ScalarFieldPath<S>
       ? FieldAtPath<S, P> extends Field<
           infer K,
@@ -223,7 +226,7 @@ export function createAggregate<S extends FieldShape>(
           inputError(
             "group._id",
             "missingGroupKey",
-            "scalar field reference",
+            "scalar field reference or null",
             "missing",
             undefined,
             "aggregate",
@@ -269,7 +272,7 @@ export function createAggregate<S extends FieldShape>(
           inputError(
             "group._id",
             "invalidGroupKey",
-            "scalar field reference",
+            "scalar field reference or null",
             actualKind(key),
             undefined,
             "aggregate",
@@ -281,7 +284,7 @@ export function createAggregate<S extends FieldShape>(
             inputError(
               "group._id",
               "invalidGroupKey",
-              "scalar field reference",
+              "scalar field reference or null",
               actualKind(key),
               undefined,
               "aggregate",
@@ -304,7 +307,7 @@ export function createAggregate<S extends FieldShape>(
             : inputError(
                 `group.${name}`,
                 "invalidAccumulator",
-                "$sum field reference",
+                "$sum or $count accumulator",
                 actualKind(expression),
                 undefined,
                 "aggregate",
@@ -314,7 +317,7 @@ export function createAggregate<S extends FieldShape>(
             inputError(
               `group.${name}`,
               "invalidAccumulator",
-              "$sum field reference",
+              "$sum or $count accumulator",
               actualKind(expression),
               undefined,
               "aggregate",
@@ -381,7 +384,7 @@ export function createAggregate<S extends FieldShape>(
             inputError(
               `group.${name}`,
               "invalidAccumulator",
-              "$sum",
+              "$sum or $count",
               "object",
               undefined,
               "aggregate",

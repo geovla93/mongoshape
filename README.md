@@ -214,7 +214,7 @@ const rows = await qualifying.toArray() // { _id: string, total: number }[]
 
 The saved pipeline is lazy. Each `toArray()` call or `for await` loop runs it with a fresh cursor, forwards its session and validates only the final rows before exposing them. Breaking from async iteration closes the cursor. Stage arguments are checked synchronously and captured when each method is called. A numeric `$sum` ignores missing, null and nonnumeric stored values, so a valid returned total does not prove that every source amount was valid.
 
-Groups can use a scalar field reference or `null` to combine all incoming rows. A nullable or optional key, or one under a nullable or optional embedded document, produces a required `_id` that can be `null`. `$count: {}` counts every row, including rows ignored by a sum. Decimal128 sums require a required, non-nullable Decimal128 field and required, non-nullable parents. MongoDB returns a JavaScript number for numeric sums and counts when the value fits its decoding rules; that does not make the arithmetic exact. JavaScript numbers cannot represent every integer above `Number.MAX_SAFE_INTEGER` exactly, and floating-point sums can round. MongoShape rejects a returned BSON `Long` or a numeric result where Decimal128 is expected instead of coercing it.
+Groups accept scalar field references or `null` as keys. Nullable or optional keys can return `null` in `_id`. `$count: {}` counts each row. Decimal128 sums require non-nullable Decimal128 fields and parents. JavaScript numbers cannot represent every integer above `Number.MAX_SAFE_INTEGER` exactly, and floating-point sums can round. MongoShape rejects a returned BSON `Long` or a number where a Decimal128 result is expected.
 
 You can group the result again using its earlier key or accumulator:
 
@@ -226,7 +226,7 @@ const summary = qualifying.group({
 })
 ```
 
-With qualifying totals of 65 and 45, the summary is `{ _id: null, sum: 110, customers: 1 }`.
+Two paid orders of 65 and 45 for the same customer give `{ _id: null, sum: 110, customers: 1 }` when that customer alone qualifies.
 
 ## Update selected fields
 

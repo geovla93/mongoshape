@@ -804,7 +804,6 @@ describe("installed application on a replica set", () => {
       customerId: api.string("customer_id"),
       amount: api.number(),
       status: api.oneOf(["open", "paid"]),
-      tags: api.array(api.string()).optional(),
       note: api.string().nullable(),
     })
     const bound = api.mongoshape(first, { schema: { orders: definition } }).orders
@@ -5202,7 +5201,12 @@ describe("installed application on a replica set", () => {
         bound
           .aggregate()
           .group({ _id: { postalCode: "$shipping.postalCode" }, rows: { $count: {} } }),
-      ).toThrow(api.MongoShapeValidationError)
+      ).toThrow(
+        expect.objectContaining({
+          reason: "invalidGroupKey",
+          expected: "scalar field reference or null",
+        }),
+      )
       expect(() =>
         bound.aggregate().group({ _id: "$customerId", rows: { $count: { extra: true } } }),
       ).toThrow(api.MongoShapeValidationError)
@@ -5211,6 +5215,11 @@ describe("installed application on a replica set", () => {
           api.MongoShapeValidationError,
         )
       }
+      expect(() =>
+        bound.aggregate().group({ _id: "$customerId", rows: { $average: "$amount" } }),
+      ).toThrow(
+        expect.objectContaining({ reason: "invalidAccumulator", expected: "$sum or $count" }),
+      )
       for (const count of [null, [], 5, "count", { extra: true }]) {
         expect(() =>
           bound.aggregate().group({ _id: "$customerId", rows: { $count: count } }),
