@@ -158,7 +158,7 @@ With a declared optional or nullable address, selecting the whole address keeps 
 
 ## Sort and page a read
 
-Both `find` and `findOne` accept a sort over declared scalar fields. Sort keys use application names and keep the caller's order. Sort fields do not become part of the projected result. Only `find` accepts `skip` and `limit`; skip is a nonnegative integer and limit is a positive integer.
+Both `find` and `findOne` accept a sort over declared scalar fields. Sort keys use application names and keep the caller's order. Sort fields do not become part of the projected result. A direction of `1` sorts ascending and `-1` sorts descending. Only `find` accepts `skip` and `limit`. Skip is a nonnegative integer, and limit is a positive integer.
 
 ```ts
 const customerPage = await db.shopOrders

@@ -204,7 +204,11 @@ describe("installed application on a replica set", () => {
     })
     const bound = api.mongoshape(first, { schema: { orders: definition } }).orders
     const native = first.collection("sorted_projected_orders")
-    const ids = [new api.ObjectId(), new api.ObjectId(), new api.ObjectId()]
+    const ids = [
+      new api.ObjectId("000000000000000000000002"),
+      new api.ObjectId("000000000000000000000001"),
+      new api.ObjectId("000000000000000000000000"),
+    ]
     await native.insertMany([
       { _id: ids[0], customer_id: "first", amount: 45 },
       { _id: ids[1], customer_id: "second", amount: 45 },
@@ -215,16 +219,14 @@ describe("installed application on a replica set", () => {
       .find({}, { projection: { id: 0, customerId: 1 }, sort: { amount: -1, id: 1 } })
       .toArray()
     expect(page).toHaveLength(3)
-    expect(page.map((row) => row.customerId)).toEqual(["first", "second", "lower"])
+    expect(page.map((row) => row.customerId)).toEqual(["second", "first", "lower"])
     const findCommand = commands.find(
       (event) => event.commandName === "find" && event.command.find === "sorted_projected_orders",
     ).command
-    expect(findCommand.sort).toStrictEqual(
-      new Map([
-        ["amount", -1],
-        ["_id", 1],
-      ]),
-    )
+    expect([...findCommand.sort]).toEqual([
+      ["amount", -1],
+      ["_id", 1],
+    ])
     expect(findCommand.projection).toStrictEqual({ _id: 0, customer_id: 1 })
 
     const firstSorted = await bound.findOne(
@@ -240,7 +242,7 @@ describe("installed application on a replica set", () => {
           event.command.sort,
       )
       .at(-1).command.sort
-    expect(findOneSort).toStrictEqual(new Map([["amount", 1]]))
+    expect([...findOneSort]).toEqual([["amount", 1]])
   })
 
   it("keeps caller priority for mapped numeric field names and resolves ties by ID", async () => {
@@ -309,6 +311,7 @@ describe("installed application on a replica set", () => {
     sort.shipping = 1
     expect(await query.toArray()).toStrictEqual([{ customerId: "first" }])
     expect(await bound.find({}, { skip: 8, limit: 2 }).toArray()).toStrictEqual([])
+    expect(await bound.find({}, { skip: 0, limit: 1 }).toArray()).toHaveLength(1)
 
     await bound.find({}, { sort: { "shipping.postalCode": 1 } }).toArray()
     const nestedSort = commands
@@ -396,11 +399,35 @@ describe("installed application on a replica set", () => {
       actual: "object",
       storedPath: "shipping_address",
     })
+    const unchangedArrayError = await validationError(bound.findOne({}, { sort: { tags: 1 } }))
+    expect(unchangedArrayError).toMatchObject({
+      path: "sort.tags",
+      reason: "unsupportedSort",
+      expected: "scalar field path",
+      actual: "array",
+    })
+    expect(unchangedArrayError).not.toHaveProperty("storedPath")
     const arrayPathError = await validationError(bound.findOne({}, { sort: { "tags.0": 1 } }))
     expect(arrayPathError).toMatchObject({
       path: "sort.tags.0",
-      reason: "unsupportedFilter",
+      reason: "unsupportedSort",
       storedPath: "tags",
+    })
+    const accessorSort = {}
+    Object.defineProperty(accessorSort, "first", {
+      enumerable: true,
+      get() {
+        return 1
+      },
+    })
+    const accessorError = await validationError(bound.findOne({}, { sort: accessorSort }))
+    expect(accessorError).toMatchObject({
+      operation: "findOne",
+      phase: "input",
+      path: "sort.first",
+      reason: "invalidSort",
+      expected: "data property",
+      actual: "accessor",
     })
     expect(find).not.toHaveBeenCalled()
     expect(findOne).not.toHaveBeenCalled()

@@ -758,15 +758,29 @@ function mapSort(
       undefined,
       operation,
     )
-  for (const [path, direction] of filterEntries(value, operation, "sort", undefined, fields)) {
-    const resolved = resolveFilterPath(fields, path, operation, `sort.${path}`, "string")
+  for (const [path, direction] of filterEntries(
+    value,
+    operation,
+    "sort",
+    undefined,
+    fields,
+    "invalidSort",
+  )) {
+    const resolved = resolveFilterPath(
+      fields,
+      path,
+      operation,
+      `sort.${path}`,
+      "string",
+      "unsupportedSort",
+    )
     if (resolved.field.kind === "object" || resolved.field.kind === "array")
       inputError(
         `sort.${path}`,
         "unsupportedSort",
         "scalar field path",
         resolved.field.kind,
-        resolved.storedPath,
+        resolved.storedPath === path ? undefined : resolved.storedPath,
         operation,
       )
     if (direction !== 1 && direction !== -1)
@@ -1194,6 +1208,7 @@ function* filterEntries(
   path: string,
   storedPath?: string,
   fields?: FieldShape,
+  accessorReason = "invalidFilter",
 ): IterableIterator<[string, unknown]> {
   for (const key of ownKeys(value)) {
     if (typeof key !== "string") {
@@ -1218,7 +1233,7 @@ function* filterEntries(
       }
       inputError(
         appPath,
-        "invalidFilter",
+        accessorReason,
         "data property",
         "accessor",
         fullStored === appPath ? undefined : fullStored,
