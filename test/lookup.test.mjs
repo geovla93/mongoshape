@@ -2204,7 +2204,6 @@ describe("installed application on a replica set", () => {
     ["null ID", [{ id: null }], "id", "null"],
     ["unknown operator", [{ $where: "this.amount > 0" }], "$where", "string"],
     ["inherited key", [{ constructor: true }], "constructor", "boolean"],
-    ["projection", [{}, { projection: { amount: 1 } }], "projection", "object"],
     ["unsupported option", [{}, { projection: 7 }], "projection", "number"],
     ["invalid session", [{}, { session: {} }], "session", "object"],
     ["explicit undefined", [{}, { session: undefined }], "session", "undefined"],
@@ -2213,6 +2212,244 @@ describe("installed application on a replica set", () => {
     const error = await validationError(bind(first).findOne(...args))
     expect(error).toMatchObject({ operation: "findOne", phase: "input", path, actual })
     expect(findOne).not.toHaveBeenCalled()
+  })
+
+  it("maps and validates inclusion, exclusion, and nested read projections", async () => {
+    const definition = api.collection("read_projection_orders", {
+      key: api.objectId("_id"),
+      customerName: api.string("customer_name"),
+      amount: api.number(),
+      shipping: api
+        .object("shipping_address", {
+          postalCode: api.string("postal_code"),
+        })
+        .nullable()
+        .optional(),
+      tags: api.array(api.string()),
+    })
+    const bound = api.mongoshape(first, { schema: { orders: definition } }).orders
+    const native = first.collection("read_projection_orders")
+    const completeId = new api.ObjectId()
+    const nullAddressId = new api.ObjectId()
+    const missingAddressId = new api.ObjectId()
+    const invalidAmountId = new api.ObjectId()
+    await native.insertMany([
+      {
+        _id: completeId,
+        customer_name: "Ada",
+        amount: 45,
+        shipping_address: { postal_code: "10558" },
+        tags: ["sale", "new"],
+      },
+      {
+        _id: nullAddressId,
+        customer_name: "Lin",
+        amount: 30,
+        shipping_address: null,
+        tags: ["sale"],
+      },
+      { _id: missingAddressId, customer_name: "Sam", amount: 20, tags: [] },
+      {
+        _id: invalidAmountId,
+        customer_name: "Legacy",
+        amount: "45",
+        shipping_address: null,
+        tags: [],
+      },
+    ])
+
+    const projection = { key: 0, customerName: 1 }
+    const customerQuery = bound.find({}, { projection })
+    projection.customerName = 0
+    projection.amount = 1
+    expect(await customerQuery.toArray()).toStrictEqual([
+      { customerName: "Ada" },
+      { customerName: "Lin" },
+      { customerName: "Sam" },
+      { customerName: "Legacy" },
+    ])
+    const customerCommand = commands.find(
+      (event) => event.commandName === "find" && event.command.find === "read_projection_orders",
+    ).command
+    expect(customerCommand.projection).toStrictEqual({ _id: 0, customer_name: 1 })
+    expect(
+      await bound.findOne({ key: completeId }, { projection: { customerName: 1 } }),
+    ).toStrictEqual({ key: completeId, customerName: "Ada" })
+
+    const withoutAmount = await bound.find({}, { projection: { amount: 0 } }).toArray()
+    expect(withoutAmount[0]).toStrictEqual({
+      key: completeId,
+      customerName: "Ada",
+      shipping: { postalCode: "10558" },
+      tags: ["sale", "new"],
+    })
+    expect(withoutAmount[1]).toHaveProperty("shipping", null)
+    expect(withoutAmount[2]).not.toHaveProperty("shipping")
+    expect(await bound.findOne({ key: completeId }, { projection: { amount: 0 } })).toStrictEqual({
+      key: completeId,
+      customerName: "Ada",
+      shipping: { postalCode: "10558" },
+      tags: ["sale", "new"],
+    })
+
+    const wholeAddress = await bound.find({}, { projection: { key: 0, shipping: 1 } }).toArray()
+    expect(wholeAddress).toStrictEqual([
+      { shipping: { postalCode: "10558" } },
+      { shipping: null },
+      {},
+      { shipping: null },
+    ])
+    const nestedAddress = await bound
+      .find({}, { projection: { key: 0, "shipping.postalCode": 1 } })
+      .toArray()
+    expect(nestedAddress).toStrictEqual([{ shipping: { postalCode: "10558" } }, {}, {}, {}])
+    const nestedCommand = commands
+      .filter(
+        (event) => event.commandName === "find" && event.command.find === "read_projection_orders",
+      )
+      .at(-1).command
+    expect(nestedCommand.projection).toStrictEqual({ _id: 0, "shipping_address.postal_code": 1 })
+    const nestedExclusion = await bound
+      .find({ key: { $ne: invalidAmountId } }, { projection: { "shipping.postalCode": 0 } })
+      .toArray()
+    expect(nestedExclusion).toStrictEqual([
+      { key: completeId, customerName: "Ada", amount: 45, shipping: {}, tags: ["sale", "new"] },
+      { key: nullAddressId, customerName: "Lin", amount: 30, shipping: null, tags: ["sale"] },
+      { key: missingAddressId, customerName: "Sam", amount: 20, tags: [] },
+    ])
+
+    const requiredDefinition = api.collection("read_projection_orders", {
+      key: api.objectId("_id"),
+      customerName: api.string("customer_name"),
+      amount: api.number(),
+      shipping: api
+        .object("shipping_address", { postalCode: api.string("postal_code") })
+        .nullable(),
+      tags: api.array(api.string()),
+    })
+    const requiredBound = api.mongoshape(first, {
+      schema: { required: requiredDefinition },
+    }).required
+    expect(
+      await requiredBound
+        .find(
+          { key: { $ne: invalidAmountId } },
+          { projection: { key: 0, "shipping.postalCode": 1 } },
+        )
+        .toArray(),
+    ).toStrictEqual([{ shipping: { postalCode: "10558" } }, {}, {}])
+
+    expect(
+      await bound
+        .find({ key: invalidAmountId }, { projection: { key: 0, customerName: 1 } })
+        .toArray(),
+    ).toStrictEqual([{ customerName: "Legacy" }])
+    const selectAtRuntime = (field) =>
+      field === "customerName" ? { key: 0, customerName: 1 } : { key: 0, amount: 1 }
+    expect(
+      await bound.find({}, { projection: selectAtRuntime("customerName") }).toArray(),
+    ).toHaveLength(4)
+    expect(
+      await bound
+        .find({ key: { $ne: invalidAmountId } }, { projection: selectAtRuntime("amount") })
+        .toArray(),
+    ).toHaveLength(3)
+    const session = client.startSession()
+    try {
+      await bound.findOne({ key: completeId }, { session, projection: { key: 0, customerName: 1 } })
+      const observedFindOne = commands
+        .filter(
+          (event) =>
+            event.commandName === "find" &&
+            event.command.find === "read_projection_orders" &&
+            event.command.filter?._id?.toString() === completeId.toString(),
+        )
+        .at(-1).command
+      expect(observedFindOne.projection).toStrictEqual({ _id: 0, customer_name: 1 })
+      expect(observedFindOne.lsid).toBeDefined()
+    } finally {
+      await session.endSession()
+    }
+    const selectedBadAmount = await validationError(
+      bound.findOne({ key: invalidAmountId }, { projection: { key: 0, amount: 1 } }),
+    )
+    expect(selectedBadAmount).toMatchObject({
+      operation: "findOne",
+      phase: "result",
+      path: "amount",
+      expected: "number",
+      actual: "string",
+    })
+    await native.updateOne({ _id: completeId }, { $set: { "shipping_address.postal_code": 10558 } })
+    const selectedBadPostal = await validationError(
+      bound
+        .find({ key: completeId }, { projection: { key: 0, "shipping.postalCode": 1 } })
+        .toArray(),
+    )
+    expect(selectedBadPostal).toMatchObject({
+      operation: "find",
+      phase: "result",
+      path: "shipping.postalCode",
+      storedPath: "shipping_address.postal_code",
+      expected: "string",
+      actual: "number",
+      rowIndex: 0,
+    })
+  })
+
+  it("validates a controlled result against the selected projection branch", async () => {
+    const definition = api.collection("controlled_projection_orders", {
+      id: api.objectId("_id"),
+      customerName: api.string("customer_name"),
+      amount: api.number(),
+    })
+    const bound = api.mongoshape(first, { schema: { controlled: definition } }).controlled
+    const next = vi.fn().mockResolvedValueOnce({ amount: 15 }).mockResolvedValueOnce(null)
+    const close = vi.fn().mockResolvedValue(undefined)
+    const findSpy = vi.spyOn(api.Collection.prototype, "find").mockReturnValue({ next, close })
+    const error = await validationError(
+      bound.find({}, { projection: { id: 0, customerName: 1 } }).toArray(),
+    )
+    expect(error).toMatchObject({
+      operation: "find",
+      phase: "result",
+      path: "customerName",
+      reason: "missingField",
+      actual: "missing",
+      rowIndex: 0,
+    })
+    expect(findSpy.mock.calls[0][1].projection).toStrictEqual({ _id: 0, customer_name: 1 })
+    expect(close).toHaveBeenCalledTimes(1)
+  })
+
+  it("rejects malformed, mixed, and overlapping projections before any driver call", async () => {
+    const definition = api.collection("invalid_projection_orders", {
+      id: api.objectId("_id"),
+      customerId: api.string("customer_id"),
+      amount: api.number(),
+      shipping: api
+        .object("shipping_address", { postalCode: api.string("postal_code") })
+        .optional(),
+      tags: api.array(api.string()),
+    })
+    const bound = api.mongoshape(first, { schema: { orders: definition } }).orders
+    const findOneSpy = vi.spyOn(api.Collection.prototype, "findOne")
+    const findSpy = vi.spyOn(api.Collection.prototype, "find")
+    findOneSpy.mockClear()
+    findSpy.mockClear()
+    for (const projection of [
+      { amount: 2 },
+      { customerId: 1, amount: 0 },
+      { shipping: 1, "shipping.postalCode": 1 },
+      { tags: 1, "tags.0": 0 },
+    ]) {
+      expect(() => bound.find({}, { projection })).toThrow(api.MongoShapeValidationError)
+      await expect(bound.findOne({}, { projection })).rejects.toBeInstanceOf(
+        api.MongoShapeValidationError,
+      )
+    }
+    expect(findOneSpy).not.toHaveBeenCalled()
+    expect(findSpy).not.toHaveBeenCalled()
   })
 
   it("reports the first bad input and includes only known, distinct stored paths", async () => {

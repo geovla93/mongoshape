@@ -34,6 +34,137 @@ type Equal<A, B> =
   (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false
 const exact: Equal<typeof row, Expected | null> = true
 void exact
+const customerProjection = { id: 0, customerId: 1 } as const
+const projectedCustomers = db.shopOrders.find({}, { projection: customerProjection }).toArray()
+type ProjectedCustomerRows = Awaited<typeof projectedCustomers>
+const projectedCustomerExact: Equal<ProjectedCustomerRows, { customerId: string }[]> = true
+void projectedCustomerExact
+// @ts-expect-error The excluded ID is not in the projected document.
+void (await projectedCustomers)[0]!.id
+// @ts-expect-error Amount is not in the customer projection.
+void (await projectedCustomers)[0]!.amount
+const amountProjection = { id: 0, amount: 1 } as const
+const projectedAmount = await db.shopOrders.findOne({}, { projection: amountProjection })
+const projectedAmountExact: Equal<typeof projectedAmount, { amount: number } | null> = true
+void projectedAmountExact
+const omitAmountProjection = { amount: 0 } as const
+const withoutAmount = await db.shopOrders.findOne({}, { projection: omitAmountProjection })
+const withoutAmountExact: Equal<typeof withoutAmount, { id: ObjectId; customerId: string } | null> =
+  true
+void withoutAmountExact
+const emptyProjectionRows = await db.shopOrders.find({}, { projection: {} }).toArray()
+const emptyProjectionExact: Equal<typeof emptyProjectionRows, Expected[]> = true
+void emptyProjectionExact
+const customerOrAmount = (field: "customerId" | "amount") =>
+  field === "customerId" ? ({ id: 0, customerId: 1 } as const) : ({ id: 0, amount: 1 } as const)
+const choice = customerOrAmount("amount")
+const choiceRows = db.shopOrders.find({}, { projection: choice }).toArray()
+type ChoiceRow = Awaited<typeof choiceRows>[number]
+const choiceUnionExact: Equal<ChoiceRow, { customerId: string } | { amount: number }> = true
+void choiceUnionExact
+for await (const choiceRow of db.shopOrders.find({}, { projection: choice })) {
+  const rowHasSupportedShape: Equal<typeof choiceRow, { customerId: string } | { amount: number }> =
+    true
+  void rowHasSupportedShape
+}
+for (const choiceRow of await choiceRows) {
+  // @ts-expect-error A function exposes both choices, even with one literal call.
+  choiceRow.amount.toFixed(2)
+  if ("amount" in choiceRow) choiceRow.amount.toFixed(2)
+  else choiceRow.customerId.toUpperCase()
+}
+const broadProjection: Partial<Record<keyof Expected, 0 | 1>> = { customerId: 1 }
+// @ts-expect-error Broad projection annotations erase the selected keys.
+void db.shopOrders.find({}, { projection: broadProjection })
+const widenedProjection = { customerId: 1 as number }
+// @ts-expect-error Projection flags must stay literal 0 or 1.
+void db.shopOrders.find({}, { projection: widenedProjection })
+// @ts-expect-error Extra projection keys are rejected.
+void db.shopOrders.find({}, { projection: { customerId: 1, typo: 1 } })
+// @ts-expect-error Mixed inclusion and exclusion modes are rejected.
+void db.shopOrders.find({}, { projection: { customerId: 1, amount: 0 } })
+// @ts-expect-error Overlapping paths are rejected.
+void db.shopOrders.find({}, { projection: { shipping: 1, "shipping.postalCode": 1 } })
+// @ts-expect-error Nested array element projections are unsupported.
+void db.shopOrders.find({}, { projection: { "tags.0": 1 } })
+const computedProjection = (field: string) => ({ id: 0, [field]: 1 })
+// @ts-expect-error Computed projection keys do not preserve a safe result shape.
+void db.shopOrders.find({}, { projection: computedProjection("customerId") })
+const branchProjection = (includeExtra: boolean) =>
+  includeExtra ? ({ id: 0, amount: 1 } as const) : ({ id: 0, customerId: 1, typo: 1 } as const)
+// @ts-expect-error Every saved projection branch is checked for undeclared keys.
+void db.shopOrders.find({}, { projection: branchProjection(true) })
+const projectionOrders = collection("projection-orders", {
+  id: objectId("_id"),
+  customerId: string("customer_id"),
+  amount: number(),
+  shipping: object("shipping_address", { postalCode: string("postal_code") })
+    .nullable()
+    .optional(),
+  tags: array(string()),
+})
+const projectionDb = mongoshape(nativeDb, { schema: { projectionOrders } }).projectionOrders
+const wholeAddress = projectionDb.find({}, { projection: { id: 0, shipping: 1 } }).toArray()
+type WholeAddressRow = Awaited<typeof wholeAddress>[number]
+const wholeAddressExact: Equal<WholeAddressRow, { shipping?: { postalCode: string } | null }> = true
+void wholeAddressExact
+const postalOnly = await projectionDb.findOne(
+  {},
+  { projection: { id: 0, "shipping.postalCode": 1 } },
+)
+const postalOnlyExact: Equal<typeof postalOnly, { shipping?: { postalCode: string } } | null> = true
+void postalOnlyExact
+const wholeTags = await projectionDb.find({}, { projection: { id: 0, tags: 1 } }).toArray()
+const wholeTagsExact: Equal<typeof wholeTags, { tags: string[] }[]> = true
+void wholeTagsExact
+const nestedExcluded = await projectionDb
+  .find({}, { projection: { "shipping.postalCode": 0 } })
+  .toArray()
+const nestedExcludedExact: Equal<
+  (typeof nestedExcluded)[number],
+  { id: ObjectId; customerId: string; amount: number; shipping?: {} | null; tags: string[] }
+> = true
+void nestedExcludedExact
+// @ts-expect-error A nested exclusion removes the selected leaf from the row type.
+void nestedExcluded[0]!.shipping?.postalCode
+const requiredProjectionOrders = collection("projection-orders", {
+  id: objectId("_id"),
+  customerId: string("customer_id"),
+  amount: number(),
+  shipping: object("shipping_address", { postalCode: string("postal_code") }).nullable(),
+  tags: array(string()),
+})
+const requiredProjectionDb = mongoshape(nativeDb, {
+  schema: { requiredProjectionOrders },
+}).requiredProjectionOrders
+const requiredPostalOnly = await requiredProjectionDb.findOne(
+  {},
+  { projection: { id: 0, "shipping.postalCode": 1 } },
+)
+const requiredPostalOnlyExact: Equal<
+  typeof requiredPostalOnly,
+  { shipping?: { postalCode: string } } | null
+> = true
+void requiredPostalOnlyExact
+const aliasIdOrders = collection("alias-id-orders", {
+  key: objectId("_id"),
+  label: string("label_text"),
+})
+const aliasIdDb = mongoshape(nativeDb, { schema: { aliasIdOrders } }).aliasIdOrders
+const aliasIdRows = await aliasIdDb.find({}, { projection: { label: 1 } }).toArray()
+const aliasIdExact: Equal<typeof aliasIdRows, { key: ObjectId; label: string }[]> = true
+void aliasIdExact
+for await (const postalRow of projectionDb.find(
+  {},
+  { projection: { id: 0, "shipping.postalCode": 1 } },
+)) {
+  const postalRowExact: Equal<typeof postalRow, { shipping?: { postalCode: string } }> = true
+  void postalRowExact
+}
+// @ts-expect-error Whole address and a child path overlap.
+void projectionDb.find({}, { projection: { shipping: 1, "shipping.postalCode": 1 } })
+// @ts-expect-error Arrays can only be included or excluded whole.
+void projectionDb.find({}, { projection: { "tags.0": 1 } })
 // @ts-expect-error The result may be null before narrowing.
 void row.id
 if (row === null) throw new Error("unreachable")

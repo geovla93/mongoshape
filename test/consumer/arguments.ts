@@ -11,12 +11,11 @@ void bound.findOne({})
 void bound.findOne({ typo: true })
 // @ts-expect-error wrong field value
 void bound.findOne({ amount: "one" })
-// @ts-expect-error unsupported option
 void bound.findOne({ id }, { projection: { amount: 1 } })
 const savedFilter = { id, typo: true }
 // @ts-expect-error saved filter with an extra key
 void bound.findOne(savedFilter)
-const savedOptions = { session: client.startSession(), projection: { amount: 1 } }
+const savedOptions = { session: client.startSession(), projection: { amount: 1, typo: 1 } }
 // @ts-expect-error saved options with an extra key
 void bound.findOne({ id }, savedOptions)
 const validSavedFilter = { id, amount: 1 }
@@ -27,8 +26,7 @@ declare const branchFilter: { id: typeof id } | { id: typeof id; typo: true }
 void bound.findOne(branchFilter)
 declare const branchOptions:
   | { session: ReturnType<typeof client.startSession> }
-  | { session: ReturnType<typeof client.startSession>; projection: object }
-// @ts-expect-error Extra key on one saved options union member must be rejected.
+  | { session: ReturnType<typeof client.startSession>; projection: { amount: 1 } }
 void bound.findOne({ id }, branchOptions)
 // @ts-expect-error Explicit undefined is not omission when exact optional properties are enabled.
 void bound.findOne({ id }, { session: undefined })

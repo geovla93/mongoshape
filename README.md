@@ -127,6 +127,35 @@ for await (const order of customerOrders) {
 
 The array elements and iteration variables are full reads, and each returned document is validated before it is exposed. A malformed row rejects `toArray()` as a whole. Async iteration can yield earlier valid rows before it rejects.
 
+## Project a read
+
+Put a MongoDB inclusion or exclusion projection beside the session in the read options. Keep the ID by default; `id` can be excluded from an inclusion projection. Arrays are selected whole. The returned type contains only the selected fields, and result validation checks those fields before returning a row.
+
+```ts
+const customers = await db.shopOrders
+  .find({}, { projection: { id: 0, customerId: 1 } })
+  .toArray() // { customerId: string }[]
+
+const withoutAmount = await db.shopOrders.findOne({}, { projection: { amount: 0 } })
+// { id: ObjectId; customerId: string } | null
+
+function chooseField(field: "customerId" | "amount") {
+  return field === "customerId"
+    ? ({ id: 0, customerId: 1 } as const)
+    : ({ id: 0, amount: 1 } as const)
+}
+
+const chosen = await db.shopOrders.find({}, { projection: chooseField("amount") }).toArray()
+for (const row of chosen) {
+  if ("amount" in row) console.log(row.amount.toFixed(2))
+  else console.log(row.customerId.toUpperCase())
+}
+```
+
+Projections accept inline, saved and function-returned objects when their selected keys and `0`/`1` flags stay precise. Mixed modes, overlapping paths, array element paths, unknown keys, widened flags and broad annotations are rejected. Mutating a supplied projection after creating a lazy query does not change it.
+
+With a declared optional or nullable address, selecting the whole address keeps that optionality and nullability. Selecting only a postal code makes the projected parent optional and omits it when the stored parent is missing or null. Nested exclusions keep a null parent. Application paths such as `shipping.postalCode` are translated to the stored field names before the driver call.
+
 Keep database work inside the `try` block and use the client and bound database before `client.close()` runs in `finally`. MongoShape rejects an inherited unacknowledged write concern (`w: 0`) before preparing an insert. An acknowledged database override or an acknowledged transaction permits the write. Typed reads use standard driver BSON promotion for that operation. A safe BSON integer can be returned as a number even when the client uses `useBigInt64`. An integer that the driver decodes as a `Long` fails number validation. Direct driver reads keep the client's configured decoding behavior.
 
 ## Insert and read an order
