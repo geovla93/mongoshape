@@ -154,6 +154,28 @@ for (const row of chosen) {
 
 Projections accept inline, saved and function-returned objects when their selected keys and `0`/`1` flags stay precise. Mixed modes, overlapping paths, array element paths, unknown keys, widened flags and broad annotations are rejected. Mutating a supplied projection after creating a lazy query does not change it.
 
+## Sort and page a read
+
+Both `find` and `findOne` accept a sort over declared scalar fields. Sort keys use application names and keep the caller's order. Sort fields do not become part of the projected result. Only `find` accepts `skip` and `limit`; skip is a nonnegative integer and limit is a positive integer.
+
+```ts
+const customerPage = await db.shopOrders
+  .find({}, {
+    projection: { id: 0, customerId: 1 },
+    sort: { amount: -1, id: 1 },
+    skip: 20,
+    limit: 10,
+  })
+  .toArray() // { customerId: string }[]
+
+const firstCustomer = await db.shopOrders.findOne(
+  {},
+  { projection: { id: 0, customerId: 1 }, sort: { amount: -1, id: 1 } },
+)
+```
+
+MongoShape maps each sort path to its stored field name and adds no implicit tie-breaker. Include a unique field such as `id` when stable order among ties matters. Invalid sort paths, directions, empty sorts and page sizes fail before the driver is called.
+
 With a declared optional or nullable address, selecting the whole address keeps that optionality and nullability. Selecting only a postal code makes the projected parent optional and omits it when the stored parent is missing or null. Nested exclusions keep a null parent. Application paths such as `shipping.postalCode` are translated to the stored field names before the driver call.
 
 Keep database work inside the `try` block and use the client and bound database before `client.close()` runs in `finally`. MongoShape rejects an inherited unacknowledged write concern (`w: 0`) before preparing an insert. An acknowledged database override or an acknowledged transaction permits the write. Typed reads use standard driver BSON promotion for that operation. A safe BSON integer can be returned as a number even when the client uses `useBigInt64`. An integer that the driver decodes as a `Long` fails number validation. Direct driver reads keep the client's configured decoding behavior.

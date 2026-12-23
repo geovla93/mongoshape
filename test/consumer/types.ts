@@ -42,6 +42,48 @@ const fullFindOneWithEmptyOptions = await db.shopOrders.findOne({}, {})
 const fullFindOneEmptyOptionsExact: Equal<typeof fullFindOneWithEmptyOptions, Expected | null> =
   true
 void fullFindOneEmptyOptionsExact
+const projectedSortedRows = db.shopOrders
+  .find({}, { projection: { id: 0, customerId: 1 }, sort: { amount: -1, id: 1 } })
+  .toArray()
+const projectedSortedRowsExact: Equal<
+  Awaited<typeof projectedSortedRows>,
+  { customerId: string }[]
+> = true
+void projectedSortedRowsExact
+const sortedFirst = await db.shopOrders.findOne(
+  {},
+  { projection: { id: 0, amount: 1 }, sort: { id: 1 } },
+)
+const sortedFirstExact: Equal<typeof sortedFirst, { amount: number } | null> = true
+void sortedFirstExact
+const pagedCustomerRows = db.shopOrders
+  .find({}, { projection: { id: 0, customerId: 1 }, sort: { amount: -1 }, skip: 2, limit: 5 })
+  .toArray()
+const pagedCustomerRowsExact: Equal<
+  Awaited<typeof pagedCustomerRows>,
+  { customerId: string }[]
+> = true
+void pagedCustomerRowsExact
+const sortableAddress = collection("sortable-address", {
+  id: objectId("_id"),
+  amount: number(),
+  shipping: object({ postalCode: string("postal_code") }),
+  tags: array(string()),
+})
+const sortableAddressBound = mongoshape(nativeDb, { schema: { sortableAddress } }).sortableAddress
+void sortableAddressBound.find({}, { sort: { "shipping.postalCode": -1 } })
+// @ts-expect-error Sort fields do not become part of a projected row.
+void (await projectedSortedRows)[0]?.amount
+// @ts-expect-error Embedded documents cannot be sorted as scalar fields.
+void sortableAddressBound.find({}, { sort: { shipping: 1 } })
+// @ts-expect-error Array fields cannot be sorted as scalar fields.
+void sortableAddressBound.find({}, { sort: { tags: 1 } })
+// @ts-expect-error Sort directions are literal 1 or -1.
+void db.shopOrders.find({}, { sort: { amount: 0 } })
+// @ts-expect-error Sorting requires at least one path.
+void db.shopOrders.find({}, { sort: {} })
+// @ts-expect-error Sort directions are literal 1 or -1.
+void db.shopOrders.findOne({}, { sort: { amount: 0 } })
 const fullFindWithSession = db.shopOrders.find({}, { session: readSession }).toArray()
 const fullFindSessionExact: Equal<Awaited<typeof fullFindWithSession>, Expected[]> = true
 void fullFindSessionExact
@@ -940,7 +982,9 @@ void emptyLazyFindElement
 void db.shopOrders.find(undefined)
 // @ts-expect-error An explicit undefined filter remains invalid when options are supplied.
 void db.shopOrders.find(undefined, { session })
-// @ts-expect-error Find options reject keys outside the supported session option.
-void db.shopOrders.find({}, { session, limit: 1 })
+// @ts-expect-error Find rejects unknown sort paths.
+void db.shopOrders.find({}, { sort: { amount: -1, unknown: 1 } })
+// @ts-expect-error FindOne does not accept page options.
+void db.shopOrders.findOne({}, { skip: 1 })
 // @ts-expect-error Lazy result indexing remains unchecked.
 void (await lazyFindRows)[0].amount

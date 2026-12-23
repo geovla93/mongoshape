@@ -196,6 +196,136 @@ describe("installed application on a replica set", () => {
 
   afterEach(() => vi.restoreAllMocks())
 
+  it("sorts projected reads by mapped fields without adding a tie breaker", async () => {
+    const definition = api.collection("sorted_projected_orders", {
+      id: api.objectId("_id"),
+      customerId: api.string("customer_id"),
+      amount: api.number(),
+    })
+    const bound = api.mongoshape(first, { schema: { orders: definition } }).orders
+    const native = first.collection("sorted_projected_orders")
+    const ids = [new api.ObjectId(), new api.ObjectId(), new api.ObjectId()]
+    await native.insertMany([
+      { _id: ids[0], customer_id: "first", amount: 45 },
+      { _id: ids[1], customer_id: "second", amount: 45 },
+      { _id: ids[2], customer_id: "lower", amount: 30 },
+    ])
+
+    const page = await bound
+      .find({}, { projection: { id: 0, customerId: 1 }, sort: { amount: -1, id: 1 } })
+      .toArray()
+    expect(page).toHaveLength(3)
+    expect(page.map((row) => row.customerId)).toEqual(["first", "second", "lower"])
+    const findCommand = commands.find(
+      (event) => event.commandName === "find" && event.command.find === "sorted_projected_orders",
+    ).command
+    expect(findCommand.sort).toStrictEqual(
+      new Map([
+        ["amount", -1],
+        ["_id", 1],
+      ]),
+    )
+    expect(findCommand.projection).toStrictEqual({ _id: 0, customer_id: 1 })
+
+    const firstSorted = await bound.findOne(
+      {},
+      { projection: { id: 0, customerId: 1 }, sort: { amount: 1 } },
+    )
+    expect(firstSorted).toStrictEqual({ customerId: "lower" })
+    const findOneSort = commands
+      .filter(
+        (event) =>
+          event.commandName === "find" &&
+          event.command.find === "sorted_projected_orders" &&
+          event.command.sort,
+      )
+      .at(-1).command.sort
+    expect(findOneSort).toStrictEqual(new Map([["amount", 1]]))
+  })
+
+  it("maps nested sort paths and returns only the requested page", async () => {
+    const definition = api.collection("sorted_order_pages", {
+      id: api.objectId("_id"),
+      customerId: api.string("customer_id"),
+      amount: api.number("total_amount"),
+      shipping: api.object("shipping_address", {
+        postalCode: api.string("postal_code"),
+      }),
+    })
+    const bound = api.mongoshape(first, { schema: { orders: definition } }).orders
+    const native = first.collection("sorted_order_pages")
+    await native.insertMany([
+      {
+        _id: new api.ObjectId("000000000000000000000001"),
+        customer_id: "second",
+        total_amount: 45,
+        shipping_address: { postal_code: "10558" },
+      },
+      {
+        _id: new api.ObjectId("000000000000000000000002"),
+        customer_id: "first",
+        total_amount: 45,
+        shipping_address: { postal_code: "10431" },
+      },
+      {
+        _id: new api.ObjectId("000000000000000000000003"),
+        customer_id: "lower",
+        total_amount: 30,
+        shipping_address: { postal_code: "10671" },
+      },
+    ])
+
+    const sort = { amount: -1, id: 1 }
+    const query = bound.find({}, { projection: { id: 0, customerId: 1 }, sort, skip: 1, limit: 1 })
+    sort.amount = 1
+    sort.shipping = 1
+    expect(await query.toArray()).toStrictEqual([{ customerId: "first" }])
+    expect(await bound.find({}, { skip: 8, limit: 2 }).toArray()).toStrictEqual([])
+
+    await bound.find({}, { sort: { "shipping.postalCode": 1 } }).toArray()
+    const nestedSort = commands
+      .filter(
+        (event) => event.commandName === "find" && event.command.find === "sorted_order_pages",
+      )
+      .at(-1).command.sort
+    expect(nestedSort).toStrictEqual(new Map([["shipping_address.postal_code", 1]]))
+  })
+
+  it("rejects malformed sorts and page sizes before driver work", async () => {
+    const definition = api.collection("invalid_order_pages", {
+      id: api.objectId("_id"),
+      amount: api.number(),
+      shipping: api.object("shipping_address", { postalCode: api.string("postal_code") }),
+      tags: api.array(api.string()),
+    })
+    const bound = api.mongoshape(first, { schema: { orders: definition } }).orders
+    const find = vi.spyOn(api.Collection.prototype, "find")
+    const findOne = vi.spyOn(api.Collection.prototype, "findOne")
+    for (const options of [
+      { sort: {} },
+      { sort: { amount: 0 } },
+      { sort: { unknown: 1 } },
+      { sort: { shipping: 1 } },
+      { sort: { tags: 1 } },
+      { skip: -1 },
+      { skip: 1.5 },
+      { limit: 0 },
+      { limit: -1 },
+      { limit: 1.5 },
+    ]) {
+      expect(() => bound.find({}, options)).toThrow(api.MongoShapeValidationError)
+      await expect(bound.findOne({}, options)).rejects.toBeInstanceOf(api.MongoShapeValidationError)
+    }
+    await expect(bound.findOne({}, { skip: 1 })).rejects.toBeInstanceOf(
+      api.MongoShapeValidationError,
+    )
+    await expect(bound.findOne({}, { limit: 1 })).rejects.toBeInstanceOf(
+      api.MongoShapeValidationError,
+    )
+    expect(find).not.toHaveBeenCalled()
+    expect(findOne).not.toHaveBeenCalled()
+  })
+
   it("maps reusable scalar filters, preserves lazy captures and agrees with direct driver results", async () => {
     const definition = api.collection("scalar_filters", {
       id: api.objectId("_id"),
@@ -1268,7 +1398,7 @@ describe("installed application on a replica set", () => {
     expect(() => bound.find(undefined)).toThrow(api.MongoShapeValidationError)
     expect(() => bound.find(undefined, {})).toThrow(api.MongoShapeValidationError)
     expect(() => bound.find({}, { session: {} })).toThrow(api.MongoShapeValidationError)
-    expect(() => bound.find({}, { limit: 1 })).toThrow(api.MongoShapeValidationError)
+    expect(() => bound.find({}, { limit: 0 })).toThrow(api.MongoShapeValidationError)
     expect(find).not.toHaveBeenCalled()
   })
 
