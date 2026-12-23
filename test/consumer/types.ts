@@ -56,6 +56,25 @@ const paidTotals = reportOrdersBound
     total: { $sum: "$amount" },
   })
 const qualifyingPaidTotals = paidTotals.match({ total: { $gte: 100 } })
+const rankedPaidTotals = paidTotals
+  .sort({ total: -1, _id: 1 })
+  .skip(1)
+  .limit(10)
+  .project({ _id: 0, customerId: "$_id", total: 1 })
+const rankedRows = rankedPaidTotals.toArray()
+const rankedRowsExact: Equal<
+  Awaited<typeof rankedRows>,
+  { customerId: string; total: number }[]
+> = true
+void rankedRowsExact
+void paidTotals.sort({ total: 1 })
+void paidTotals.skip(0).limit(1)
+// @ts-expect-error sort requires at least one current scalar path.
+void paidTotals.sort({})
+// @ts-expect-error sort rejects fields removed by an earlier stage.
+void rankedPaidTotals.sort({ _id: 1 })
+// @ts-expect-error sort directions are limited to 1 and -1.
+void paidTotals.sort({ total: 0 })
 const qualifyingRows = qualifyingPaidTotals.toArray()
 const qualifyingRowsExact: Equal<
   Awaited<typeof qualifyingRows>,
@@ -640,6 +659,9 @@ const projectionOrders = collection("projection-orders", {
   tags: array(string()),
 })
 const projectionDb = mongoshape(nativeDb, { schema: { projectionOrders } }).projectionOrders
+void projectionDb.aggregate().sort({ "shipping.postalCode": -1 })
+// @ts-expect-error Sort accepts scalar paths and rejects whole documents.
+void projectionDb.aggregate().sort({ shipping: 1 })
 const wholeAddress = projectionDb.find({}, { projection: { id: 0, shipping: 1 } }).toArray()
 type WholeAddressRow = Awaited<typeof wholeAddress>[number]
 const wholeAddressExact: Equal<WholeAddressRow, { shipping?: { postalCode: string } | null }> = true
@@ -1478,6 +1500,13 @@ const renamedPaidRowsExact: Equal<
   { customerId: string; total: number }[]
 > = true
 void renamedPaidRowsExact
+async function assertRankedIterationType() {
+  for await (const row of rankedPaidTotals) {
+    const rowExact: Equal<typeof row, { customerId: string; total: number }> = true
+    void rowExact
+  }
+}
+void assertRankedIterationType
 const idOnlyAggregateRows = qualifyingPaidTotals.project({ _id: 1 }).toArray()
 const idOnlyAggregateRowsExact: Equal<Awaited<typeof idOnlyAggregateRows>, { _id: string }[]> = true
 void idOnlyAggregateRowsExact
@@ -1533,6 +1562,9 @@ const totalSelectionByBranch = (includeTotal: boolean) =>
   includeTotal
     ? ({ _id: 0, customerId: "$_id", total: 1 } as const)
     : ({ _id: 0, customerId: "$_id" } as const)
+void qualifyingPaidTotals.project(totalSelectionByBranch(true)).sort({ customerId: 1 })
+// @ts-expect-error Sort must be valid in every visible projection alternative.
+void qualifyingPaidTotals.project(totalSelectionByBranch(true)).sort({ total: 1 })
 const firstCustomerProjection = qualifyingPaidTotals.project(totalSelectionByBranch(true))
 const secondCustomerProjection = firstCustomerProjection.project({ customerId: 1 })
 const secondCustomerRows = secondCustomerProjection.toArray()

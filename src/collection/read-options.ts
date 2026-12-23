@@ -163,10 +163,10 @@ function validatePageSize(
   return value
 }
 
-function mapSort(
+export function mapSort(
   fields: FieldShape,
   value: unknown,
-  operation: "find" | "findOne",
+  operation: "find" | "findOne" | "aggregate",
 ): Map<string, 1 | -1> {
   if (!plainRecord(value))
     return inputError(
@@ -178,12 +178,22 @@ function mapSort(
       operation,
     )
   const mapped = new Map<string, 1 | -1>()
-  if (ownKeys(value).length === 0)
+  const sortWidth = ownKeys(value).length
+  if (sortWidth === 0)
     inputError(
       "sort",
       "emptySort",
       "one or more scalar field paths",
       "object",
+      undefined,
+      operation,
+    )
+  if (operation === "aggregate" && sortWidth > 32)
+    inputError(
+      "sort",
+      "invalidSortWidth",
+      "1 to 32 sort paths",
+      `${sortWidth} paths`,
       undefined,
       operation,
     )

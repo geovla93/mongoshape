@@ -214,6 +214,15 @@ const rows = await qualifying.toArray() // { _id: string, total: number }[]
 
 The saved pipeline is lazy. Each `toArray()` call or `for await` loop runs it with a fresh cursor, forwards its session and validates only the final rows before exposing them. Breaking from async iteration closes the cursor. Stage arguments are checked synchronously and captured when each method is called. A numeric `$sum` ignores missing, null and nonnumeric stored values, so a valid returned total does not prove that every source amount was valid.
 
+Use `sort` for one to 32 distinct current scalar paths, with each direction set to `1` or `-1`. `skip` accepts a nonnegative safe integer and `limit` a positive safe integer. Paging can follow a sort or run on its own; MongoShape does not add an implicit tie-breaker. Each stage returns another pipeline branch, so the same totals can feed both a qualifying report and a ranked report:
+
+```ts
+const leaders = totals.sort({ total: -1, _id: 1 }).limit(10)
+const laterPage = totals.sort({ total: -1, _id: 1 }).skip(10).limit(10)
+```
+
+Sorting after a projection uses the output field name literally, including a renamed field such as `customerId`.
+
 Group by a scalar field reference or use `null` to combine all incoming rows. If the field or a parent is optional or nullable, missing and null values share a group with `_id: null`. `$count: {}` counts every row, including those skipped by `$sum`. A Decimal128 sum requires the field and all its parents to be required and non-nullable. JavaScript numbers cannot represent every integer above `Number.MAX_SAFE_INTEGER` exactly, and floating-point sums can round. MongoShape rejects a returned BSON `Long` for numeric totals or counts, and rejects a plain number such as `0` when a Decimal128 result is expected.
 
 This example combines all qualifying customer rows into one summary with their total and count.

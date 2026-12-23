@@ -11,6 +11,7 @@ import { bsonReadOptions, validateStoredDocument } from "./document.js"
 import { resolveFieldPath, type FieldAtPath, type ScalarFieldPath } from "./field-path.js"
 import { mapFilter, type ExactFilter, type Filter } from "./filter.js"
 import { mapProjection } from "./projection.js"
+import { mapSort } from "./read-options.js"
 import { validatedCursorRows } from "./cursor.js"
 import {
   actualKind,
@@ -28,6 +29,22 @@ type ScalarPathEveryBranch<S extends FieldShape> = {
     : P
 }[ScalarFieldPath<S>]
 type Ref<S extends FieldShape> = `$${ScalarPathEveryBranch<S>}`
+type SortArgument<S extends FieldShape> = {
+  readonly [P in ScalarPathEveryBranch<S>]?: 1 | -1
+}
+type ValidSortArgument<S extends FieldShape, A> = A extends object
+  ? keyof A extends never
+    ? never
+    : string extends keyof A
+      ? never
+      : {
+          [K in keyof A]: K extends ScalarPathEveryBranch<S>
+            ? A[K] extends 1 | -1
+              ? A[K]
+              : never
+            : never
+        }
+  : never
 type SumPath<S extends FieldShape> = {
   [P in ScalarPathEveryBranch<S>]: FieldAtPath<S, P> extends {
     readonly kind: "number" | "decimal128"
@@ -362,6 +379,11 @@ export interface AggregateQuery<S extends FieldShape> extends AsyncIterable<Docu
   group<const A>(
     specification: A & NoInfer<GroupArgumentValid<S, A>> & NoInfer<GroupEveryBranch<S, A>>,
   ): AggregateQuery<GroupShape<S, A>>
+  sort<const A extends SortArgument<S>>(
+    specification: A & NoInfer<ValidSortArgument<S, A>>,
+  ): AggregateQuery<S>
+  skip(count: number): AggregateQuery<S>
+  limit(count: number): AggregateQuery<S>
   project<const A>(
     specification: A & NoInfer<ProjectionArg<S, A>>,
   ): AggregateQuery<PipelineProjectShape<S, A>>
@@ -650,6 +672,80 @@ export function createAggregate<S extends FieldShape>(
             )
         }
         return append({ $group: mapped }, Object.freeze(output))
+      },
+      sort(specification: Record<string, unknown>) {
+        if (arguments.length > 1)
+          inputError(
+            "arguments",
+            "unsupportedArguments",
+            "one sort specification",
+            "extra arguments",
+            undefined,
+            "aggregate",
+          )
+        if (!plainRecord(specification))
+          inputError(
+            "sort",
+            "invalidSort",
+            "plain object",
+            actualKind(specification),
+            undefined,
+            "aggregate",
+          )
+        const snapshot = ownDataSnapshot(
+          specification,
+          "aggregate",
+          "sort",
+          "input",
+          undefined,
+          fields,
+        )
+        const mapped: Record<string, 1 | -1> = {}
+        for (const [path, direction] of mapSort(fields, snapshot, "aggregate"))
+          defineOwn(mapped, path, direction)
+        return append({ $sort: mapped })
+      },
+      skip(count: number) {
+        if (arguments.length > 1)
+          inputError(
+            "arguments",
+            "unsupportedArguments",
+            "one skip count",
+            "extra arguments",
+            undefined,
+            "aggregate",
+          )
+        if (!Number.isSafeInteger(count) || count < 0)
+          inputError(
+            "skip",
+            "invalidSkip",
+            "nonnegative safe integer",
+            actualKind(count),
+            undefined,
+            "aggregate",
+          )
+        return append({ $skip: count })
+      },
+      limit(count: number) {
+        if (arguments.length > 1)
+          inputError(
+            "arguments",
+            "unsupportedArguments",
+            "one limit count",
+            "extra arguments",
+            undefined,
+            "aggregate",
+          )
+        if (!Number.isSafeInteger(count) || count < 1)
+          inputError(
+            "limit",
+            "invalidLimit",
+            "positive safe integer",
+            actualKind(count),
+            undefined,
+            "aggregate",
+          )
+        return append({ $limit: count })
       },
       project(specification: Record<string, unknown>) {
         if (arguments.length > 1)

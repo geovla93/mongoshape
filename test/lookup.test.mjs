@@ -82,6 +82,8 @@ it("offers each aggregation row shape and diagnoses a discarded field at its use
     'const totals = bound.aggregate().match({ status: "paid" }).group({ _id: "$customerId", total: { $sum: "$amount" } })',
     'const summary = totals.group({ _id: null, sum: { $sum: "$total" }, customers: { $count: {} } })',
     'const renamed = totals.project({ _id: 0, customerId: "$_id" })',
+    "totals.sort({  total: 1 })",
+    "renamed.sort({  customerId: 1 })",
     'const destination = bound.aggregate().project({ id: 0, destination: "$shipping" })',
     "const repeatedDestination = destination.project({ destination: 1 })",
     "bound.aggregate().match({  })",
@@ -157,6 +159,45 @@ it("offers each aggregation row shape and diagnoses a discarded field at its use
     expect(sourceCompletions).toEqual(
       expect.arrayContaining(["id", "customerId", "amount", "status"]),
     )
+    const sortCompletionSource = source.replace("totals.sort({  total: 1 })", "totals.sort({  })")
+    const sortCompletionHost = {
+      ...host,
+      getScriptSnapshot: (name) =>
+        name === fileName
+          ? ts.ScriptSnapshot.fromString(sortCompletionSource)
+          : ts.sys.fileExists(name)
+            ? ts.ScriptSnapshot.fromString(ts.sys.readFile(name))
+            : undefined,
+    }
+    const sortCompletionService = ts.createLanguageService(sortCompletionHost)
+    const sortPosition = sortCompletionSource.indexOf("totals.sort({") + "totals.sort({  ".length
+    const sortCompletions =
+      sortCompletionService
+        .getCompletionsAtPosition(fileName, sortPosition, {})
+        ?.entries.map((entry) => entry.name) ?? []
+    expect(sortCompletions).toEqual(expect.arrayContaining(["_id", "total"]))
+    expect(sortCompletions).not.toContain("status")
+    const renamedSortCompletionSource = sortCompletionSource.replace(
+      "renamed.sort({  customerId: 1 })",
+      "renamed.sort({  })",
+    )
+    const renamedSortCompletionService = ts.createLanguageService({
+      ...sortCompletionHost,
+      getScriptSnapshot: (name) =>
+        name === fileName
+          ? ts.ScriptSnapshot.fromString(renamedSortCompletionSource)
+          : ts.sys.fileExists(name)
+            ? ts.ScriptSnapshot.fromString(ts.sys.readFile(name))
+            : undefined,
+    })
+    const renamedSortPosition =
+      renamedSortCompletionSource.indexOf("renamed.sort({") + "renamed.sort({  ".length
+    const renamedSortCompletions =
+      renamedSortCompletionService
+        .getCompletionsAtPosition(fileName, renamedSortPosition, {})
+        ?.entries.map((entry) => entry.name) ?? []
+    expect(renamedSortCompletions).toContain("customerId")
+    expect(renamedSortCompletions).not.toContain("_id")
 
     const program = ts.createProgram([fileName], parsed.options)
     const diagnostics = ts.getPreEmitDiagnostics(program)
@@ -5043,6 +5084,163 @@ describe("installed application on a replica set", () => {
         .collection("empty_pipeline_reports")
         .drop()
         .catch(() => undefined)
+    }
+  })
+
+  it("sorts, pages and consumes independent aggregate branches", async () => {
+    const definition = api.collection("ranked_branch_orders", {
+      id: api.objectId("_id"),
+      customerId: api.string("customer_id"),
+      amount: api.number(),
+      status: api.oneOf(["open", "paid"]),
+      shipping: api.object({ postalCode: api.string("postal_code") }).optional(),
+    })
+    const native = first.collection("ranked_branch_orders")
+    await native.insertMany([
+      { _id: new api.ObjectId(), customer_id: "c1", amount: 65, status: "paid" },
+      { _id: new api.ObjectId(), customer_id: "c1", amount: 45, status: "paid" },
+      { _id: new api.ObjectId(), customer_id: "c2", amount: 65, status: "paid" },
+      { _id: new api.ObjectId(), customer_id: "c2", amount: 45, status: "open" },
+    ])
+    const session = client.startSession()
+    const bound = api.mongoshape(first, { schema: { orders: definition } }).orders
+    const totals = bound
+      .aggregate({ session })
+      .match({ status: "paid" })
+      .group({ _id: "$customerId", total: { $sum: "$amount" } })
+    const qualifying = totals.match({ total: { $gte: 100 } })
+    const ranking = { total: -1, _id: 1 }
+    const ranked = totals
+      .sort(ranking)
+      .sort({ total: -1 })
+      .limit(10)
+      .project({ _id: 0, customerId: "$_id", total: 1 })
+    const paged = totals
+      .sort({ total: -1, _id: 1 })
+      .skip(1)
+      .limit(10)
+      .project({ _id: 0, customerId: "$_id", total: 1 })
+    ranking.total = 1
+    const aggregate = vi.spyOn(api.Collection.prototype, "aggregate")
+    const commandStart = commands.length
+    try {
+      await expect(qualifying.toArray()).resolves.toStrictEqual([{ _id: "c1", total: 110 }])
+      await expect(ranked.toArray()).resolves.toStrictEqual([
+        { customerId: "c1", total: 110 },
+        { customerId: "c2", total: 65 },
+      ])
+      const sourceRows = []
+      for await (const row of totals) sourceRows.push(row)
+      expect(sourceRows).toHaveLength(2)
+      expect(sourceRows).toEqual(
+        expect.arrayContaining([
+          { _id: "c1", total: 110 },
+          { _id: "c2", total: 65 },
+        ]),
+      )
+      await expect(totals.toArray()).resolves.toHaveLength(2)
+      const rankedAsyncRows = []
+      for await (const row of ranked) rankedAsyncRows.push(row)
+      expect(rankedAsyncRows).toStrictEqual([
+        { customerId: "c1", total: 110 },
+        { customerId: "c2", total: 65 },
+      ])
+      const qualifyingAsyncRows = []
+      for await (const row of qualifying) qualifyingAsyncRows.push(row)
+      expect(qualifyingAsyncRows).toStrictEqual([{ _id: "c1", total: 110 }])
+      await expect(paged.toArray()).resolves.toStrictEqual([{ customerId: "c2", total: 65 }])
+      await expect(ranked.sort({ customerId: 1 }).toArray()).resolves.toStrictEqual([
+        { customerId: "c1", total: 110 },
+        { customerId: "c2", total: 65 },
+      ])
+      expect(aggregate.mock.calls[0]?.[0]).toStrictEqual([
+        { $match: { status: "paid" } },
+        { $group: { _id: "$customer_id", total: { $sum: "$amount" } } },
+        { $match: { total: { $gte: 100 } } },
+      ])
+      expect(aggregate.mock.calls[1]?.[0]).toStrictEqual([
+        { $match: { status: "paid" } },
+        { $group: { _id: "$customer_id", total: { $sum: "$amount" } } },
+        { $sort: { total: -1, _id: 1 } },
+        { $sort: { total: -1 } },
+        { $limit: 10 },
+        { $project: { _id: 0, customerId: "$_id", total: 1 } },
+      ])
+      expect(aggregate.mock.calls[2]?.[0]).toStrictEqual([
+        { $match: { status: "paid" } },
+        { $group: { _id: "$customer_id", total: { $sum: "$amount" } } },
+      ])
+      expect(aggregate.mock.calls[6]?.[0]).toStrictEqual([
+        { $match: { status: "paid" } },
+        { $group: { _id: "$customer_id", total: { $sum: "$amount" } } },
+        { $sort: { total: -1, _id: 1 } },
+        { $skip: 1 },
+        { $limit: 10 },
+        { $project: { _id: 0, customerId: "$_id", total: 1 } },
+      ])
+      expect(aggregate.mock.calls[7]?.[0].at(-1)).toStrictEqual({ $sort: { customerId: 1 } })
+      expect(aggregate.mock.calls.every((call) => call[1]?.session === session)).toBe(true)
+      const rankedCommand = commands
+        .slice(commandStart)
+        .find(
+          (event) =>
+            event.commandName === "aggregate" &&
+            event.command.aggregate === "ranked_branch_orders" &&
+            event.command.pipeline.some((stage) => stage.$project),
+        )
+      expect(rankedCommand?.command.pipeline).toStrictEqual([
+        { $match: { status: "paid" } },
+        { $group: { _id: "$customer_id", total: { $sum: "$amount" } } },
+        { $sort: { total: -1, _id: 1 } },
+        { $sort: { total: -1 } },
+        { $limit: 10 },
+        { $project: { _id: 0, customerId: "$_id", total: 1 } },
+      ])
+      expect(() => totals.sort({})).toThrow(api.MongoShapeValidationError)
+      expect(() => totals.sort({ status: 1 })).toThrow(api.MongoShapeValidationError)
+      expect(() => totals.sort({ total: 0 })).toThrow(api.MongoShapeValidationError)
+      expect(() => totals.skip(-1)).toThrow(api.MongoShapeValidationError)
+      expect(() => totals.skip(Number.MAX_SAFE_INTEGER + 1)).toThrow(api.MongoShapeValidationError)
+      expect(() => totals.limit(0)).toThrow(api.MongoShapeValidationError)
+      expect(() => totals.limit(1.5)).toThrow(api.MongoShapeValidationError)
+      const tooWideSort = Object.fromEntries(
+        Array.from({ length: 33 }, (_, index) => [`field${index}`, 1]),
+      )
+      expect(() => totals.sort(tooWideSort)).toThrow(api.MongoShapeValidationError)
+      const wideFields = Object.fromEntries(
+        Array.from({ length: 32 }, (_, index) => [`field${index}`, api.number()]),
+      )
+      const wideSort = Object.fromEntries(
+        Array.from({ length: 32 }, (_, index) => [`field${index}`, index % 2 === 0 ? 1 : -1]),
+      )
+      const wideDefinition = api.collection("ranked_branch_wide_sort", {
+        id: api.objectId("_id"),
+        ...wideFields,
+      })
+      const wideNative = first.collection("ranked_branch_wide_sort")
+      const wideDocument = Object.fromEntries(
+        Array.from({ length: 32 }, (_, index) => [`field${index}`, index]),
+      )
+      await wideNative.insertOne({ _id: new api.ObjectId(), ...wideDocument })
+      const wideBound = api.mongoshape(first, { schema: { values: wideDefinition } }).values
+      await expect(
+        wideBound.aggregate({ session }).sort(wideSort).limit(1).toArray(),
+      ).resolves.toHaveLength(1)
+      const nestedCommandStart = commands.length
+      await bound.aggregate({ session }).sort({ "shipping.postalCode": 1 }).toArray()
+      const nestedCommand = commands
+        .slice(nestedCommandStart)
+        .find(
+          (event) =>
+            event.commandName === "aggregate" && event.command.aggregate === "ranked_branch_orders",
+        )
+      expect(nestedCommand?.command.pipeline).toContainEqual({
+        $sort: { "shipping.postal_code": 1 },
+      })
+      expect(aggregate).toHaveBeenCalledTimes(10)
+    } finally {
+      aggregate.mockRestore()
+      await session.endSession()
     }
   })
 
