@@ -4,9 +4,9 @@ The package gives TypeScript applications a way to work with MongoDB collections
 
 ## Language
 
-**Collection**
+**MongoDB collection**
 
-A named group of **Documents** in a MongoDB database. An application targets a collection when it reads or writes data.
+A named group of **Documents** stored in a MongoDB database.
 
 **Document**
 
@@ -16,15 +16,15 @@ _Avoid_ calling a document a model instance.
 
 **Collection definition**
 
-The application's single description of the fields and values it expects in a **Collection**. It describes the common structure behind reads, writes and queries, even when those operations use different subsets of fields.
+The application's single description of the fields and values it expects in a **MongoDB collection**. It describes the common structure behind reads, writes and queries, even when those operations use different subsets of fields.
 
 **Database schema**
 
-The application's set of **Collection definitions**, each named for use in the application. For example, `shopOrders` can refer to the **Collection** stored as `orders`.
+The application's set of **Collection definitions**, each named for use in the application. For example, `shopOrders` can refer to the **MongoDB collection** named `orders`.
 
-**Bound collection**
+**Collection**
 
-A **Collection definition** paired with a particular database. The same **Database schema** can describe the orders in two databases, each with its own bound collection.
+A **Collection definition** paired with a particular database. An application uses a **Collection** to read and write **Documents**. The same **Database schema** can describe orders in two databases, each with its own **Collection**.
 
 **Field name mapping**
 

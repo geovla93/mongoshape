@@ -1,0 +1,240 @@
+import type { ClientSession } from "mongodb"
+import type { FieldShape } from "../field-model.js"
+import type { KeysOfUnion, ValuesAtKey } from "./constraints.js"
+import { fieldEntries, resolveFieldPath, type ScalarFieldPath } from "./field-path.js"
+import { mapFilter, type Filter } from "./filter.js"
+import { mapProjection, type Projection, type ProjectionOptionConstraint } from "./projection.js"
+import {
+  actualKind,
+  inputError,
+  plainRecord,
+  ownKeys,
+  readOptionValues,
+  validateSessionOptions,
+  type SessionOptions,
+} from "./validation.js"
+
+type OperationOptions<S extends FieldShape, P extends Projection<S> = Projection<S>> = {
+  readonly session?: ClientSession
+  readonly projection?: P
+}
+type Sort<S extends FieldShape> = Partial<Record<ScalarFieldPath<S>, 1 | -1>>
+
+export type FindOneOptions<S extends FieldShape, P extends Projection<S> = Projection<S>> = {
+  readonly session?: ClientSession
+  readonly projection?: P
+  readonly sort?: Sort<S>
+}
+
+export type FindOptions<
+  S extends FieldShape,
+  P extends Projection<S> = Projection<S>,
+> = FindOneOptions<S, P> & {
+  readonly skip?: number
+  readonly limit?: number
+}
+type SortOptionConstraint<Option, S extends FieldShape> = false extends (
+  Option extends unknown ? SortValueValid<ValuesAtKey<Option, "sort">, S> : never
+)
+  ? never
+  : unknown
+type SortValueValid<SortArg, S extends FieldShape> = [Exclude<SortArg, undefined>] extends [never]
+  ? true
+  : false extends (
+        Exclude<SortArg, undefined> extends infer Alternative
+          ? Alternative extends object
+            ? {} extends Alternative
+              ? false
+              : Exclude<keyof Alternative, ScalarFieldPath<S>> extends never
+                ? Exclude<Alternative[keyof Alternative], 1 | -1 | undefined> extends never
+                  ? true
+                  : false
+                : false
+            : false
+          : never
+      )
+    ? false
+    : true
+type PageSizeLiteralValid<Value, Minimum extends 0 | 1> = [Exclude<Value, undefined>] extends [
+  never,
+]
+  ? true
+  : number extends Exclude<Value, undefined>
+    ? true
+    : Exclude<Value, undefined> extends number
+      ? Extract<
+          `${Exclude<Value, undefined>}`,
+          `${number}.${number}` | `-${string}` | `${string}e-${string}` | `${string}E-${string}`
+        > extends never
+        ? Minimum extends 1
+          ? 0 extends Exclude<Value, undefined>
+            ? false
+            : true
+          : true
+        : false
+      : false
+type PageSizeOptionConstraint<Option> = false extends (
+  Option extends unknown
+    ? PageSizeLiteralValid<ValuesAtKey<Option, "skip">, 0> extends true
+      ? PageSizeLiteralValid<ValuesAtKey<Option, "limit">, 1>
+      : false
+    : never
+)
+  ? never
+  : unknown
+
+export type ExactOptions<
+  Args,
+  Allowed = OperationOptions<FieldShape>,
+  S extends FieldShape = FieldShape,
+> = Args extends []
+  ? []
+  : Args extends [infer Option]
+    ? [
+        Option &
+          Allowed &
+          Record<Exclude<KeysOfUnion<Option>, keyof Allowed>, never> &
+          ProjectionOptionConstraint<Option, S> &
+          SortOptionConstraint<Option, S> &
+          PageSizeOptionConstraint<Option>,
+      ]
+    : never
+
+export function validateReadOptions(
+  options: FindOptions<FieldShape> | undefined,
+  fields: FieldShape,
+  operation: "find" | "findOne",
+): {
+  driverOptions: {
+    session?: ClientSession
+    projection?: Record<string, 0 | 1>
+    sort?: Map<string, 1 | -1>
+    skip?: number
+    limit?: number
+  }
+  selectedFields: FieldShape
+} {
+  const values = readOptionValues(options, operation, [
+    "session",
+    "projection",
+    "sort",
+    ...(operation === "find" ? ["skip", "limit"] : []),
+  ])
+  if (values === undefined) return { driverOptions: {}, selectedFields: fields }
+  const session = values.session as ClientSession | undefined
+  const projection = Object.hasOwn(values, "projection")
+    ? mapProjection(fields, values.projection, operation)
+    : undefined
+  const sort = Object.hasOwn(values, "sort") ? mapSort(fields, values.sort, operation) : undefined
+  const skip = Object.hasOwn(values, "skip")
+    ? validatePageSize(values.skip, "skip", operation, 0)
+    : undefined
+  const limit = Object.hasOwn(values, "limit")
+    ? validatePageSize(values.limit, "limit", operation, 1)
+    : undefined
+  return {
+    driverOptions: {
+      ...(session ? { session } : {}),
+      ...(projection ? { projection: projection.stored } : {}),
+      ...(sort ? { sort } : {}),
+      ...(skip === undefined ? {} : { skip }),
+      ...(limit === undefined ? {} : { limit }),
+    },
+    selectedFields: projection?.selectedFields ?? fields,
+  }
+}
+
+function validatePageSize(
+  value: unknown,
+  path: "skip" | "limit",
+  operation: "find" | "findOne",
+  minimum: number,
+): number {
+  if (typeof value !== "number" || !Number.isInteger(value) || value < minimum) {
+    return inputError(
+      path,
+      "invalidPageSize",
+      minimum === 0 ? "nonnegative integer" : "positive integer",
+      actualKind(value),
+      undefined,
+      operation,
+    )
+  }
+  return value
+}
+
+function mapSort(
+  fields: FieldShape,
+  value: unknown,
+  operation: "find" | "findOne",
+): Map<string, 1 | -1> {
+  if (!plainRecord(value))
+    return inputError(
+      "sort",
+      "invalidSort",
+      "plain object",
+      actualKind(value),
+      undefined,
+      operation,
+    )
+  const mapped = new Map<string, 1 | -1>()
+  if (ownKeys(value).length === 0)
+    inputError(
+      "sort",
+      "emptySort",
+      "one or more scalar field paths",
+      "object",
+      undefined,
+      operation,
+    )
+  for (const [path, direction] of fieldEntries(
+    value,
+    operation,
+    "sort",
+    undefined,
+    fields,
+    "invalidSort",
+  )) {
+    const resolved = resolveFieldPath(
+      fields,
+      path,
+      operation,
+      `sort.${path}`,
+      "string",
+      "unsupportedSort",
+    )
+    if (resolved.field.kind === "object" || resolved.field.kind === "array")
+      inputError(
+        `sort.${path}`,
+        "unsupportedSort",
+        "scalar field path",
+        resolved.field.kind,
+        resolved.storedPath === path ? undefined : resolved.storedPath,
+        operation,
+      )
+    if (direction !== 1 && direction !== -1)
+      inputError(
+        `sort.${path}`,
+        "invalidSortDirection",
+        "1 or -1",
+        actualKind(direction),
+        resolved.storedPath === path ? undefined : resolved.storedPath,
+        operation,
+      )
+    mapped.set(resolved.storedPath, direction as 1 | -1)
+  }
+  return mapped
+}
+
+export function prepareFilteredRead(
+  fields: FieldShape,
+  filter: Filter<FieldShape>,
+  options: SessionOptions | undefined,
+  operation: "countDocuments" | "distinct",
+): { session: ClientSession | undefined; mappedFilter: Record<string, unknown> } {
+  if (!plainRecord(filter))
+    inputError("filter", "invalidFilter", "plain object", actualKind(filter), undefined, operation)
+  const session = validateSessionOptions(options, operation)
+  const mappedFilter = mapFilter(fields, filter, operation, false)
+  return { session, mappedFilter }
+}

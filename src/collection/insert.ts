@@ -1,0 +1,247 @@
+import { ObjectId } from "mongodb"
+import { matchesField, type FieldShape, type InsertDocument } from "../field-model.js"
+import type { ExactUnion, InvalidExactAlternative } from "./constraints.js"
+import { cloneScalarValue, validateStoredDocument } from "./document.js"
+import { joinPath } from "./field-path.js"
+import {
+  MongoShapeValidationError,
+  actualKind,
+  inputError,
+  withBatchRowIndex,
+  typeMismatch,
+  plainRecord,
+  arrayItems,
+  ownDataSnapshot,
+} from "./validation.js"
+
+export type ValidInsertBatch<I extends readonly unknown[], S extends FieldShape> = [
+  I[number],
+] extends [never]
+  ? never
+  : [I[number]] extends [InsertDocument<S>]
+    ? [InvalidExactAlternative<I[number], InsertDocument<S>>] extends [never]
+      ? readonly ExactUnion<I[number], InsertDocument<S>>[]
+      : never
+    : never
+
+function preflightValue(
+  field: FieldShape[string],
+  value: unknown,
+  path: string,
+  stored: string,
+  operation: string,
+  phase: "input" | "default",
+): unknown {
+  if (value === null && field.isNullable) return null
+  if (field.kind === "object" && field.children) {
+    if (!plainRecord(value))
+      throw typeMismatch(operation, phase, path, stored, "object", actualKind(value))
+    return preflightDocument(field.children, value, operation, phase, path, stored)
+  }
+  if (field.kind === "array" && field.element) {
+    if (!Array.isArray(value))
+      throw typeMismatch(operation, phase, path, stored, "array", actualKind(value))
+    const element = field.element
+    return arrayItems(value, operation, phase, path, stored).map((item, index) =>
+      preflightValue(element, item, `${path}.${index}`, `${stored}.${index}`, operation, phase),
+    )
+  }
+  if (!matchesField(field.kind, value, field.choices))
+    throw typeMismatch(operation, phase, path, stored, field.kind, actualKind(value))
+  return phase === "default" ? cloneScalarValue(field, value) : value
+}
+
+function preflightDocument(
+  fields: FieldShape,
+  input: Record<string, unknown>,
+  operation: string,
+  phase: "input" | "default",
+  pathPrefix = "",
+  storedPrefix = "",
+): Record<string, unknown> {
+  const fullPath = pathPrefix || "input"
+  const fullStoredPrefix = storedPrefix || undefined
+  const snapshot = ownDataSnapshot(input, operation, fullPath, phase, fullStoredPrefix, fields)
+  for (const key of Object.keys(snapshot)) {
+    if (!Object.hasOwn(fields, key)) {
+      const path = joinPath(pathPrefix, key)
+      throw new MongoShapeValidationError({
+        operation,
+        phase,
+        path,
+        reason: "unknownField",
+        expected: "declared field",
+        actual: actualKind(snapshot[key]),
+      })
+    }
+  }
+  const copy: Record<string, unknown> = Object.create(null) as Record<string, unknown>
+  for (const [key, field] of Object.entries(fields)) {
+    const path = joinPath(pathPrefix, key)
+    const stored = field.storedName ?? key
+    const storedPath = joinPath(storedPrefix, stored)
+    if (!Object.hasOwn(snapshot, key)) {
+      if (
+        field.hasDefault ||
+        field.isOptional ||
+        field.isNullable ||
+        (!pathPrefix && (field.storedName ?? key) === "_id")
+      )
+        continue
+      throw new MongoShapeValidationError({
+        operation,
+        phase,
+        path,
+        reason: "missingField",
+        expected: field.kind,
+        actual: "missing",
+        ...(storedPath === path ? {} : { storedPath }),
+      })
+    }
+    const value = snapshot[key]
+    copy[key] = preflightValue(field, value, path, storedPath, operation, phase)
+  }
+  return copy
+}
+
+function prepareDocument(
+  fields: FieldShape,
+  input: Record<string, unknown>,
+  operation: string,
+  pathPrefix = "",
+  storedPrefix = "",
+): Record<string, unknown> {
+  const output: Record<string, unknown> = Object.create(null) as Record<string, unknown>
+  for (const [key, field] of Object.entries(fields)) {
+    const path = joinPath(pathPrefix, key)
+    const stored = field.storedName ?? key
+    const storedPath = joinPath(storedPrefix, stored)
+    if (!Object.hasOwn(input, key)) {
+      if (field.hasDefault) {
+        let raw = field.defaultValue
+        if (typeof raw === "function") {
+          if (raw.constructor?.name === "AsyncFunction") {
+            throw new MongoShapeValidationError({
+              operation,
+              phase: "default",
+              path,
+              reason: "invalidDefault",
+              expected: "synchronous default",
+              actual: "async factory",
+              ...(storedPath === path ? {} : { storedPath }),
+            })
+          }
+          if (raw.length !== 0) {
+            throw new MongoShapeValidationError({
+              operation,
+              phase: "default",
+              path,
+              reason: "invalidDefault",
+              expected: "zero-argument synchronous factory",
+              actual: "factory with required arguments",
+              ...(storedPath === path ? {} : { storedPath }),
+            })
+          }
+          raw = (raw as () => unknown)()
+          if (raw instanceof Promise) {
+            void raw.catch(() => {})
+            throw new MongoShapeValidationError({
+              operation,
+              phase: "default",
+              path,
+              reason: "invalidDefault",
+              expected: "synchronous default",
+              actual: "promise",
+              ...(storedPath === path ? {} : { storedPath }),
+            })
+          }
+        }
+        const checked = preflightDocument(
+          { [key]: field } as FieldShape,
+          { [key]: raw },
+          operation,
+          "default",
+          pathPrefix,
+          storedPrefix,
+        )
+        const preparedValue = checked[key]
+        output[stored] = prepareFieldValue(field, preparedValue, operation, path, storedPath)
+      } else if ((!pathPrefix && stored === "_id") || field.isOptional) continue
+      else if (field.isNullable) output[stored] = null
+      continue
+    }
+    const value = input[key]
+    output[stored] = prepareFieldValue(field, value, operation, path, storedPath)
+  }
+  return output
+}
+
+function prepareFieldValue(
+  field: FieldShape[string],
+  value: unknown,
+  operation: string,
+  path: string,
+  stored: string,
+): unknown {
+  if (value === null) return null
+  if (field.kind === "object" && field.children && plainRecord(value))
+    return prepareDocument(field.children, value, operation, path, stored)
+  if (field.kind === "array" && field.element && Array.isArray(value)) {
+    const element = field.element
+    return value.map((item, index) =>
+      prepareFieldValue(element, item, operation, `${path}.${index}`, `${stored}.${index}`),
+    )
+  }
+  return value
+}
+
+function rootIdKey(fields: FieldShape): string {
+  const idField = Object.entries(fields).find(([key, field]) => (field.storedName ?? key) === "_id")
+  if (!idField) throw new TypeError("Collection definition has no root ID")
+  return idField[0]
+}
+
+function prepareRow(
+  fields: FieldShape,
+  supplied: Record<string, unknown>,
+  operation: "insertOne" | "insertMany",
+  rootKey?: string,
+) {
+  const document = prepareDocument(fields, supplied, operation)
+  const key = rootKey ?? rootIdKey(fields)
+  const rootId = Object.hasOwn(supplied, key) ? (supplied[key] as ObjectId) : new ObjectId()
+  document._id = rootId
+  validateStoredDocument(fields, document, operation, "input")
+  return { document, rootId }
+}
+
+export function prepareInsert(fields: FieldShape, input: Record<string, unknown>) {
+  const supplied = preflightDocument(fields, input, "insertOne", "input")
+  return prepareRow(fields, supplied, "insertOne")
+}
+
+export function prepareInsertBatch(fields: FieldShape, inputs: readonly unknown[]) {
+  // Validate every caller supplied value before invoking any insert default.
+  const supplied: Record<string, unknown>[] = []
+  arrayItems(inputs, "insertMany", "input", "inputs", "inputs", (input, rowIndex) =>
+    supplied.push(
+      withBatchRowIndex(rowIndex, () => {
+        if (!plainRecord(input))
+          return inputError(
+            `inputs.${rowIndex}`,
+            "invalidInput",
+            "plain object",
+            actualKind(input),
+            undefined,
+            "insertMany",
+          )
+        return preflightDocument(fields, input, "insertMany", "input")
+      }),
+    ),
+  )
+
+  const rootKey = rootIdKey(fields)
+  return supplied.map((item, rowIndex) =>
+    withBatchRowIndex(rowIndex, () => prepareRow(fields, item, "insertMany", rootKey).document),
+  )
+}

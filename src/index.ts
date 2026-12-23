@@ -1,5 +1,5 @@
 import type { Db } from "mongodb"
-import { createBoundCollection, type Bound } from "./bound-collection.js"
+import { createCollection, type Collection } from "./collection/collection.js"
 import {
   createField,
   createArrayField,
@@ -13,12 +13,13 @@ import {
   type ArrayField,
   type FieldDefinition,
 } from "./field-model.js"
-export { MongoShapeValidationError } from "./bound-collection.js"
+export { MongoShapeValidationError } from "./collection/validation.js"
 
 type Shape = FieldShape
-export type InferCollectionSelect<C> = C extends Collection<string, infer F> ? DocumentOf<F> : never
+export type InferCollectionSelect<C> =
+  C extends CollectionDefinition<string, infer F> ? DocumentOf<F> : never
 export type InferCollectionInput<C> =
-  C extends Collection<string, infer F> ? InsertDocument<F> : never
+  C extends CollectionDefinition<string, infer F> ? InsertDocument<F> : never
 type ObjectDocument<S extends Shape> = DocumentOf<S>
 type BadName<N> = N extends string
   ? N extends "" | `${string}.${string}` | `$${string}` | `${string}\0${string}`
@@ -164,8 +165,8 @@ export function oneOf<const Values extends readonly [string, ...string[]]>(
   >
 }
 
-class Collection<Name extends string, S extends Shape> {
-  // oxlint-disable-next-line no-unused-private-class-members -- Keeps object spreads from satisfying Collection.
+class CollectionDefinition<Name extends string, S extends Shape> {
+  // oxlint-disable-next-line no-unused-private-class-members -- Keeps object spreads from satisfying CollectionDefinition.
   private readonly brand = true
   readonly fields: S
   constructor(
@@ -196,35 +197,44 @@ function validateName(value: string): void {
 export function collection<const N extends string, const S extends Shape>(
   name: N & ValidCollectionName<N>,
   fields: S & ValidFields<S> & ValidRoot<S>,
-): Collection<N, S> {
-  return new Collection(name, fields)
+): CollectionDefinition<N, S> {
+  return new CollectionDefinition(name, fields)
 }
 
 type DuplicateCollections<S extends Readonly<Record<string, object>>> = {
-  [K in keyof S]: S[K] extends Collection<infer N, Shape>
-    ? { [P in Exclude<keyof S, K>]: S[P] extends Collection<N, Shape> ? K : never }[Exclude<
-        keyof S,
-        K
-      >]
+  [K in keyof S]: S[K] extends CollectionDefinition<infer N, Shape>
+    ? {
+        [P in Exclude<keyof S, K>]: S[P] extends CollectionDefinition<N, Shape> ? K : never
+      }[Exclude<keyof S, K>]
     : never
 }[keyof S]
 type CollectionSchema<S extends Readonly<Record<string, object>>> =
   DuplicateCollections<S> extends never
-    ? { [K in keyof S]: S[K] extends Collection<string, Shape> ? S[K] : never }
+    ? { [K in keyof S]: S[K] extends CollectionDefinition<string, Shape> ? S[K] : never }
     : never
 export function mongoshape<const S extends Readonly<Record<string, object>>>(
   nativeDb: Db,
   options: { readonly schema: S & CollectionSchema<S> },
-): { readonly [K in keyof S]: S[K] extends Collection<string, infer F> ? Bound<F> : never } {
+): {
+  readonly [K in keyof S]: S[K] extends CollectionDefinition<string, infer F>
+    ? Collection<F>
+    : never
+} {
   const names = new Set<string>()
-  const result: Record<string, Bound<Shape>> = Object.create(null) as Record<string, Bound<Shape>>
+  const result: Record<string, Collection<Shape>> = Object.create(null) as Record<
+    string,
+    Collection<Shape>
+  >
   for (const [key, def] of Object.entries(options.schema)) {
-    if (!(def instanceof Collection)) throw new TypeError(`Invalid collection definition: ${key}`)
+    if (!(def instanceof CollectionDefinition))
+      throw new TypeError(`Invalid collection definition: ${key}`)
     if (names.has(def.name)) throw new TypeError(`Duplicate stored collection: ${def.name}`)
     names.add(def.name)
-    result[key] = createBoundCollection(def.fields, nativeDb.collection(def.name))
+    result[key] = createCollection(def.fields, nativeDb.collection(def.name))
   }
   return Object.freeze(result) as {
-    readonly [K in keyof S]: S[K] extends Collection<string, infer F> ? Bound<F> : never
+    readonly [K in keyof S]: S[K] extends CollectionDefinition<string, infer F>
+      ? Collection<F>
+      : never
   }
 }
