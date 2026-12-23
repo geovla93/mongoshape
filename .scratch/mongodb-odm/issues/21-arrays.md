@@ -4,7 +4,7 @@
 
 **Blocked by:** 20 (Reuse addresses and apply insert defaults)
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 - [ ] Check exact insert and full read types for optional and nullable arrays with independently nullable elements. With optional nullable tags and nullable string elements, verify all four states through direct and typed reads. Include a nonempty string list.
 - [ ] Reject a null list when only elements are nullable and a null element when only the list is nullable. Type-check invalid elements and exercise sparse arrays, explicit undefined and hidden extra keys at runtime. Observe zero defaults and zero driver calls for invalid supplied inputs.
