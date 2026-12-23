@@ -191,8 +191,12 @@ type UpdateDescendantPaths<
           : never
         : never)
 }[keyof S & string]
-type UpdatePathsOf<U, K extends PropertyKey> =
-  U extends Record<K, infer Paths extends object> ? keyof Paths & string : never
+type UpdatePathsInMap<M> = M extends unknown ? (M extends object ? keyof M & string : never) : never
+type UpdatePathsOf<U, K extends PropertyKey> = U extends unknown
+  ? K extends keyof U
+    ? UpdatePathsInMap<U[K]>
+    : never
+  : never
 type UpdatePathConflict<A extends string, B extends string> = A extends unknown
   ? B extends unknown
     ? A extends B
@@ -211,29 +215,42 @@ type UpdateWithinPathConflict<Paths extends string> = {
         [Other in Exclude<Paths, Path>]: Path extends `${Other}.${string}` ? Other : never
       }[Exclude<Paths, Path>]
 }[Paths]
+type UpdateWithinPathConflictInMaps<M> = M extends unknown
+  ? M extends object
+    ? UpdateWithinPathConflict<keyof M & string>
+    : never
+  : never
+type UpdateMapWithinPathConflict<U, K extends PropertyKey> = U extends unknown
+  ? K extends keyof U
+    ? UpdateWithinPathConflictInMaps<U[K]>
+    : never
+  : never
 type UpdateConflicts<U> =
   | UpdatePathConflict<
       UpdatePathsOf<U, "$set">,
       UpdatePathsOf<U, "$unset"> | UpdatePathsOf<U, "$inc">
     >
   | UpdatePathConflict<UpdatePathsOf<U, "$unset">, UpdatePathsOf<U, "$inc">>
-  | UpdateWithinPathConflict<UpdatePathsOf<U, "$set">>
-  | UpdateWithinPathConflict<UpdatePathsOf<U, "$unset">>
-  | UpdateWithinPathConflict<UpdatePathsOf<U, "$inc">>
+  | UpdateMapWithinPathConflict<U, "$set">
+  | UpdateMapWithinPathConflict<U, "$unset">
+  | UpdateMapWithinPathConflict<U, "$inc">
 type InvalidUpdateAlternative<U> = U extends unknown
   ? UpdateConflicts<U> extends never
     ? never
     : true
   : never
 type UpdatePathsValid<U> = [InvalidUpdateAlternative<U>] extends [never] ? unknown : never
-type GuardCondition<F, Path extends string, Nullable extends boolean> = Path extends keyof F
-  ? F[Path] extends { readonly $hasValue: true }
+type GuardCondition<C, Nullable extends boolean> = C extends unknown
+  ? C extends { readonly $hasValue: true }
     ? true
     : Nullable extends true
-      ? F[Path] extends { readonly $ne: null }
+      ? C extends { readonly $ne: null }
         ? true
         : false
       : false
+  : never
+type FilterBranchHasGuard<F, Path extends string, Nullable extends boolean> = Path extends keyof F
+  ? GuardCondition<F[Path], Nullable>
   : false
 type GuardInAnd<
   A extends readonly unknown[],
@@ -245,7 +262,7 @@ type GuardInAnd<
     : GuardInAnd<Tail, Path, Nullable>
   : false
 type GuardInFilterBranch<F, Path extends string, Nullable extends boolean> =
-  GuardCondition<F, Path, Nullable> extends true
+  FilterBranchHasGuard<F, Path, Nullable> extends true
     ? true
     : F extends { readonly $and: infer A extends readonly unknown[] }
       ? GuardInAnd<A, Path, Nullable>
@@ -255,10 +272,11 @@ type FilterHasGuard<F, Path extends string, Nullable extends boolean> = [
 ] extends [true]
   ? true
   : false
-type NestedUpdatePathGuardValid<
+type MissingUpdateGuard<
   S extends FieldShape,
   Path extends string,
   F,
+  FullPath extends string = Path,
   Prefix extends string = "",
 > = Path extends `${infer Head}.${infer Tail}`
   ? Head extends keyof S & string
@@ -275,51 +293,18 @@ type NestedUpdatePathGuardValid<
                 ? FilterHasGuard<F, `${Prefix}${Head}`, true>
                 : true
           ) extends true
-          ? NestedUpdatePathGuardValid<Children, Tail, F, `${Prefix}${Head}.`>
-          : false
-        : false
+          ? MissingUpdateGuard<Children, Tail, F, FullPath, `${Prefix}${Head}.`>
+          : `Update path '${FullPath}' requires an unconditional value condition on '${Prefix}${Head}'`
+        : never
       : false
-    : false
-  : true
+    : never
+  : never
 type UpdateGuardPaths<U> =
   | UpdatePathsOf<U, "$set">
   | UpdatePathsOf<U, "$unset">
   | UpdatePathsOf<U, "$inc">
-type UpdateGuardDiagnostic<
-  S extends FieldShape,
-  Path extends string,
-  F,
-  Prefix extends string = "",
-> = Path extends `${infer Head}.${infer Tail}`
-  ? Head extends keyof S & string
-    ? S[Head] extends {
-        readonly kind: "object"
-        readonly children?: infer Children
-        readonly isOptional: boolean
-        readonly isNullable: boolean
-      }
-      ? Children extends FieldShape
-        ? S[Head] extends { readonly isOptional: true }
-          ? FilterHasGuard<
-              F,
-              `${Prefix}${Head}`,
-              S[Head] extends { readonly isNullable: true } ? true : false
-            > extends true
-            ? UpdateGuardDiagnostic<Children, Tail, F, `${Prefix}${Head}.`>
-            : `Update path '${Path}' requires an unconditional value condition on '${Prefix}${Head}'`
-          : S[Head] extends { readonly isNullable: true }
-            ? FilterHasGuard<F, `${Prefix}${Head}`, true> extends true
-              ? UpdateGuardDiagnostic<Children, Tail, F, `${Prefix}${Head}.`>
-              : `Update path '${Path}' requires an unconditional value condition on '${Prefix}${Head}'`
-            : UpdateGuardDiagnostic<Children, Tail, F, `${Prefix}${Head}.`>
-        : never
-      : never
-    : never
-  : never
 type UpdateGuardErrors<S extends FieldShape, F, U> = {
-  [Path in UpdateGuardPaths<U> & string]: NestedUpdatePathGuardValid<S, Path, F> extends true
-    ? never
-    : UpdateGuardDiagnostic<S, Path, F>
+  [Path in UpdateGuardPaths<U> & string]: MissingUpdateGuard<S, Path, F>
 }[UpdateGuardPaths<U> & string]
 type UpdateGuardsValid<S extends FieldShape, F, U> = [UpdateGuardErrors<S, F, U>] extends [never]
   ? unknown
@@ -1895,7 +1880,7 @@ function mapUpdate(
   fields: FieldShape,
   update: Record<string, unknown>,
   operation: "updateOne" | "updateMany",
-  filter: Record<string, unknown>,
+  unconditionalGuards: ReadonlyMap<string, { hasValue: boolean; notNull: boolean }>,
 ): Record<string, unknown> {
   if (!plainRecord(update))
     inputError(
@@ -1991,30 +1976,29 @@ function mapUpdate(
           operation,
         )
       usedPaths.push(path)
-      for (const [index, parent] of resolved.parents.entries())
+      let parentPath = ""
+      let storedParentPath = ""
+      const pathParts = path.split(".")
+      for (const [index, parent] of resolved.parents.entries()) {
+        const segment = pathParts[index]!
+        parentPath = joinPath(parentPath, segment)
+        storedParentPath = joinPath(storedParentPath, parent.storedName ?? segment)
         if (
           (parent.isOptional || parent.isNullable) &&
-          !hasUnconditionalParentGuard(
-            filter,
-            path
-              .split(".")
-              .slice(0, index + 1)
-              .join("."),
-            parent.isNullable,
-            operation,
+          !(
+            unconditionalGuards.get(storedParentPath)?.hasValue ||
+            (parent.isNullable && unconditionalGuards.get(storedParentPath)?.notNull)
           )
         )
           inputError(
             path,
             "unsafeNestedUpdate",
-            `unconditional value condition on ${path
-              .split(".")
-              .slice(0, index + 1)
-              .join(".")}`,
+            `unconditional value condition on ${parentPath}`,
             "optional or nullable parent",
             fieldStoredPath,
             operation,
           )
+      }
       if (operator === "$unset") {
         if (!field.isOptional || value !== 1)
           inputError(
@@ -2067,26 +2051,34 @@ function mapUpdate(
   return mapped
 }
 
-function hasUnconditionalParentGuard(
-  filter: Record<string, unknown>,
-  parentPath: string,
-  nullable: boolean,
+function collectUnconditionalParentGuards(
+  mappedFilter: Record<string, unknown>,
   operation: "updateOne" | "updateMany",
-): boolean {
-  const entries = ownDataSnapshot(filter, operation, "filter", "input")
-  const condition = entries[parentPath]
-  if (plainRecord(condition)) {
-    const operators = ownDataSnapshot(condition, operation, `filter.${parentPath}`, "input")
-    if (operators.$hasValue === true || (nullable && operators.$ne === null)) return true
+): Map<string, { hasValue: boolean; notNull: boolean }> {
+  const guards = new Map<string, { hasValue: boolean; notNull: boolean }>()
+  const visit = (filter: Record<string, unknown>) => {
+    const entries = ownDataSnapshot(filter, operation, "filter", "input")
+    for (const [path, condition] of Object.entries(entries)) {
+      if (path === "$or") continue
+      if (path === "$and") {
+        if (Array.isArray(condition))
+          for (const branch of condition)
+            if (plainRecord(branch)) visit(branch as Record<string, unknown>)
+        continue
+      }
+      if (!plainRecord(condition)) continue
+      const operators = ownDataSnapshot(condition, operation, `filter.${path}`, "input")
+      if (operators.$hasValue === true || operators.$ne === null) {
+        const guard = guards.get(path) ?? { hasValue: false, notNull: false }
+        guard.hasValue ||=
+          operators.$hasValue === true || (operators.$exists === true && operators.$ne === null)
+        guard.notNull ||= operators.$ne === null
+        guards.set(path, guard)
+      }
+    }
   }
-  const and = entries.$and
-  return (
-    Array.isArray(and) &&
-    and.some(
-      (branch) =>
-        plainRecord(branch) && hasUnconditionalParentGuard(branch, parentPath, nullable, operation),
-    )
-  )
+  visit(mappedFilter)
+  return guards
 }
 
 function prepareUpdateFieldValue(
@@ -2194,9 +2186,15 @@ async function executeUpdate(
   const session = validateOptions(options, operation)
   assertAcknowledgedConcern(native.writeConcern, session, operation)
   const mappedFilter = mapFilter(fields, filter, operation, false)
+  const unconditionalGuards = collectUnconditionalParentGuards(mappedFilter, operation)
+  const mappedUpdate = mapUpdate(
+    fields,
+    update as Record<string, unknown>,
+    operation,
+    unconditionalGuards,
+  )
   if (operation === "updateOne" && !hasFilterCondition(mappedFilter, operation))
     inputError("filter", "emptyFilter", "non-empty filter", "empty object", undefined, operation)
-  const mappedUpdate = mapUpdate(fields, update as Record<string, unknown>, operation, filter)
   const result =
     operation === "updateOne"
       ? session

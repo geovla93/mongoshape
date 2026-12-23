@@ -103,6 +103,39 @@ const savedGuardedFilter = { guardedBox: { $hasValue: true } } as const
 void partialUpdateBound.updateOne(savedGuardedFilter, { $set: { "guardedBox.label": "x" } })
 const makeGuardedFilter = () => ({ guardedBox: { $hasValue: true } }) as const
 void partialUpdateBound.updateMany(makeGuardedFilter(), { $set: { "guardedBox.label": "x" } })
+const unionInsideGuard = {
+  guardedBox: { $hasValue: true } as { $hasValue: true } | { $ne: null },
+}
+void partialUpdateBound.updateOne(unionInsideGuard, { $set: { "guardedBox.label": "x" } })
+const mutuallyExclusiveSetMaps: {
+  $set: { guardedBox: { label: string; count: number } } | { "guardedBox.label": string }
+} = { $set: { "guardedBox.label": "x" } }
+void partialUpdateBound.updateOne({ guardedBox: { $hasValue: true } }, mutuallyExclusiveSetMaps)
+const conditionalAndGuard = {
+  $and: [
+    { amount: 1 },
+    Math.random() > 0.5 ? ({ guardedBox: { $hasValue: true } } as const) : ({ amount: 2 } as const),
+  ],
+} as const
+// @ts-expect-error A possibly absent guard inside $and is not unconditional.
+void partialUpdateBound.updateOne(conditionalAndGuard, { $set: { "guardedBox.label": "x" } })
+void partialUpdateBound.updateOne(
+  {
+    $and: [
+      { amount: 1 },
+      Math.random() > 0.5
+        ? ({ guardedBox: { $hasValue: true } } as const)
+        : ({ amount: 2 } as const),
+      { guardedBox: { $hasValue: true } },
+    ],
+  },
+  { $set: { "guardedBox.label": "x" } },
+)
+const nestedSetAlternative = {
+  $set: { "guardedBox.label": "x" } as { "guardedBox.label": string } | { note: string },
+}
+// @ts-expect-error Every possible $set map must be checked for nested guards.
+void partialUpdateBound.updateOne({ amount: 1 }, nestedSetAlternative)
 // @ts-expect-error A nested update requires a parent guard.
 void partialUpdateBound.updateOne({ amount: 1 }, { $set: { "guardedBox.label": "x" } })
 void partialUpdateBound.updateOne(

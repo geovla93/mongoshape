@@ -93,12 +93,16 @@ it("diagnoses missing parent guards on saved and returned nested updates", async
     const config = ts.readConfigFile(configPath, ts.sys.readFile)
     const parsed = ts.parseJsonConfigFileContent(config.config, ts.sys, app.consumerDirectory)
     const program = ts.createProgram([fileName], parsed.options)
-    const diagnostics = ts
-      .getPreEmitDiagnostics(program)
-      .map((diagnostic) => ts.flattenDiagnosticMessageText(diagnostic.messageText, "\n"))
-      .join("\n")
-    expect(diagnostics).toContain("Update path 'shipping.postalCode'")
-    expect(diagnostics).toContain("condition on 'shipping'")
+    const diagnostics = ts.getPreEmitDiagnostics(program).map((diagnostic) => ({
+      line: diagnostic.file.getLineAndCharacterOfPosition(diagnostic.start).line,
+      message: ts.flattenDiagnosticMessageText(diagnostic.messageText, "\n"),
+    }))
+    expect(diagnostics).toHaveLength(2)
+    expect(diagnostics.map(({ line }) => line)).toEqual([7, 9])
+    for (const { message } of diagnostics) {
+      expect(message).toContain("Update path 'shipping.postalCode'")
+      expect(message).toContain("condition on 'shipping'")
+    }
   } finally {
     await rm(fileName, { force: true })
   }
@@ -3987,26 +3991,47 @@ describe("installed application on a replica set", () => {
         })
         .nullable()
         .optional(),
+      optionalAddress: api
+        .object("optional_address", { postalCode: api.string("postal_code") })
+        .optional(),
     })
     const native = first.collection("guarded_nested_changes")
     const ids = [new api.ObjectId(), new api.ObjectId(), new api.ObjectId()]
+    const optionalAddressId = new api.ObjectId()
     await native.insertMany([
       { _id: ids[0], shipping_address: { postal_code: "10558", revision: 1, label: "old" } },
       { _id: ids[1], shipping_address: null },
       { _id: ids[2] },
+      { _id: optionalAddressId, optional_address: { postal_code: "10000" } },
     ])
     const bound = api.mongoshape(first, { schema: { orders: definition } }).orders
     const updateOneSpy = vi.spyOn(api.Collection.prototype, "updateOne")
     const updateManySpy = vi.spyOn(api.Collection.prototype, "updateMany")
 
+    const storedBefore = await native.findOne({ _id: ids[0] })
     expect(
       await bound.updateOne(
         { id: ids[0], shipping: { $hasValue: true } },
         { $set: { "shipping.postalCode": "11527" } },
       ),
     ).toStrictEqual({ matchedCount: 1, modifiedCount: 1 })
-    expect(await native.findOne({ _id: ids[0] })).toMatchObject({
-      shipping_address: { postal_code: "11527", revision: 1, label: "old" },
+    const postalCommand = commands.findLast(
+      (event) =>
+        event.commandName === "update" && event.command.update === "guarded_nested_changes",
+    )
+    expect(postalCommand.command.updates[0]).toMatchObject({
+      q: {
+        $and: expect.arrayContaining([
+          { _id: ids[0] },
+          { shipping_address: { $exists: true, $ne: null } },
+        ]),
+      },
+      u: { $set: { "shipping_address.postal_code": "11527" } },
+    })
+    const storedAfter = await native.findOne({ _id: ids[0] })
+    expect(storedAfter).toStrictEqual({
+      ...storedBefore,
+      shipping_address: { ...storedBefore.shipping_address, postal_code: "11527" },
     })
     expect(
       await bound.updateOne(
@@ -4054,6 +4079,38 @@ describe("installed application on a replica set", () => {
       shipping_address: null,
     })
     expect(await native.findOne({ _id: ids[2] })).toStrictEqual({ _id: ids[2] })
+    expect(
+      await bound.updateOne(
+        { id: optionalAddressId, optionalAddress: { $hasValue: true } },
+        { $set: { "optionalAddress.postalCode": "10004" } },
+      ),
+    ).toStrictEqual({ matchedCount: 1, modifiedCount: 1 })
+    expect(await native.findOne({ _id: optionalAddressId })).toStrictEqual({
+      _id: optionalAddressId,
+      optional_address: { postal_code: "10004" },
+    })
+    expect(
+      await bound.updateOne(
+        { id: ids[1], shipping: { $hasValue: true } },
+        { $set: { "shipping.postalCode": "10002" } },
+      ),
+    ).toStrictEqual({ matchedCount: 0, modifiedCount: 0 })
+    expect(
+      await bound.updateOne(
+        { id: ids[2], shipping: { $ne: null } },
+        { $set: { "shipping.postalCode": "10003" } },
+      ),
+    ).toStrictEqual({ matchedCount: 0, modifiedCount: 0 })
+    expect(
+      await bound.updateOne(
+        { id: ids[2] },
+        { $set: { shipping: { postalCode: "10005", revision: 5, label: "created" } } },
+      ),
+    ).toStrictEqual({ matchedCount: 1, modifiedCount: 1 })
+    expect(await native.findOne({ _id: ids[2] })).toStrictEqual({
+      _id: ids[2],
+      shipping_address: { postal_code: "10005", revision: 5, label: "created" },
+    })
 
     updateOneSpy.mockClear()
     updateManySpy.mockClear()
@@ -4078,9 +4135,25 @@ describe("installed application on a replica set", () => {
         reason: "unsafeNestedUpdate",
       })
     }
+    const emptyFilter = { shipping: { $hasValue: true } }
+    delete emptyFilter.shipping
+    for (const filter of [{}, emptyFilter]) {
+      await expect(
+        bound.updateOne(filter, { $set: { "shipping.postalCode": "10558" } }),
+      ).rejects.toMatchObject({ path: "shipping.postalCode", reason: "unsafeNestedUpdate" })
+      await expect(
+        bound.updateMany(filter, { $set: { "shipping.postalCode": "10558" } }),
+      ).rejects.toMatchObject({ path: "shipping.postalCode", reason: "unsafeNestedUpdate" })
+    }
     await expect(
-      bound.updateMany({}, { $set: { "shipping.postalCode": "10558" } }),
-    ).rejects.toMatchObject({ path: "shipping.postalCode", reason: "unsafeNestedUpdate" })
+      bound.updateMany({ id: ids[0] }, { $set: { "shipping.postalCode": 10558 } }),
+    ).rejects.toMatchObject({
+      operation: "updateMany",
+      phase: "input",
+      path: "shipping.postalCode",
+      storedPath: "shipping_address.postal_code",
+      reason: "unsafeNestedUpdate",
+    })
     await expect(
       bound.updateOne(
         { shipping: { $hasValue: true } },
@@ -4095,6 +4168,22 @@ describe("installed application on a replica set", () => {
     })
     expect(updateOneSpy).not.toHaveBeenCalled()
     expect(updateManySpy).not.toHaveBeenCalled()
+
+    let enumerations = 0
+    const unstableFilter = new Proxy(
+      { id: ids[0], shipping: { $hasValue: true } },
+      {
+        ownKeys(target) {
+          enumerations += 1
+          return enumerations === 1 ? ["id"] : Reflect.ownKeys(target)
+        },
+      },
+    )
+    await expect(
+      bound.updateOne(unstableFilter, { $set: { "shipping.postalCode": "10558" } }),
+    ).rejects.toMatchObject({ path: "shipping.postalCode", reason: "unsafeNestedUpdate" })
+    expect(updateOneSpy).not.toHaveBeenCalled()
+    expect(enumerations).toBe(1)
   })
 
   it("allows literal and dynamically empty updateMany filters to update their separate sets", async () => {
