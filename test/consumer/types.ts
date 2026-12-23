@@ -400,3 +400,19 @@ mongoshape(nativeDb, {
 })
 // @ts-expect-error Non-definition schema value.
 mongoshape(nativeDb, { schema: { bad: { name: "orders" } } })
+
+const lazyFind = db.shopOrders.find()
+const lazyFindRows = lazyFind.toArray()
+const lazyFindElement: Equal<Awaited<typeof lazyFindRows>[number], Expected> = true
+void lazyFindElement
+for await (const lazyFindRow of lazyFind) {
+  const lazyFindIterationType: Equal<typeof lazyFindRow, Expected> = true
+  void lazyFindIterationType
+  void lazyFindRow.amount
+}
+const emptyLazyFind = db.shopOrders.find({}, { session })
+const emptyLazyFindRows = emptyLazyFind.toArray()
+const emptyLazyFindElement: Equal<Awaited<typeof emptyLazyFindRows>[number], Expected> = true
+void emptyLazyFindElement
+// @ts-expect-error Lazy result indexing remains unchecked.
+void (await lazyFindRows)[0].amount

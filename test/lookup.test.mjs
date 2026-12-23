@@ -324,6 +324,199 @@ describe("installed application on a replica set", () => {
     }
   })
 
+  it("captures a find selection and opens a fresh session cursor for each consumption", async () => {
+    const definition = api.collection("lazy_find_orders", {
+      id: api.objectId("_id"),
+      customerId: api.string("customer_id"),
+      amount: api.number(),
+      placedAt: api.date("placed_at"),
+    })
+    const bound = api.mongoshape(first, { schema: { lazyFindOrders: definition } }).lazyFindOrders
+    const native = first.collection("lazy_find_orders")
+    const placedAt = new Date("2026-02-01T00:00:00Z")
+    await native.insertMany([
+      { _id: new api.ObjectId(), customer_id: "c1", amount: 10, placed_at: placedAt },
+      { _id: new api.ObjectId(), customer_id: "c2", amount: 20, placed_at: placedAt },
+    ])
+    const filter = { customerId: "c1", placedAt }
+    const session = client.startSession()
+    const cursors = []
+    // Keep the driver's real method as the boundary under observation.
+    const driverFindOriginal = api.Collection.prototype.find
+    const observedFind = vi.spyOn(api.Collection.prototype, "find").mockImplementation(function (...args) {
+      const cursor = driverFindOriginal.apply(this, args)
+      cursors.push({ cursor, close: vi.spyOn(cursor, "close") })
+      return cursor
+    })
+    try {
+      expect(() => bound.find({ customerId: 42 })).toThrow(api.MongoShapeValidationError)
+      expect(observedFind).not.toHaveBeenCalled()
+      const query = bound.find(filter, { session })
+      expect(observedFind).not.toHaveBeenCalled()
+      filter.customerId = "c2"
+      placedAt.setTime(Date.parse("2026-02-02T00:00:00Z"))
+      await native.insertOne({ _id: new api.ObjectId(), customer_id: "c1", amount: 30, placed_at: new Date("2026-02-01T00:00:00Z") })
+
+      const rows = await query.toArray()
+      expect(rows.map(row => row.amount).sort((a, b) => a - b)).toEqual([10, 30])
+      expect(cursors).toHaveLength(1)
+      expect(cursors[0].close).toHaveBeenCalledTimes(1)
+      const [{ command: firstCommand }] = commands.filter(event => event.commandName === "find" && event.command.find === "lazy_find_orders")
+      expect(firstCommand.filter).toEqual({ customer_id: "c1", placed_at: new Date("2026-02-01T00:00:00Z") })
+      expect(firstCommand.lsid).toEqual(session.id)
+
+      session.startTransaction()
+      await native.insertOne({ _id: new api.ObjectId(), customer_id: "c1", amount: 40, placed_at: new Date("2026-02-01T00:00:00Z") }, { session })
+      expect((await query.toArray()).map(row => row.amount).sort((a, b) => a - b)).toEqual([10, 30, 40])
+      await session.commitTransaction()
+
+      let yielded = 0
+      for await (const row of query) {
+        expect(row.customerId).toBe("c1")
+        yielded++
+        break
+      }
+      expect(yielded).toBe(1)
+      expect(cursors).toHaveLength(3)
+      expect(cursors.every(({ close }) => close.mock.calls.length === 1)).toBe(true)
+      const finds = commands.filter(event => event.commandName === "find" && event.command.find === "lazy_find_orders")
+      expect(finds).toHaveLength(3)
+      expect(finds.map(event => event.command.lsid)).toEqual([session.id, session.id, session.id])
+      expect(finds[0].command).not.toHaveProperty("txnNumber")
+      expect(finds[1].command).toMatchObject({ autocommit: false })
+      expect(finds[2].command).not.toHaveProperty("txnNumber")
+    } finally {
+      observedFind.mockRestore()
+      await session.endSession()
+    }
+  })
+
+  it("supports unfiltered and empty-filter finds and closes cursors on exhaustion and row failure", async () => {
+    const definition = api.collection("lazy_find_empty", {
+      id: api.objectId("_id"),
+      customerId: api.string("customer_id"),
+      amount: api.number(),
+    })
+    const bound = api.mongoshape(first, { schema: { lazyFindEmpty: definition } }).lazyFindEmpty
+    const emptyCursors = []
+    const originalFind = api.Collection.prototype.find
+    const findSpy = vi.spyOn(api.Collection.prototype, "find").mockImplementation(function (...args) {
+      const cursor = originalFind.apply(this, args)
+      emptyCursors.push({ cursor, close: vi.spyOn(cursor, "close") })
+      return cursor
+    })
+    const emptySession = client.startSession()
+    const commandStart = commands.length
+    try {
+      const noRows = await bound.find().toArray()
+      expect(noRows).toEqual([])
+      let iterations = 0
+      for await (const _row of bound.find({}, { session: emptySession })) iterations++
+      expect(iterations).toBe(0)
+      const emptyCommands = commands.slice(commandStart).filter(event => event.commandName === "find" && event.command.find === "lazy_find_empty")
+      expect(emptyCommands).toHaveLength(2)
+      expect(emptyCommands[1].command.lsid).toEqual(emptySession.id)
+    } finally {
+      await emptySession.endSession()
+    }
+    expect(findSpy).toHaveBeenCalledTimes(2)
+    expect(findSpy.mock.calls.map(([filter]) => filter)).toEqual([{}, {}])
+    expect(emptyCursors).toHaveLength(2)
+    expect(emptyCursors.every(({ close }) => close.mock.calls.length === 1)).toBe(true)
+
+    const batchDefinition = api.collection("lazy_find_batches", {
+      id: api.objectId("_id"), customerId: api.string("customer_id"), amount: api.number(),
+    })
+    const batchBound = api.mongoshape(first, { schema: { lazyFindBatches: batchDefinition } }).lazyFindBatches
+    await first.collection("lazy_find_batches").insertMany(Array.from({ length: 150 }, (_, index) => ({
+      _id: new api.ObjectId(), customer_id: `c${index}`, amount: index,
+    })))
+    const killStart = commands.length
+    for await (const _row of batchBound.find()) break
+    expect(commands.slice(killStart).some(event => event.commandName === "killCursors" && event.command.cursors?.some(cursorId => !cursorId.isZero()))).toBe(true)
+
+    const raw = first.collection("lazy_find_empty")
+    await raw.insertMany([
+      { _id: new api.ObjectId(), customer_id: "c1", amount: 10 },
+      { _id: new api.ObjectId(), customer_id: "c1", amount: 20 },
+      { _id: new api.ObjectId(), customer_id: "c1", amount: "bad-private-value" },
+    ])
+    const arrayError = await validationError(bound.find().toArray())
+    expect(arrayError).toMatchObject({ operation: "find", phase: "result", rowIndex: 2, path: "amount", reason: "typeMismatch", expected: "number", actual: "string" })
+    expect(arrayError.message).not.toContain("bad-private-value")
+    let delivered = 0
+    let iterationError
+    try {
+      for await (const _row of bound.find()) delivered++
+    } catch (error) {
+      iterationError = error
+    }
+    expect(delivered).toBe(2)
+    expect(iterationError).toMatchObject({ operation: "find", phase: "result", rowIndex: 2, path: "amount", reason: "typeMismatch", expected: "number", actual: "string" })
+    expect(emptyCursors).toHaveLength(5)
+    expect(emptyCursors.every(({ close }) => close.mock.calls.length === 1)).toBe(true)
+
+    const decodeId = new api.ObjectId()
+    await raw.insertOne({ _id: decodeId, customer_id: "bigint-setting", amount: api.Long.fromString("45") })
+    const bigintDb = api.mongoshape(client.db(first.databaseName, { useBigInt64: true }), { schema: { lazyFindEmpty: definition } }).lazyFindEmpty
+    expect((await bigintDb.find({ id: decodeId }).toArray())[0]?.amount).toBe(45)
+    expect((await bigintDb.findOne({ id: decodeId }))?.amount).toBe(45)
+
+    const driverError = new Error("driver cursor failure")
+    const close = vi.fn(async () => {})
+    findSpy.mockImplementationOnce(() => ({
+      next: async () => { throw driverError },
+      close,
+    }))
+    await expect(bound.find().toArray()).rejects.toBe(driverError)
+    expect(close).toHaveBeenCalledTimes(1)
+  })
+
+  it("reports the same mapped third-row failure in array and async consumption", async () => {
+    const definition = api.collection("lazy_find_mapped", {
+      id: api.objectId("_id"),
+      amount: api.number("total_amount"),
+    })
+    const bound = api.mongoshape(first, { schema: { lazyFindMapped: definition } }).lazyFindMapped
+    const native = first.collection("lazy_find_mapped")
+    await native.insertMany([
+      { _id: new api.ObjectId("000000000000000000000001"), total_amount: 10 },
+      { _id: new api.ObjectId("000000000000000000000002"), total_amount: 20 },
+      { _id: new api.ObjectId("000000000000000000000003"), total_amount: "private-value" },
+    ])
+    const originalFind = api.Collection.prototype.find
+    const orderedCursors = []
+    const findSpy = vi.spyOn(api.Collection.prototype, "find").mockImplementation(function (...args) {
+      const cursor = originalFind.apply(this, args).sort({ _id: 1 })
+      orderedCursors.push({ cursor, close: vi.spyOn(cursor, "close") })
+      return cursor
+    })
+    try {
+      const arrayError = await validationError(bound.find().toArray())
+      expect(arrayError).toMatchObject({
+        operation: "find", phase: "result", rowIndex: 2, path: "amount", storedPath: "total_amount",
+        reason: "typeMismatch", expected: "number", actual: "string",
+      })
+      expect(arrayError.message).not.toContain("private-value")
+      expect(orderedCursors[0].close).toHaveBeenCalledTimes(1)
+      let delivered = 0
+      let iterationError
+      try {
+        for await (const _row of bound.find()) delivered++
+      } catch (error) {
+        iterationError = error
+      }
+      expect(delivered).toBe(2)
+      expect(iterationError).toMatchObject({
+        operation: "find", phase: "result", rowIndex: 2, path: "amount", storedPath: "total_amount",
+        reason: "typeMismatch", expected: "number", actual: "string",
+      })
+      expect(orderedCursors[1].close).toHaveBeenCalledTimes(1)
+    } finally {
+      findSpy.mockRestore()
+    }
+  })
+
   it("inserts required scalar fields and round-trips the driver BSON values", async () => {
     const scalar = api.collection("scalar_orders", {
       id: api.objectId("_id"),

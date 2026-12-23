@@ -112,6 +112,21 @@ try {
 
 `shopOrders` is the application binding and targets the stored collection `orders`. Filters and returned documents use application field names. Direct driver calls use stored names such as `_id` and `customer_id`. The lookup result has required `id`, `customerId` and `amount` fields, or is `null` when no order matches.
 
+## Save and consume a find
+
+`find()` returns a lazy query. Consume it as a validated array or stream it with `for await`. Each consumption runs the captured filter again with a fresh driver cursor, so a saved query can see documents inserted after it was created. Breaking out of iteration closes that cursor.
+
+```ts
+const customerOrders = db.shopOrders.find({ customerId: "c1" }, { session })
+const rows = await customerOrders.toArray()
+for await (const order of customerOrders) {
+  console.log(order.customerId, order.amount)
+  break
+}
+```
+
+The array elements and iteration variables are full reads, and each returned document is validated before it is exposed. A malformed row rejects `toArray()` as a whole; async iteration can yield earlier valid rows before it rejects.
+
 Keep database work inside the `try` block and use the client and bound database before `client.close()` runs in `finally`. MongoShape rejects an inherited unacknowledged write concern (`w: 0`) before preparing an insert. An acknowledged database override or an acknowledged transaction permits the write. Typed reads use standard driver BSON promotion for that operation. A safe BSON integer can be returned as a number even when the client uses `useBigInt64`. An integer that the driver decodes as a `Long` fails number validation. Direct driver reads keep the client's configured decoding behavior.
 
 ## Insert and read an order

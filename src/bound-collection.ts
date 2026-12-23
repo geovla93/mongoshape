@@ -6,6 +6,7 @@ import {
   ObjectId,
   UUID,
   type Collection as DriverCollection,
+  type FindCursor,
 } from "mongodb"
 import {
   matchesField,
@@ -38,6 +39,9 @@ type ExactOptions<Args extends [] | [OperationOptions]> = Args extends []
   : Args extends [infer Option]
     ? [Option & OperationOptions & Record<Exclude<KeysOfUnion<Option>, keyof OperationOptions>, never>]
     : never
+export interface FindQuery<S extends FieldShape> extends AsyncIterable<DocumentOf<S>> {
+  toArray(): Promise<DocumentOf<S>[]>
+}
 export type Bound<S extends FieldShape> = {
   insertOne<const I extends InsertDocument<S>, const Args extends [] | [OperationOptions] = []>(
     input: Exact<I, InsertDocument<S>>,
@@ -47,9 +51,15 @@ export type Bound<S extends FieldShape> = {
     filter: Exact<F, Filter<S>>,
     ...options: Args & NoInfer<ExactOptions<Args>>
   ): Promise<DocumentOf<S> | null>
+  find(): FindQuery<S>
+  find<const F extends Filter<S>, const Args extends [] | [OperationOptions] = []>(
+    filter: Exact<F, Filter<S>>,
+    ...options: Args & NoInfer<ExactOptions<Args>>
+  ): FindQuery<S>
 }
 export class MongoShapeValidationError extends Error {
   declare readonly storedPath?: string
+  declare readonly rowIndex?: number
 
   constructor(details: {
     operation: string
@@ -446,7 +456,7 @@ function prepareFieldValue(field: FieldShape[string], value: unknown, operation:
 
 export function createBoundCollection<S extends FieldShape>(
   fields: S,
-  native: Pick<DriverCollection, "findOne" | "insertOne" | "writeConcern">,
+  native: Pick<DriverCollection, "find" | "findOne" | "insertOne" | "writeConcern">,
 ): Bound<S> {
   return {
     async insertOne(input: InsertDocument<S>, options?: OperationOptions): Promise<ObjectId> {
@@ -532,6 +542,92 @@ export function createBoundCollection<S extends FieldShape>(
       })
       if (raw === null) return null
       return validateStoredDocument(fields, raw, "findOne", "result")
+    },
+    find(filter: Filter<S> = {} as Filter<S>, options?: OperationOptions): FindQuery<S> {
+      if (arguments.length > 2) {
+        inputError("arguments", "unsupportedArguments", "filter and options", actualKind(arguments[2]), undefined, "find")
+      }
+      if (!plainRecord(filter)) inputError("filter", "invalidFilter", "plain object", actualKind(filter), undefined, "find")
+      const session = validateOptions(options, "find")
+      const snapshot = ownDataSnapshot(filter, "find", "filter")
+      const mappedEntries: [string, unknown][] = []
+      for (const [key, candidate] of Object.entries(snapshot)) {
+        const field = Object.hasOwn(fields, key) ? fields[key] : undefined
+        if (field === undefined) return inputError(key, "unknownField", "declared field", actualKind(candidate), undefined, "find")
+        if (field.kind === "object" || field.kind === "array") {
+          inputError(key, "unsupportedFilter", "scalar field", actualKind(candidate), field.storedName ?? key, "find")
+        }
+        if (!matchesField(field.kind, candidate, field.choices)) {
+          inputError(key, "typeMismatch", field.kind, actualKind(candidate), field.storedName ?? key, "find")
+        }
+        mappedEntries.push([field.storedName ?? key, cloneDefault(field, candidate)])
+      }
+      const mappedFilter = Object.fromEntries(mappedEntries)
+
+      const readOptions = {
+        ...(session ? { session } : {}),
+        useBigInt64: false,
+        promoteLongs: true,
+        promoteValues: true,
+        promoteBuffers: false,
+        raw: false,
+      }
+      const makeCursor = (): FindCursor => native.find(mappedFilter, readOptions)
+      const close = async (cursor: FindCursor): Promise<void> => {
+        try {
+          await cursor.close()
+        } catch {
+          // Keep the iteration or driver failure as the observable error.
+        }
+      }
+
+      return {
+        async toArray(): Promise<DocumentOf<S>[]> {
+          const cursor = makeCursor()
+          const rows: DocumentOf<S>[] = []
+          try {
+            let rowIndex = 0
+            while (true) {
+              const raw = await cursor.next()
+              if (raw === null) return rows
+              try {
+                rows.push(validateStoredDocument(fields, raw, "find", "result"))
+              } catch (error) {
+                if (error instanceof MongoShapeValidationError && error.phase === "result") {
+                  Object.assign(error, { rowIndex })
+                }
+                throw error
+              }
+              rowIndex++
+            }
+          } finally {
+            await close(cursor)
+          }
+        },
+        async *[Symbol.asyncIterator](): AsyncIterableIterator<DocumentOf<S>> {
+          const cursor = makeCursor()
+          let rowIndex = 0
+          try {
+            while (true) {
+              const raw = await cursor.next()
+              if (raw === null) return
+              let row: DocumentOf<S>
+              try {
+                row = validateStoredDocument(fields, raw, "find", "result")
+              } catch (error) {
+                if (error instanceof MongoShapeValidationError && error.phase === "result") {
+                  Object.assign(error, { rowIndex })
+                }
+                throw error
+              }
+              rowIndex++
+              yield row
+            }
+          } finally {
+            await close(cursor)
+          }
+        },
+      }
     },
   }
 }
