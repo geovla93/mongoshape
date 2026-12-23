@@ -101,8 +101,10 @@ it("offers each aggregation row shape and diagnoses a discarded field at its use
     'const totals = bound.aggregate().match({ status: "paid" }).group({ _id: "$customerId", total: { $sum: "$amount" } })',
     'const summary = totals.group({ _id: null, sum: { $sum: "$total" }, customers: { $count: {} } })',
     'const renamed = totals.project({ _id: 0, customerId: "$_id" })',
+    'const leaderboard = totals.project({ _id: 0, customerId: "$_id", total: 1 })',
     "totals.sort({  total: 1,  })",
     "renamed.sort({  customerId: 1,  })",
+    "leaderboard.sort({  customerId: 1,  })",
     'const destination = bound.aggregate().project({ id: 0, destination: "$shipping" })',
     "const repeatedDestination = destination.project({ destination: 1 })",
     "bound.aggregate().match({  })",
@@ -120,6 +122,10 @@ it("offers each aggregation row shape and diagnoses a discarded field at its use
   const renamedSortCompletionSource = source.replace(
     "renamed.sort({  customerId: 1,  })",
     "renamed.sort({  })",
+  )
+  const leaderboardSortCompletionSource = source.replace(
+    "leaderboard.sort({  customerId: 1,  })",
+    "leaderboard.sort({  })",
   )
   await writeFile(fileName, source)
   try {
@@ -163,6 +169,23 @@ it("offers each aggregation row shape and diagnoses a discarded field at its use
     const sortCompletions = probe.entriesAt(fileName, sortPosition)
     expect(sortCompletions).toEqual(expect.arrayContaining(["_id", "total"]))
     expect(sortCompletions).not.toContain("status")
+    expect(sortCompletions).not.toContain("__invalidSort")
+    expect(
+      sortCompletions
+        .filter((entry) => ["_id", "total", "customerId", "status"].includes(entry))
+        .sort(),
+    ).toStrictEqual(["_id", "total"])
+    probe.setSource(leaderboardSortCompletionSource)
+    const leaderboardSortPosition =
+      leaderboardSortCompletionSource.indexOf("leaderboard.sort({  })") +
+      "leaderboard.sort({  ".length
+    const leaderboardSortCompletions = probe.entriesAt(fileName, leaderboardSortPosition)
+    expect(leaderboardSortCompletions).not.toContain("__invalidSort")
+    expect(
+      leaderboardSortCompletions
+        .filter((entry) => ["_id", "total", "customerId", "status"].includes(entry))
+        .sort(),
+    ).toStrictEqual(["customerId", "total"])
     probe.setSource(renamedSortCompletionSource)
     const renamedSortPosition =
       renamedSortCompletionSource.indexOf("renamed.sort({  })") + "renamed.sort({  ".length

@@ -21,6 +21,8 @@ import {
   validateSessionOptions,
 } from "./validation.js"
 
+declare const invalidSortArgument: unique symbol
+
 type ScalarPathEveryBranch<S extends FieldShape> = {
   [P in ScalarFieldPath<S>]: false extends (
     S extends unknown ? (P extends ScalarFieldPath<S> ? true : false) : never
@@ -32,6 +34,22 @@ type Ref<S extends FieldShape> = `$${ScalarPathEveryBranch<S>}`
 type SortArgument<S extends FieldShape> = {
   readonly [P in ScalarPathEveryBranch<S>]?: 1 | -1
 }
+type SortKeys<A> = A extends unknown
+  ? A extends object
+    ? {
+        [K in keyof A]-?: Exclude<A[K], undefined> extends never ? never : K
+      }[keyof A]
+    : never
+  : never
+type LastOfUnion<U> =
+  UnionToIntersection<U extends unknown ? () => U : never> extends () => infer Last ? Last : never
+type AtMostThirtyTwoSortKeys<Keys, Count extends unknown[] = []> = [Keys] extends [never]
+  ? true
+  : string extends Keys
+    ? false
+    : Count["length"] extends 32
+      ? false
+      : AtMostThirtyTwoSortKeys<Exclude<Keys, LastOfUnion<Keys>>, [...Count, unknown]>
 type RequiredSortKeys<A> = A extends object
   ? {
       [K in keyof A]-?: {} extends Pick<A, K> ? never : K
@@ -40,17 +58,11 @@ type RequiredSortKeys<A> = A extends object
 type SortAlternativeValid<S extends FieldShape, A> = A extends object
   ? [RequiredSortKeys<A>] extends [never]
     ? false
-    : string extends keyof A
+    : AtMostThirtyTwoSortKeys<SortKeys<A>> extends false
       ? false
-      : Exclude<keyof A, ScalarPathEveryBranch<S>> extends never
-        ? true extends InvalidExactAlternative<A, SortArgument<S>>
-          ? false
-          : {
-                [K in keyof A]-?: Exclude<A[K], undefined> extends 1 | -1 ? never : K
-              }[keyof A] extends never
-            ? true
-            : false
-        : false
+      : true extends InvalidExactAlternative<A, SortArgument<S>>
+        ? false
+        : true
   : false
 type ValidSortArgument<S extends FieldShape, A> = false extends (
   A extends unknown ? SortAlternativeValid<S, A> : never
@@ -444,7 +456,9 @@ export interface AggregateQuery<S extends FieldShape> extends AsyncIterable<Docu
   sort<const A extends SortArgument<S>>(
     specification: A &
       SortArgument<S> &
-      NoInfer<ValidSortArgument<S, A> extends never ? { readonly __invalidSort: never } : unknown>,
+      NoInfer<
+        ValidSortArgument<S, A> extends never ? { readonly [invalidSortArgument]: never } : unknown
+      >,
   ): AggregateQuery<S>
   skip<const N extends number>(
     count: N & (PageCountValid<N> extends true ? unknown : never),
