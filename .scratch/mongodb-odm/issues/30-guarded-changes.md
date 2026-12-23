@@ -4,7 +4,7 @@
 
 **Blocked by:** 29 (Update payments and other selected fields)
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 - [ ] For both single and multi-document changes, require a condition for every optional or nullable ancestor in every possible filter. Accept literal `$hasValue` true for either kind and `$ne` against null only for nullable ancestors. Accept unconditional sibling conditions and conditions within `$and` outside any `$or`.
 - [ ] Check inline, saved and function-returned arguments. Reject a presence-only check, a widened boolean, a condition that can disappear inside `$and` and a condition repeated only inside every `$or` branch. Accept a separate unconditional condition outside the OR.
