@@ -18,6 +18,7 @@ An implementation-ready specification for the first npm release of a MongoDB lib
 
 ## Decisions so far
 
+- [Can saved find queries be consumed as arrays or async iterables?](issues/22-lazy-find.md) — All five acceptance items passed. The frozen install, build and diff check passed, with all 68 tests passing against MongoDB Server 8.0.17.
 - [Can collections store arrays of values and embedded documents?](issues/21-arrays.md) — All four acceptance items passed in the installed consumer. The frozen install, build and diff check passed. All 61 tests passed against MongoDB Server 8.0.17.
 - [Can orders reuse addresses and apply insert defaults?](issues/20-addresses-and-defaults.md) — All six acceptance items passed type and runtime checks in an installed consumer. The frozen install, build and diff check passed, with 54 tests passing against MongoDB Server 8.0.17.
 - [Can an installed application insert and read scalar values?](issues/19-scalar-inserts.md) — All six scalar insert acceptance scenarios passed in an installed ESM consumer against the local replica set, and all 35 tests passed on MongoDB Server 8.0.17.
