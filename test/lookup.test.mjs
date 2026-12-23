@@ -30,29 +30,41 @@ it("offers application field names in scalar filter completions", () => {
     'import { collection, objectId, string, number, oneOf, mongoshape } from "mongoshape"',
     'import type { Db } from "mongodb"',
     'const definition = collection("orders", { id: objectId("_id"), customerId: string("customer_id"), amount: number(), status: oneOf(["open", "paid"]) })',
-    'declare const native: Db',
-    'const bound = mongoshape(native, { schema: { orders: definition } }).orders',
-    'bound.find({  })',
+    "declare const native: Db",
+    "const bound = mongoshape(native, { schema: { orders: definition } }).orders",
+    "bound.find({  })",
   ].join("\n")
-  const options = ts.getParsedCommandLineOfConfigFile(join(app.consumerDirectory, "tsconfig.json"), {}, {
-    ...ts.sys, onUnRecoverableConfigFileDiagnostic: diagnostic => { throw new Error(ts.flattenDiagnosticMessageText(diagnostic.messageText, "\n")) },
-  }).options
+  const options = ts.getParsedCommandLineOfConfigFile(
+    join(app.consumerDirectory, "tsconfig.json"),
+    {},
+    {
+      ...ts.sys,
+      onUnRecoverableConfigFileDiagnostic: (diagnostic) => {
+        throw new Error(ts.flattenDiagnosticMessageText(diagnostic.messageText, "\n"))
+      },
+    },
+  ).options
   const host = {
     getCompilationSettings: () => options,
     getScriptFileNames: () => [fileName],
     getScriptVersion: () => "0",
-    getScriptSnapshot: name => name === fileName
-      ? ts.ScriptSnapshot.fromString(source)
-      : ts.sys.fileExists(name) ? ts.ScriptSnapshot.fromString(ts.sys.readFile(name)) : undefined,
+    getScriptSnapshot: (name) =>
+      name === fileName
+        ? ts.ScriptSnapshot.fromString(source)
+        : ts.sys.fileExists(name)
+          ? ts.ScriptSnapshot.fromString(ts.sys.readFile(name))
+          : undefined,
     getCurrentDirectory: () => app.consumerDirectory,
-    getDefaultLibFileName: config => ts.getDefaultLibFilePath(config),
+    getDefaultLibFileName: (config) => ts.getDefaultLibFilePath(config),
     fileExists: ts.sys.fileExists,
     readFile: ts.sys.readFile,
     readDirectory: ts.sys.readDirectory,
   }
   const service = ts.createLanguageService(host)
   const position = source.indexOf("  })") + 2
-  const entries = service.getCompletionsAtPosition(fileName, position, {})?.entries.map(entry => entry.name) ?? []
+  const entries =
+    service.getCompletionsAtPosition(fileName, position, {})?.entries.map((entry) => entry.name) ??
+    []
   expect(entries).toEqual(expect.arrayContaining(["id", "customerId", "amount", "status"]))
   expect(entries).not.toContain("customer_id")
 })
@@ -76,9 +88,15 @@ describe("collection definitions", () => {
     expect(() => collection("orders", { customerId: string() })).toThrow()
     expect(() => collection("orders", { id: string("_id"), amount: api.number() })).toThrow()
     expect(() => collection("orders", { id: objectId("_id"), _id: objectId() })).toThrow()
-    expect(() => collection("orders", { id: objectId("_id").nullable(), value: string() })).toThrow()
-    expect(() => collection("orders", { id: objectId("_id").default(new api.ObjectId()), value: string() })).toThrow()
-    expect(() => collection("orders", { id: objectId("_id").optional(), value: string() })).toThrow()
+    expect(() =>
+      collection("orders", { id: objectId("_id").nullable(), value: string() }),
+    ).toThrow()
+    expect(() =>
+      collection("orders", { id: objectId("_id").default(new api.ObjectId()), value: string() }),
+    ).toThrow()
+    expect(() =>
+      collection("orders", { id: objectId("_id").optional(), value: string() }),
+    ).toThrow()
   })
 
   it("rejects invalid fields and colliding stored names", () => {
@@ -89,7 +107,12 @@ describe("collection definitions", () => {
     expect(() => collection("orders", { id, invalid: { child: string() } })).toThrow()
     expect(() => collection("orders", { id, a: string("same"), b: number("same") })).toThrow()
     expect(() => collection("orders", { id, label: string("value"), value: number() })).toThrow()
-    expect(() => collection("orders", { id, nested: api.object({ postalCode: string("postal_code"), postal_code: string() }) })).toThrow()
+    expect(() =>
+      collection("orders", {
+        id,
+        nested: api.object({ postalCode: string("postal_code"), postal_code: string() }),
+      }),
+    ).toThrow()
     expect(() => api.object({ postalCode: string() }, { ignored: string() })).toThrow(TypeError)
     expect(() => api.object(new Date())).toThrow(TypeError)
   })
@@ -99,12 +122,14 @@ describe("collection definitions", () => {
     const address = api.object(fields)
     fields.extra = api.string("postal_code")
     const definition = api.collection("orders", { id: api.objectId("_id"), address })
-    expect(() => api.mongoshape({ collection: () => ({}) }, { schema: { shop: definition } })).not.toThrow()
+    expect(() =>
+      api.mongoshape({ collection: () => ({}) }, { schema: { shop: definition } }),
+    ).not.toThrow()
   })
 
   it("rejects malformed oneOf choices and the removed choices-then-name call", () => {
-    const sparseChoices = new Array(2)
-    sparseChoices[0] = "open"
+    const sparseChoices = ["open"]
+    sparseChoices.length = 2
     expect(() => api.oneOf(sparseChoices)).toThrow(TypeError)
     expect(() => api.oneOf(["open"], "status_text")).toThrow(TypeError)
     expect(() => api.oneOf("bad.name", ["open"])).toThrow(TypeError)
@@ -113,7 +138,7 @@ describe("collection definitions", () => {
 
 async function validationError(promise) {
   await expect(promise).rejects.toBeInstanceOf(api.MongoShapeValidationError)
-  return promise.catch(error => error)
+  return promise.catch((error) => error)
 }
 
 function observeFindCursors(sort) {
@@ -131,7 +156,7 @@ function observeFindCursors(sort) {
 describe("installed application on a replica set", () => {
   let client, first, second, id, malformedId, missingFieldId, findOne
   const commands = []
-  const bind = db => api.mongoshape(db, { schema: { shopOrders: orders } }).shopOrders
+  const bind = (db) => api.mongoshape(db, { schema: { shopOrders: orders } }).shopOrders
 
   beforeAll(async () => {
     const uri = process.env.MONGODB_URI
@@ -140,7 +165,7 @@ describe("installed application on a replica set", () => {
     await client.connect()
     const hello = await client.db("admin").command({ hello: 1 })
     expect(hello.setName).toBeTruthy()
-    client.on("commandStarted", event => commands.push(event))
+    client.on("commandStarted", (event) => commands.push(event))
 
     const database = () => client.db(`mongoshape_${new api.ObjectId().toHexString()}`)
     first = database()
@@ -173,8 +198,11 @@ describe("installed application on a replica set", () => {
 
   it("maps reusable scalar filters, preserves lazy captures and agrees with direct driver results", async () => {
     const definition = api.collection("scalar_filters", {
-      id: api.objectId("_id"), customerId: api.string("customer_id"),
-      amount: api.number(), status: api.oneOf(["open", "paid"]), note: api.string().nullable(),
+      id: api.objectId("_id"),
+      customerId: api.string("customer_id"),
+      amount: api.number(),
+      status: api.oneOf(["open", "paid"]),
+      note: api.string().nullable(),
     })
     const bound = api.mongoshape(first, { schema: { orders: definition } }).orders
     const docs = [
@@ -183,21 +211,30 @@ describe("installed application on a replica set", () => {
       { _id: new api.ObjectId(), customer_id: "c2", amount: 70, status: "paid", note: null },
     ]
     await first.collection("scalar_filters").insertMany(docs)
-    const byCustomer = customerId => ({ customerId })
+    const byCustomer = (customerId) => ({ customerId })
     const paid = () => ({ status: { $eq: "paid" } })
     const query = { $and: [byCustomer("c1"), { amount: { $gte: 20, $lt: 40 } }, paid()] }
     const lazy = bound.find(query)
     query.$and[0].customerId = "c2"
     const actual = await lazy.toArray()
-    expect(actual.map(row => row.id)).toEqual([docs[1]._id])
-    const mappedCommand = commands.filter(event => event.commandName === "find" && event.command.find === "scalar_filters").at(-1)
+    expect(actual.map((row) => row.id)).toEqual([docs[1]._id])
+    const mappedCommand = commands
+      .filter((event) => event.commandName === "find" && event.command.find === "scalar_filters")
+      .at(-1)
     expect(mappedCommand.command.filter).toMatchObject({
       $and: [{ customer_id: "c1" }, { amount: { $gte: 20, $lt: 40 } }, { status: { $eq: "paid" } }],
     })
-    const direct = await first.collection("scalar_filters").find({
-      $and: [{ customer_id: "c1" }, { amount: { $gte: 20, $lt: 40 } }, { status: { $eq: "paid" } }],
-    }).toArray()
-    expect(actual.map(row => row.id)).toEqual(direct.map(row => row._id))
+    const direct = await first
+      .collection("scalar_filters")
+      .find({
+        $and: [
+          { customer_id: "c1" },
+          { amount: { $gte: 20, $lt: 40 } },
+          { status: { $eq: "paid" } },
+        ],
+      })
+      .toArray()
+    expect(actual.map((row) => row.id)).toEqual(direct.map((row) => row._id))
     expect((await bound.findOne({ customerId: "c2", status: "paid" })).id).toEqual(docs[2]._id)
     expect(await bound.find({ status: { $in: ["open", "paid"] } }).toArray()).toHaveLength(3)
     expect(await bound.find({ status: { $nin: ["open"] } }).toArray()).toHaveLength(2)
@@ -205,37 +242,63 @@ describe("installed application on a replica set", () => {
     expect(await bound.find({ customerId: { $gt: "c1" } }).toArray()).toHaveLength(1)
     expect(await bound.find({ status: { $gte: "paid" } }).toArray()).toHaveLength(2)
     expect(await bound.find({}).toArray()).toHaveLength(3)
-    const orResult = await bound.find({ $or: [{ customerId: "c2" }, { amount: { $lte: 10 } }] }).toArray()
+    const orResult = await bound
+      .find({ $or: [{ customerId: "c2" }, { amount: { $lte: 10 } }] })
+      .toArray()
     expect(orResult).toHaveLength(2)
-    const orCommand = commands.filter(event => event.commandName === "find" && event.command.find === "scalar_filters").at(-1)
-    expect(orCommand.command.filter).toStrictEqual({ $or: [{ customer_id: "c2" }, { amount: { $lte: 10 } }] })
-    const directOrResult = await first.collection("scalar_filters").find({ $or: [{ customer_id: "c2" }, { amount: { $lte: 10 } }] }).toArray()
-    expect(orResult.map(row => row.id.toHexString()).sort()).toEqual(directOrResult.map(row => row._id.toHexString()).sort())
-    const nested = await bound.find({
-      $and: [{ status: "paid" }, { $or: [{ customerId: "c1" }, { amount: { $gte: 70 } }] }],
-    }).toArray()
-    const nestedCommand = commands.filter(event => event.commandName === "find" && event.command.find === "scalar_filters").at(-1)
+    const orCommand = commands
+      .filter((event) => event.commandName === "find" && event.command.find === "scalar_filters")
+      .at(-1)
+    expect(orCommand.command.filter).toStrictEqual({
+      $or: [{ customer_id: "c2" }, { amount: { $lte: 10 } }],
+    })
+    const directOrResult = await first
+      .collection("scalar_filters")
+      .find({ $or: [{ customer_id: "c2" }, { amount: { $lte: 10 } }] })
+      .toArray()
+    expect(orResult.map((row) => row.id.toHexString()).sort()).toEqual(
+      directOrResult.map((row) => row._id.toHexString()).sort(),
+    )
+    const nested = await bound
+      .find({
+        $and: [{ status: "paid" }, { $or: [{ customerId: "c1" }, { amount: { $gte: 70 } }] }],
+      })
+      .toArray()
+    const nestedCommand = commands
+      .filter((event) => event.commandName === "find" && event.command.find === "scalar_filters")
+      .at(-1)
     expect(nestedCommand.command.filter).toStrictEqual({
       $and: [{ status: "paid" }, { $or: [{ customer_id: "c1" }, { amount: { $gte: 70 } }] }],
     })
-    const nestedDirect = await first.collection("scalar_filters").find({
-      $and: [{ status: "paid" }, { $or: [{ customer_id: "c1" }, { amount: { $gte: 70 } }] }],
-    }).toArray()
-    expect(nested.map(row => row.id.toHexString()).sort()).toEqual(nestedDirect.map(row => row._id.toHexString()).sort())
+    const nestedDirect = await first
+      .collection("scalar_filters")
+      .find({
+        $and: [{ status: "paid" }, { $or: [{ customer_id: "c1" }, { amount: { $gte: 70 } }] }],
+      })
+      .toArray()
+    expect(nested.map((row) => row.id.toHexString()).sort()).toEqual(
+      nestedDirect.map((row) => row._id.toHexString()).sort(),
+    )
 
     const reusable = { customerId: "c3" }
     const captured = bound.find(reusable)
     reusable.customerId = "c1"
     const freshId = new api.ObjectId()
-    await first.collection("scalar_filters").insertOne({ _id: freshId, customer_id: "c3", amount: 5, status: "open", note: null })
-    expect((await captured.toArray()).map(row => row.id)).toEqual([freshId])
-    expect((await captured.toArray()).map(row => row.id)).toEqual([freshId])
+    await first
+      .collection("scalar_filters")
+      .insertOne({ _id: freshId, customer_id: "c3", amount: 5, status: "open", note: null })
+    expect((await captured.toArray()).map((row) => row.id)).toEqual([freshId])
+    expect((await captured.toArray()).map((row) => row.id)).toEqual([freshId])
   })
 
   it("rejects malformed or hidden scalar conditions synchronously before driver activity", async () => {
     const definition = api.collection("invalid_scalar_filters", {
-      id: api.objectId("_id"), customerId: api.string("customer_id"),
-      status: api.oneOf(["open", "paid"]), amount: api.number(), note: api.string().nullable(), enabled: api.boolean(),
+      id: api.objectId("_id"),
+      customerId: api.string("customer_id"),
+      status: api.oneOf(["open", "paid"]),
+      amount: api.number(),
+      note: api.string().nullable(),
+      enabled: api.boolean(),
     })
     const bound = api.mongoshape(first, { schema: { orders: definition } }).orders
     const findSpy = vi.spyOn(api.Collection.prototype, "find")
@@ -249,7 +312,16 @@ describe("installed application on a replica set", () => {
       [{ $and: [] }, "$and", undefined],
       [{ $or: [] }, "$or", undefined],
       [{ $or: [{ amount: { $gt: 1 } }, { statuz: "paid" }] }, "$or.1.statuz", undefined],
-      [{ $and: [{ customerId: "c1" }, { $or: [{ customerId: "c2" }, { customerId: { $in: ["c2"], $bad: true } }] }] }, "$and.1.$or.1.customerId.$bad", "$and.1.$or.1.customer_id.$bad"],
+      [
+        {
+          $and: [
+            { customerId: "c1" },
+            { $or: [{ customerId: "c2" }, { customerId: { $in: ["c2"], $bad: true } }] },
+          ],
+        },
+        "$and.1.$or.1.customerId.$bad",
+        "$and.1.$or.1.customer_id.$bad",
+      ],
       [{ status: { $regex: "paid" } }, "status.$regex", undefined],
       [{ note: { $in: [null] } }, "note.$in.0", undefined],
       [{ customerId: { $nin: ["c1", 4] } }, "customerId.$nin.1", "customer_id.$nin.1"],
@@ -257,20 +329,38 @@ describe("installed application on a replica set", () => {
     ]
     for (const [filter, path, storedPath] of invalid) {
       let error
-      expect(() => { bound.find(filter) }).toThrow(expect.objectContaining({
-        operation: "find", phase: "input", path,
-        ...(storedPath === undefined ? {} : { storedPath }),
-      }))
-      try { bound.find(filter) } catch (caught) { error = caught }
+      expect(() => {
+        bound.find(filter)
+      }).toThrow(
+        expect.objectContaining({
+          operation: "find",
+          phase: "input",
+          path,
+          ...(storedPath === undefined ? {} : { storedPath }),
+        }),
+      )
+      try {
+        bound.find(filter)
+      } catch (caught) {
+        error = caught
+      }
       expect(error).toBeInstanceOf(api.MongoShapeValidationError)
     }
     expect(findSpy).not.toHaveBeenCalled()
     findSpy.mockRestore()
 
     const invalidBeforeAccessor = { amount: "bad" }
-    Object.defineProperty(invalidBeforeAccessor, "statuz", { get() { throw new Error("must not run") } })
+    Object.defineProperty(invalidBeforeAccessor, "statuz", {
+      get() {
+        throw new Error("must not run")
+      },
+    })
     const invalidOperatorBeforeAccessor = { amount: { $in: [1, "bad"] } }
-    Object.defineProperty(invalidOperatorBeforeAccessor.amount, "$bad", { get() { throw new Error("must not run") } })
+    Object.defineProperty(invalidOperatorBeforeAccessor.amount, "$bad", {
+      get() {
+        throw new Error("must not run")
+      },
+    })
     const firstFailures = [
       [invalidBeforeAccessor, "amount"],
       [invalidOperatorBeforeAccessor, "amount.$in.1"],
@@ -278,40 +368,74 @@ describe("installed application on a replica set", () => {
     const bothReadFindSpy = vi.spyOn(api.Collection.prototype, "find")
     findOne.mockClear()
     for (const [filter, path] of firstFailures) {
-      expect(() => bound.find(filter)).toThrow(expect.objectContaining({ operation: "find", phase: "input", path }))
-      await expect(bound.findOne(filter)).rejects.toMatchObject({ operation: "findOne", phase: "input", path })
+      expect(() => bound.find(filter)).toThrow(
+        expect.objectContaining({ operation: "find", phase: "input", path }),
+      )
+      await expect(bound.findOne(filter)).rejects.toMatchObject({
+        operation: "findOne",
+        phase: "input",
+        path,
+      })
     }
     expect(bothReadFindSpy).not.toHaveBeenCalled()
     expect(findOne).not.toHaveBeenCalled()
     bothReadFindSpy.mockRestore()
 
     const literalName = api.collection("literal_filter_name", {
-      id: api.objectId("_id"), customer_id: api.string(),
+      id: api.objectId("_id"),
+      customer_id: api.string(),
     })
     const literalBound = api.mongoshape(first, { schema: { orders: literalName } }).orders
     expect(() => literalBound.find({ customer_id: "c1" })).not.toThrow()
 
     const alternate = api.collection("alternate_scalar_mapping", {
-      id: api.objectId("_id"), customerId: api.string("customer_id"), customer_id: api.string("legacy_id"),
+      id: api.objectId("_id"),
+      customerId: api.string("customer_id"),
+      customer_id: api.string("legacy_id"),
     })
     const alternateBound = api.mongoshape(first, { schema: { orders: alternate } }).orders
     const alternateId = new api.ObjectId()
-    await first.collection("alternate_scalar_mapping").insertOne({ _id: alternateId, customer_id: "current", legacy_id: "legacy" })
-    expect(await alternateBound.findOne({ customerId: "current", customer_id: "legacy" })).toMatchObject({
-      id: alternateId, customerId: "current", customer_id: "legacy",
+    await first
+      .collection("alternate_scalar_mapping")
+      .insertOne({ _id: alternateId, customer_id: "current", legacy_id: "legacy" })
+    expect(
+      await alternateBound.findOne({ customerId: "current", customer_id: "legacy" }),
+    ).toMatchObject({
+      id: alternateId,
+      customerId: "current",
+      customer_id: "legacy",
     })
   })
 
   it("validates own filter data for both reads and maps nullable equality operators", async () => {
     const definition = api.collection("hidden_scalar_filters", {
-      id: api.objectId("_id"), customerId: api.string("customer_id"),
-      amount: api.number(), note: api.string().nullable(), details: api.object({ label: api.string() }).optional(), tags: api.array(api.string()).optional(),
-      placedAt: api.date().optional(), price: api.decimal128().optional(),
+      id: api.objectId("_id"),
+      customerId: api.string("customer_id"),
+      amount: api.number(),
+      note: api.string().nullable(),
+      details: api.object({ label: api.string() }).optional(),
+      tags: api.array(api.string()).optional(),
+      placedAt: api.date().optional(),
+      price: api.decimal128().optional(),
     })
     const bound = api.mongoshape(first, { schema: { orders: definition } }).orders
     const rows = [
-      { _id: new api.ObjectId(), customer_id: "c1", amount: 1, note: null, placedAt: new Date("2026-01-01"), price: api.Decimal128.fromString("1.5") },
-      { _id: new api.ObjectId(), customer_id: "c2", amount: 2, note: "gift", placedAt: new Date("2026-02-01"), price: api.Decimal128.fromString("2.5") },
+      {
+        _id: new api.ObjectId(),
+        customer_id: "c1",
+        amount: 1,
+        note: null,
+        placedAt: new Date("2026-01-01"),
+        price: api.Decimal128.fromString("1.5"),
+      },
+      {
+        _id: new api.ObjectId(),
+        customer_id: "c2",
+        amount: 2,
+        note: "gift",
+        placedAt: new Date("2026-02-01"),
+        price: api.Decimal128.fromString("2.5"),
+      },
     ]
     await first.collection("hidden_scalar_filters").insertMany(rows)
 
@@ -321,21 +445,41 @@ describe("installed application on a replica set", () => {
     expect(await bound.findOne({ note: null })).toMatchObject({ customerId: "c1" })
     expect(await bound.findOne({ note: { $eq: null } })).toMatchObject({ customerId: "c1" })
     expect(await bound.findOne({ note: { $exists: false } })).toBeNull()
-    expect(await bound.find({ customerId: { $in: ["c1"] }, $and: [{ note: { $exists: true } }] }).toArray()).toHaveLength(1)
-    expect(await bound.find({ details: { $exists: false }, tags: { $exists: false } }).toArray()).toHaveLength(2)
+    expect(
+      await bound
+        .find({ customerId: { $in: ["c1"] }, $and: [{ note: { $exists: true } }] })
+        .toArray(),
+    ).toHaveLength(1)
+    expect(
+      await bound.find({ details: { $exists: false }, tags: { $exists: false } }).toArray(),
+    ).toHaveLength(2)
     expect(await bound.find({ amount: { $in: [] } }).toArray()).toHaveLength(0)
     expect(await bound.find({ amount: { $nin: [] } }).toArray()).toHaveLength(2)
     expect(await bound.find({ note: { $exists: false } }).toArray()).toHaveLength(0)
-    const bsonMatches = await bound.find({ placedAt: { $gte: new Date("2026-02-01") }, price: { $gt: api.Decimal128.fromString("2") } }).toArray()
-    expect(bsonMatches.map(row => row.id)).toEqual([rows[1]._id])
-    const bsonCommand = commands.filter(event => event.commandName === "find" && event.command.find === "hidden_scalar_filters").at(-1)
+    const bsonMatches = await bound
+      .find({
+        placedAt: { $gte: new Date("2026-02-01") },
+        price: { $gt: api.Decimal128.fromString("2") },
+      })
+      .toArray()
+    expect(bsonMatches.map((row) => row.id)).toEqual([rows[1]._id])
+    const bsonCommand = commands
+      .filter(
+        (event) => event.commandName === "find" && event.command.find === "hidden_scalar_filters",
+      )
+      .at(-1)
     expect(bsonCommand.command.filter).toStrictEqual({
-      placedAt: { $gte: new Date("2026-02-01") }, price: { $gt: api.Decimal128.fromString("2") },
+      placedAt: { $gte: new Date("2026-02-01") },
+      price: { $gt: api.Decimal128.fromString("2") },
     })
-    const bsonDirect = await first.collection("hidden_scalar_filters").find({
-      placedAt: { $gte: new Date("2026-02-01") }, price: { $gt: api.Decimal128.fromString("2") },
-    }).toArray()
-    expect(bsonMatches.map(row => row.id)).toEqual(bsonDirect.map(row => row._id))
+    const bsonDirect = await first
+      .collection("hidden_scalar_filters")
+      .find({
+        placedAt: { $gte: new Date("2026-02-01") },
+        price: { $gt: api.Decimal128.fromString("2") },
+      })
+      .toArray()
+    expect(bsonMatches.map((row) => row.id)).toEqual(bsonDirect.map((row) => row._id))
     const hiddenKey = Symbol("hidden")
     const hiddenTop = { note: "gift" }
     Object.defineProperty(hiddenTop, hiddenKey, { value: true })
@@ -351,12 +495,31 @@ describe("installed application on a replica set", () => {
     const findSpy = vi.spyOn(api.Collection.prototype, "find")
     findOne.mockClear()
     for (const [filter, path, storedPath] of invalid) {
-      expect(() => bound.find(filter)).toThrow(expect.objectContaining({ operation: "find", phase: "input", path, ...(storedPath === undefined ? {} : { storedPath }) }))
-      await expect(bound.findOne(filter)).rejects.toMatchObject({ operation: "findOne", phase: "input", path, ...(storedPath === undefined ? {} : { storedPath }) })
+      expect(() => bound.find(filter)).toThrow(
+        expect.objectContaining({
+          operation: "find",
+          phase: "input",
+          path,
+          ...(storedPath === undefined ? {} : { storedPath }),
+        }),
+      )
+      await expect(bound.findOne(filter)).rejects.toMatchObject({
+        operation: "findOne",
+        phase: "input",
+        path,
+        ...(storedPath === undefined ? {} : { storedPath }),
+      })
     }
-    await expect(bound.findOne({ amount: { $eq: null } })).rejects.toMatchObject({ path: "amount.$eq", phase: "input" })
-    expect(() => bound.find({ amount: { $ne: null } })).toThrow(expect.objectContaining({ path: "amount.$ne", phase: "input" }))
-    expect(() => bound.find({ details: { $eq: { label: "x" } } })).toThrow(expect.objectContaining({ path: "details", phase: "input" }))
+    await expect(bound.findOne({ amount: { $eq: null } })).rejects.toMatchObject({
+      path: "amount.$eq",
+      phase: "input",
+    })
+    expect(() => bound.find({ amount: { $ne: null } })).toThrow(
+      expect.objectContaining({ path: "amount.$ne", phase: "input" }),
+    )
+    expect(() => bound.find({ details: { $eq: { label: "x" } } })).toThrow(
+      expect.objectContaining({ path: "details", phase: "input" }),
+    )
     expect(findSpy).not.toHaveBeenCalled()
     expect(findOne).not.toHaveBeenCalled()
   })
@@ -365,15 +528,21 @@ describe("installed application on a replica set", () => {
     const definition = api.collection("array-orders", {
       id: api.objectId("_id"),
       tags: api.array(api.string().nullable()).nullable().optional(),
-      addresses: api.array(
-        api.object({
-          postalCode: api.string("postal_code"),
-          country: api.string().default("US"),
-          profile: api.object({
-            details: api.object({ city: api.string() }),
-          }).optional(),
-        }).nullable(),
-      ).nullable(),
+      addresses: api
+        .array(
+          api
+            .object({
+              postalCode: api.string("postal_code"),
+              country: api.string().default("US"),
+              profile: api
+                .object({
+                  details: api.object({ city: api.string() }),
+                })
+                .optional(),
+            })
+            .nullable(),
+        )
+        .nullable(),
       profile: api.object({ details: api.object({ city: api.string() }) }).optional(),
     })
     const bound = api.mongoshape(first, { schema: { arrayOrders: definition } }).arrayOrders
@@ -385,16 +554,21 @@ describe("installed application on a replica set", () => {
       { tags: [null], addresses: [] },
       { tags: ["sale"], addresses: [] },
     ]
-    const ids = await Promise.all(input.map(value => bound.insertOne(value)))
+    const ids = await Promise.all(input.map((value) => bound.insertOne(value)))
     expect(input[0].addresses[0]).toEqual({ postalCode: "10100" })
-    const rows = await Promise.all(ids.map(id => bound.findOne({ id })))
-    expect(rows[0]).toMatchObject({ tags: ["sale", null], addresses: [{ postalCode: "10100", country: "US" }, null] })
+    const rows = await Promise.all(ids.map((id) => bound.findOne({ id })))
+    expect(rows[0]).toMatchObject({
+      tags: ["sale", null],
+      addresses: [{ postalCode: "10100", country: "US" }, null],
+    })
     expect(rows[1]).toMatchObject({ tags: null, addresses: [] })
     expect(rows[2]).toMatchObject({ tags: [], addresses: null })
     expect(rows[3]).not.toHaveProperty("tags")
     expect(rows[4].tags).toEqual([null])
     expect(rows[5].tags).toEqual(["sale"])
-    const directRows = await Promise.all(ids.map(id => first.collection("array-orders").findOne({ _id: id })))
+    const directRows = await Promise.all(
+      ids.map((id) => first.collection("array-orders").findOne({ _id: id })),
+    )
     expect(directRows[0].tags).toEqual(["sale", null])
     expect(directRows[1].tags).toBeNull()
     expect(directRows[2].tags).toEqual([])
@@ -406,18 +580,24 @@ describe("installed application on a replica set", () => {
     const rawId = new api.ObjectId()
     await first.collection("array-orders").insertOne({
       _id: rawId,
-      addresses: [{
-        postal_code: "20000",
-        country: "GB",
-        profile: { details: { city: "Athens", hidden: true }, hidden: true },
-        hidden: true,
-        deeper: { secret: true },
-      }],
+      addresses: [
+        {
+          postal_code: "20000",
+          country: "GB",
+          profile: { details: { city: "Athens", hidden: true }, hidden: true },
+          hidden: true,
+          deeper: { secret: true },
+        },
+      ],
       profile: { details: { city: "Athens", hidden: true }, hidden: true },
       hidden: true,
     })
     const clean = await bound.findOne({ id: rawId })
-    expect(clean).toEqual({ id: rawId, addresses: [{ postalCode: "20000", country: "GB", profile: { details: { city: "Athens" } } }], profile: { details: { city: "Athens" } } })
+    expect(clean).toEqual({
+      id: rawId,
+      addresses: [{ postalCode: "20000", country: "GB", profile: { details: { city: "Athens" } } }],
+      profile: { details: { city: "Athens" } },
+    })
   })
 
   it("accepts nullable array elements in bound inserts and rejects whole-array filters", async () => {
@@ -426,28 +606,61 @@ describe("installed application on a replica set", () => {
       tags: api.array(api.string().nullable()),
       addresses: api.array(api.object({ postalCode: api.string() }).nullable()),
     })
-    const bound = api.mongoshape(first, { schema: { nullableArrayValues: definition } }).nullableArrayValues
-    const mixedId = await bound.insertOne({ tags: [null, "sale"], addresses: [{ postalCode: "x" }, null] })
+    const bound = api.mongoshape(first, {
+      schema: { nullableArrayValues: definition },
+    }).nullableArrayValues
+    const mixedId = await bound.insertOne({
+      tags: [null, "sale"],
+      addresses: [{ postalCode: "x" }, null],
+    })
     const onlyNullId = await bound.insertOne({ tags: [null], addresses: [null] })
     const onlyStringId = await bound.insertOne({ tags: ["sale"], addresses: [{ postalCode: "x" }] })
-    expect(await bound.findOne({ id: mixedId })).toMatchObject({ tags: [null, "sale"], addresses: [{ postalCode: "x" }, null] })
-    expect(await bound.findOne({ id: onlyNullId })).toMatchObject({ tags: [null], addresses: [null] })
-    expect(await bound.findOne({ id: onlyStringId })).toMatchObject({ tags: ["sale"], addresses: [{ postalCode: "x" }] })
-    await expect(bound.findOne({ tags: ["sale"] })).rejects.toMatchObject({ reason: "unsupportedFilter", path: "tags" })
+    expect(await bound.findOne({ id: mixedId })).toMatchObject({
+      tags: [null, "sale"],
+      addresses: [{ postalCode: "x" }, null],
+    })
+    expect(await bound.findOne({ id: onlyNullId })).toMatchObject({
+      tags: [null],
+      addresses: [null],
+    })
+    expect(await bound.findOne({ id: onlyStringId })).toMatchObject({
+      tags: ["sale"],
+      addresses: [{ postalCode: "x" }],
+    })
+    await expect(bound.findOne({ tags: ["sale"] })).rejects.toMatchObject({
+      reason: "unsupportedFilter",
+      path: "tags",
+    })
   })
 
   it("rejects malformed returned array elements with matching application and stored paths", async () => {
     const definition = api.collection("malformed-array-orders", {
       id: api.objectId("_id"),
-      addresses: api.array("address_list", api.object({ postalCode: api.string("postal_code"), country: api.string() })),
+      addresses: api.array(
+        "address_list",
+        api.object({ postalCode: api.string("postal_code"), country: api.string() }),
+      ),
     })
-    const bound = api.mongoshape(first, { schema: { malformedArrayOrders: definition } }).malformedArrayOrders
+    const bound = api.mongoshape(first, {
+      schema: { malformedArrayOrders: definition },
+    }).malformedArrayOrders
     const id = new api.ObjectId()
-    await first.collection("malformed-array-orders").insertOne({ _id: id, address_list: [{ postal_code: "10100", country: "US" }, { postal_code: 42, country: "GB" }] })
+    await first.collection("malformed-array-orders").insertOne({
+      _id: id,
+      address_list: [
+        { postal_code: "10100", country: "US" },
+        { postal_code: 42, country: "GB" },
+      ],
+    })
     const error = await validationError(bound.findOne({ id }))
     expect(error).toMatchObject({
-      operation: "findOne", phase: "result", path: "addresses.1.postalCode", storedPath: "address_list.1.postal_code",
-      reason: "typeMismatch", expected: "string", actual: "number",
+      operation: "findOne",
+      phase: "result",
+      path: "addresses.1.postalCode",
+      storedPath: "address_list.1.postal_code",
+      reason: "typeMismatch",
+      expected: "string",
+      actual: "number",
     })
     expect(error.message).not.toContain("42")
     expect(JSON.stringify(error)).not.toContain("42")
@@ -459,12 +672,23 @@ describe("installed application on a replica set", () => {
       id: api.objectId("_id"),
       tags: api.array(api.string().nullable()).optional(),
       strict: api.array(api.string()).nullable(),
-      fixed: api.array(api.string()).default(() => { defaults++; return ["ok"] }),
+      fixed: api.array(api.string()).default(() => {
+        defaults++
+        return ["ok"]
+      }),
     })
     const insertOne = vi.spyOn(api.Collection.prototype, "insertOne")
     const bound = api.mongoshape(first, { schema: { arrayInputs: definition } }).arrayInputs
-    const sparse = new Array(2); sparse[1] = "x"
-    for (const input of [{ tags: undefined }, { tags: [undefined] }, { tags: sparse }, { tags: Object.assign(["ok"], { hidden: true }) }, { tags: null }, { strict: [null] }]) {
+    const sparse = []
+    sparse[1] = "x"
+    for (const input of [
+      { tags: undefined },
+      { tags: [undefined] },
+      { tags: sparse },
+      { tags: Object.assign(["ok"], { hidden: true }) },
+      { tags: null },
+      { strict: [null] },
+    ]) {
       await expect(bound.insertOne(input)).rejects.toBeInstanceOf(api.MongoShapeValidationError)
     }
     expect(defaults).toBe(0)
@@ -477,9 +701,18 @@ describe("installed application on a replica set", () => {
       addresses: api.array("address_list", api.object({ postalCode: api.string("postal_code") })),
     })
     const insertOne = vi.spyOn(api.Collection.prototype, "insertOne")
-    const bound = api.mongoshape(first, { schema: { mappedArrayInputs: definition } }).mappedArrayInputs
-    const error = await bound.insertOne({ addresses: Object.assign([], { hidden: true }) }).catch(value => value)
-    expect(error).toMatchObject({ phase: "input", path: "addresses", storedPath: "address_list", reason: "invalidArray" })
+    const bound = api.mongoshape(first, {
+      schema: { mappedArrayInputs: definition },
+    }).mappedArrayInputs
+    const error = await bound
+      .insertOne({ addresses: Object.assign([], { hidden: true }) })
+      .catch((value) => value)
+    expect(error).toMatchObject({
+      phase: "input",
+      path: "addresses",
+      storedPath: "address_list",
+      reason: "invalidArray",
+    })
     expect(insertOne).not.toHaveBeenCalled()
   })
 
@@ -487,13 +720,20 @@ describe("installed application on a replica set", () => {
     let childFactories = 0
     const definition = api.collection("defaulted-array", {
       id: api.objectId("_id"),
-      addresses: api.array("address_list", api.object({
-        postalCode: api.string("postal_code"),
-        region: api.object({ code: api.string() }).default(() => {
-          childFactories++
-          return { code: "GR" }
-        }),
-      }).nullable()).default(() => [{ postalCode: "10100" }, null, { postalCode: "20000" }]),
+      addresses: api
+        .array(
+          "address_list",
+          api
+            .object({
+              postalCode: api.string("postal_code"),
+              region: api.object({ code: api.string() }).default(() => {
+                childFactories++
+                return { code: "GR" }
+              }),
+            })
+            .nullable(),
+        )
+        .default(() => [{ postalCode: "10100" }, null, { postalCode: "20000" }]),
     })
     const insertOne = vi.spyOn(api.Collection.prototype, "insertOne")
     const bound = api.mongoshape(first, { schema: { defaultedArray: definition } }).defaultedArray
@@ -501,15 +741,27 @@ describe("installed application on a replica set", () => {
     expect(childFactories).toBe(2)
     expect(await first.collection("defaulted-array").findOne({ _id: id })).toEqual({
       _id: id,
-      address_list: [{ postal_code: "10100", region: { code: "GR" } }, null, { postal_code: "20000", region: { code: "GR" } }],
+      address_list: [
+        { postal_code: "10100", region: { code: "GR" } },
+        null,
+        { postal_code: "20000", region: { code: "GR" } },
+      ],
     })
     const invalid = api.collection("invalid-defaulted-array", {
       id: api.objectId("_id"),
-      addresses: api.array("address_list", api.object({ postalCode: api.string("postal_code") })).default([{ postalCode: "10100" }, { postalCode: 42 }]),
+      addresses: api
+        .array("address_list", api.object({ postalCode: api.string("postal_code") }))
+        .default([{ postalCode: "10100" }, { postalCode: 42 }]),
     })
-    const invalidBound = api.mongoshape(first, { schema: { invalidDefaultedArray: invalid } }).invalidDefaultedArray
+    const invalidBound = api.mongoshape(first, {
+      schema: { invalidDefaultedArray: invalid },
+    }).invalidDefaultedArray
     await expect(invalidBound.insertOne({})).rejects.toMatchObject({
-      operation: "insertOne", phase: "default", path: "addresses.1.postalCode", storedPath: "address_list.1.postal_code", reason: "typeMismatch",
+      operation: "insertOne",
+      phase: "default",
+      path: "addresses.1.postalCode",
+      storedPath: "address_list.1.postal_code",
+      reason: "typeMismatch",
     })
     expect(insertOne).toHaveBeenCalledTimes(1)
   })
@@ -518,12 +770,28 @@ describe("installed application on a replica set", () => {
     let defaults = 0
     const definition = api.collection("hidden-array-input", {
       id: api.objectId("_id"),
-      addresses: api.array(api.object({ postalCode: api.string(), country: api.string().default(() => { defaults++; return "US" }) })),
+      addresses: api.array(
+        api.object({
+          postalCode: api.string(),
+          country: api.string().default(() => {
+            defaults++
+            return "US"
+          }),
+        }),
+      ),
     })
     const insertOne = vi.spyOn(api.Collection.prototype, "insertOne")
-    const bound = api.mongoshape(first, { schema: { hiddenArrayInput: definition } }).hiddenArrayInput
-    await expect(bound.insertOne({ addresses: [{ postalCode: "10100" }, { postalCode: "20000", deeper: { hidden: true } }] })).rejects.toMatchObject({
-      phase: "input", path: "addresses.1.deeper", reason: "unknownField",
+    const bound = api.mongoshape(first, {
+      schema: { hiddenArrayInput: definition },
+    }).hiddenArrayInput
+    await expect(
+      bound.insertOne({
+        addresses: [{ postalCode: "10100" }, { postalCode: "20000", deeper: { hidden: true } }],
+      }),
+    ).rejects.toMatchObject({
+      phase: "input",
+      path: "addresses.1.deeper",
+      reason: "unknownField",
     })
     expect(defaults).toBe(0)
     expect(insertOne).not.toHaveBeenCalled()
@@ -535,7 +803,9 @@ describe("installed application on a replica set", () => {
 
   it("binds only schema keys and rejects invalid bindings without database work", () => {
     const { mongoshape } = api
-    expect(Object.keys(mongoshape(first, { schema: { shopOrders: orders } }))).toEqual(["shopOrders"])
+    expect(Object.keys(mongoshape(first, { schema: { shopOrders: orders } }))).toEqual([
+      "shopOrders",
+    ])
     expect(() => mongoshape(first, { schema: { a: orders, b: orders } })).toThrow()
     expect(() => mongoshape(first, { schema: { bad: {} } })).toThrow()
     expect(() => mongoshape(first, { schema: { bad: { ...orders } } })).toThrow()
@@ -552,7 +822,7 @@ describe("installed application on a replica set", () => {
       const [filter, options] = findOne.mock.calls[0]
       expect(filter).toEqual({ _id: id })
       expect(options.session).toBe(session)
-      const { command } = commands.find(event => event.commandName === "find")
+      const { command } = commands.find((event) => event.commandName === "find")
       expect(command.$db).toBe(first.databaseName)
       expect(command.find).toBe("orders")
       expect(command.filter).toEqual({ _id: id })
@@ -586,20 +856,40 @@ describe("installed application on a replica set", () => {
       expect(observedFind).not.toHaveBeenCalled()
       filter.customerId = "c2"
       placedAt.setTime(Date.parse("2026-02-02T00:00:00Z"))
-      await native.insertOne({ _id: new api.ObjectId(), customer_id: "c1", amount: 30, placed_at: new Date("2026-02-01T00:00:00Z") })
+      await native.insertOne({
+        _id: new api.ObjectId(),
+        customer_id: "c1",
+        amount: 30,
+        placed_at: new Date("2026-02-01T00:00:00Z"),
+      })
 
       const rows = await query.toArray()
-      expect(rows.map(row => row.amount).sort((a, b) => a - b)).toEqual([10, 30])
+      expect(rows.map((row) => row.amount).sort((a, b) => a - b)).toEqual([10, 30])
       expect(cursors).toHaveLength(1)
       expect(cursors[0].close).toHaveBeenCalledTimes(1)
       expect(observedFind.mock.calls[0][1].session).toBe(session)
-      const [{ command: firstCommand }] = commands.filter(event => event.commandName === "find" && event.command.find === "lazy_find_orders")
-      expect(firstCommand.filter).toEqual({ customer_id: "c1", placed_at: new Date("2026-02-01T00:00:00Z") })
+      const [{ command: firstCommand }] = commands.filter(
+        (event) => event.commandName === "find" && event.command.find === "lazy_find_orders",
+      )
+      expect(firstCommand.filter).toEqual({
+        customer_id: "c1",
+        placed_at: new Date("2026-02-01T00:00:00Z"),
+      })
       expect(firstCommand.lsid).toEqual(session.id)
 
       session.startTransaction()
-      await native.insertOne({ _id: new api.ObjectId(), customer_id: "c1", amount: 40, placed_at: new Date("2026-02-01T00:00:00Z") }, { session })
-      expect((await query.toArray()).map(row => row.amount).sort((a, b) => a - b)).toEqual([10, 30, 40])
+      await native.insertOne(
+        {
+          _id: new api.ObjectId(),
+          customer_id: "c1",
+          amount: 40,
+          placed_at: new Date("2026-02-01T00:00:00Z"),
+        },
+        { session },
+      )
+      expect((await query.toArray()).map((row) => row.amount).sort((a, b) => a - b)).toEqual([
+        10, 30, 40,
+      ])
       await session.commitTransaction()
 
       let yielded = 0
@@ -613,9 +903,11 @@ describe("installed application on a replica set", () => {
       expect(new Set(cursors.map(({ cursor }) => cursor)).size).toBe(3)
       for (const [, options] of observedFind.mock.calls) expect(options.session).toBe(session)
       expect(cursors.every(({ close }) => close.mock.calls.length === 1)).toBe(true)
-      const finds = commands.filter(event => event.commandName === "find" && event.command.find === "lazy_find_orders")
+      const finds = commands.filter(
+        (event) => event.commandName === "find" && event.command.find === "lazy_find_orders",
+      )
       expect(finds).toHaveLength(3)
-      expect(finds.map(event => event.command.lsid)).toEqual([session.id, session.id, session.id])
+      expect(finds.map((event) => event.command.lsid)).toEqual([session.id, session.id, session.id])
       expect(finds[0].command).not.toHaveProperty("txnNumber")
       expect(finds[1].command).toMatchObject({ autocommit: false })
       expect(finds[2].command).not.toHaveProperty("txnNumber")
@@ -640,7 +932,9 @@ describe("installed application on a replica set", () => {
       let iterations = 0
       for await (const _row of bound.find({}, { session: emptySession })) iterations++
       expect(iterations).toBe(0)
-      const emptyCommands = commands.slice(commandStart).filter(event => event.commandName === "find" && event.command.find === "lazy_find_empty")
+      const emptyCommands = commands
+        .slice(commandStart)
+        .filter((event) => event.commandName === "find" && event.command.find === "lazy_find_empty")
       expect(emptyCommands).toHaveLength(2)
       expect(emptyCommands[1].command.lsid).toEqual(emptySession.id)
       expect(findSpy.mock.calls[0][1].session).toBeUndefined()
@@ -657,44 +951,70 @@ describe("installed application on a replica set", () => {
 
   it("closes an early find when unread batches remain", async () => {
     const batchDefinition = api.collection("lazy_find_batches", {
-      id: api.objectId("_id"), customerId: api.string("customer_id"), amount: api.number(),
+      id: api.objectId("_id"),
+      customerId: api.string("customer_id"),
+      amount: api.number(),
     })
-    const batchBound = api.mongoshape(first, { schema: { lazyFindBatches: batchDefinition } }).lazyFindBatches
+    const batchBound = api.mongoshape(first, {
+      schema: { lazyFindBatches: batchDefinition },
+    }).lazyFindBatches
     const { cursors } = observeFindCursors()
-    await first.collection("lazy_find_batches").insertMany(Array.from({ length: 150 }, (_, index) => ({
-      _id: new api.ObjectId(), customer_id: `c${index}`, amount: index,
-    })))
+    await first.collection("lazy_find_batches").insertMany(
+      Array.from({ length: 150 }, (_, index) => ({
+        _id: new api.ObjectId(),
+        customer_id: `c${index}`,
+        amount: index,
+      })),
+    )
     const killStart = commands.length
     for await (const _row of batchBound.find()) break
-    expect(commands.slice(killStart).some(event => event.commandName === "killCursors" && event.command.cursors?.some(cursorId => !cursorId.isZero()))).toBe(true)
+    expect(
+      commands
+        .slice(killStart)
+        .some(
+          (event) =>
+            event.commandName === "killCursors" &&
+            event.command.cursors?.some((cursorId) => !cursorId.isZero()),
+        ),
+    ).toBe(true)
     expect(cursors).toHaveLength(1)
     expect(cursors[0].close).toHaveBeenCalledTimes(1)
   })
 
   it("uses standard BSON promotion regardless of the client useBigInt64 setting", async () => {
     const definition = api.collection("lazy_find_bson", {
-      id: api.objectId("_id"), amount: api.number(),
+      id: api.objectId("_id"),
+      amount: api.number(),
     })
     const native = first.collection("lazy_find_bson")
     const decodeId = new api.ObjectId()
     await native.insertOne({ _id: decodeId, amount: api.Long.fromString("45") })
     const bigintNativeDb = client.db(first.databaseName, { useBigInt64: true })
-    const bigintDb = api.mongoshape(bigintNativeDb, { schema: { lazyFindBson: definition } }).lazyFindBson
+    const bigintDb = api.mongoshape(bigintNativeDb, {
+      schema: { lazyFindBson: definition },
+    }).lazyFindBson
     expect((await bigintDb.find({ id: decodeId }).toArray())[0]?.amount).toBe(45)
     expect((await bigintDb.findOne({ id: decodeId }))?.amount).toBe(45)
-    expect((await bigintNativeDb.collection("lazy_find_bson").findOne({ _id: decodeId })).amount).toBe(45n)
+    expect(
+      (await bigintNativeDb.collection("lazy_find_bson").findOne({ _id: decodeId })).amount,
+    ).toBe(45n)
   })
 
   it("preserves primary driver errors and surfaces standalone close errors", async () => {
     const definition = api.collection("lazy_find_failures", {
-      id: api.objectId("_id"), amount: api.number(),
+      id: api.objectId("_id"),
+      amount: api.number(),
     })
-    const bound = api.mongoshape(first, { schema: { lazyFindFailures: definition } }).lazyFindFailures
+    const bound = api.mongoshape(first, {
+      schema: { lazyFindFailures: definition },
+    }).lazyFindFailures
     const { spy: findSpy } = observeFindCursors()
     const driverError = new Error("driver cursor failure")
     const close = vi.fn(async () => {})
     findSpy.mockImplementationOnce(() => ({
-      next: async () => { throw driverError },
+      next: async () => {
+        throw driverError
+      },
       close,
     }))
     await expect(bound.find().toArray()).rejects.toBe(driverError)
@@ -703,19 +1023,30 @@ describe("installed application on a replica set", () => {
     const closeError = new Error("cursor close failure")
     findSpy.mockImplementationOnce(() => ({
       next: async () => null,
-      close: async () => { throw closeError },
+      close: async () => {
+        throw closeError
+      },
     }))
     await expect(bound.find().toArray()).rejects.toBe(closeError)
 
     const primaryError = new Error("primary driver failure")
     findSpy.mockImplementationOnce(() => ({
-      next: async () => { throw primaryError },
-      close: async () => { throw closeError },
+      next: async () => {
+        throw primaryError
+      },
+      close: async () => {
+        throw closeError
+      },
     }))
     await expect(bound.find().toArray()).rejects.toBe(primaryError)
 
     const injectedValidationError = new api.MongoShapeValidationError({
-      operation: "consumer", phase: "result", path: "amount", reason: "injected", expected: "number", actual: "string",
+      operation: "consumer",
+      phase: "result",
+      path: "amount",
+      reason: "injected",
+      expected: "number",
+      actual: "string",
     })
     findSpy.mockImplementationOnce(() => ({
       next: async () => ({ _id: new api.ObjectId(), amount: 12 }),
@@ -732,7 +1063,9 @@ describe("installed application on a replica set", () => {
       id: api.objectId("_id"),
       customerId: api.string("customer_id"),
     })
-    const bound = api.mongoshape(first, { schema: { undefinedFindFilter: definition } }).undefinedFindFilter
+    const bound = api.mongoshape(first, {
+      schema: { undefinedFindFilter: definition },
+    }).undefinedFindFilter
     const find = vi.spyOn(api.Collection.prototype, "find")
     expect(() => bound.find(undefined)).toThrow(api.MongoShapeValidationError)
     expect(() => bound.find(undefined, {})).toThrow(api.MongoShapeValidationError)
@@ -757,8 +1090,14 @@ describe("installed application on a replica set", () => {
     const arrayError = await validationError(bound.find().toArray())
     expect(arrayError).toBeInstanceOf(api.MongoShapeValidationError)
     expect(arrayError).toMatchObject({
-      operation: "find", phase: "result", rowIndex: 2, path: "amount", storedPath: "total_amount",
-      reason: "typeMismatch", expected: "number", actual: "string",
+      operation: "find",
+      phase: "result",
+      rowIndex: 2,
+      path: "amount",
+      storedPath: "total_amount",
+      reason: "typeMismatch",
+      expected: "number",
+      actual: "string",
     })
     expect(arrayError.message).not.toContain("private-value")
     expect(JSON.stringify(arrayError)).not.toContain("private-value")
@@ -773,8 +1112,14 @@ describe("installed application on a replica set", () => {
     expect(delivered).toEqual([10, 20])
     expect(iterationError).toBeInstanceOf(api.MongoShapeValidationError)
     expect(iterationError).toMatchObject({
-      operation: "find", phase: "result", rowIndex: 2, path: "amount", storedPath: "total_amount",
-      reason: "typeMismatch", expected: "number", actual: "string",
+      operation: "find",
+      phase: "result",
+      rowIndex: 2,
+      path: "amount",
+      storedPath: "total_amount",
+      reason: "typeMismatch",
+      expected: "number",
+      actual: "string",
     })
     expect(iterationError.message).not.toContain("private-value")
     expect(JSON.stringify(iterationError)).not.toContain("private-value")
@@ -798,10 +1143,28 @@ describe("installed application on a replica set", () => {
     const price = api.Decimal128.fromString("12.50")
     const payload = new api.Binary(Buffer.from([0, 1, 2]))
     const token = new api.UUID()
-    const input = { label: "kept", amount: 45, enabled: true, createdAt, status: "paid", price, payload, token }
+    const input = {
+      label: "kept",
+      amount: 45,
+      enabled: true,
+      createdAt,
+      status: "paid",
+      price,
+      payload,
+      token,
+    }
     const id = await bound.insertOne(input)
     expect(id).toBeInstanceOf(api.ObjectId)
-    expect(input).toStrictEqual({ label: "kept", amount: 45, enabled: true, createdAt, status: "paid", price, payload, token })
+    expect(input).toStrictEqual({
+      label: "kept",
+      amount: 45,
+      enabled: true,
+      createdAt,
+      status: "paid",
+      price,
+      payload,
+      token,
+    })
     expect(await bound.findOne({ id })).toStrictEqual({
       id,
       label: "kept",
@@ -814,72 +1177,144 @@ describe("installed application on a replica set", () => {
       token,
     })
     expect(await first.collection("scalar_orders").findOne({ _id: id })).toStrictEqual({
-      _id: id, label_text: "kept", amount: 45, enabled: true, created_at: createdAt, status_text: "paid", price, payload, token,
+      _id: id,
+      label_text: "kept",
+      amount: 45,
+      enabled: true,
+      created_at: createdAt,
+      status_text: "paid",
+      price,
+      payload,
+      token,
     })
   })
 
   it("reuses mapped address fields on insert and full read", async () => {
     const address = { postalCode: api.string("postal_code") }
     const addressOrders = api.collection("address_orders", {
-      id: api.objectId("_id"), customerId: api.string("customer_id"), amount: api.number(),
+      id: api.objectId("_id"),
+      customerId: api.string("customer_id"),
+      amount: api.number(),
       status: api.oneOf(["open", "paid"]).default("open"),
       shipping: api.object("shipping_address", address).nullable().optional().default(null),
       billing: api.object(address),
     })
     const db = api.mongoshape(first, { schema: { shop: addressOrders } }).shop
-    const inserted = await db.insertOne({ customerId: "address-c1", amount: 45, billing: { postalCode: "B1" } })
+    const inserted = await db.insertOne({
+      customerId: "address-c1",
+      amount: 45,
+      billing: { postalCode: "B1" },
+    })
     expect(await first.collection("address_orders").findOne({ _id: inserted })).toMatchObject({
-      status: "open", shipping_address: null, billing: { postal_code: "B1" },
+      status: "open",
+      shipping_address: null,
+      billing: { postal_code: "B1" },
     })
     const row = await db.findOne({ id: inserted })
     expect(row).toMatchObject({ status: "open", shipping: null, billing: { postalCode: "B1" } })
-    const paidId = await db.insertOne({ customerId: "address-c2", amount: 46, status: "paid", billing: { postalCode: "B2" }, shipping: { postalCode: "S2" } })
-    expect(await first.collection("address_orders").findOne({ _id: paidId })).toStrictEqual({ _id: paidId, customer_id: "address-c2", amount: 46, status: "paid", billing: { postal_code: "B2" }, shipping_address: { postal_code: "S2" } })
-    expect(await db.findOne({ id: paidId })).toStrictEqual({ id: paidId, customerId: "address-c2", amount: 46, status: "paid", billing: { postalCode: "B2" }, shipping: { postalCode: "S2" } })
+    const paidId = await db.insertOne({
+      customerId: "address-c2",
+      amount: 46,
+      status: "paid",
+      billing: { postalCode: "B2" },
+      shipping: { postalCode: "S2" },
+    })
+    expect(await first.collection("address_orders").findOne({ _id: paidId })).toStrictEqual({
+      _id: paidId,
+      customer_id: "address-c2",
+      amount: 46,
+      status: "paid",
+      billing: { postal_code: "B2" },
+      shipping_address: { postal_code: "S2" },
+    })
+    expect(await db.findOne({ id: paidId })).toStrictEqual({
+      id: paidId,
+      customerId: "address-c2",
+      amount: 46,
+      status: "paid",
+      billing: { postalCode: "B2" },
+      shipping: { postalCode: "S2" },
+    })
   })
 
   it("checks supplied nested input before invoking any insert default", async () => {
     let runs = 0
     const addressOrders = api.collection("address_preflight", {
-      id: api.objectId("_id"), customerId: api.string("customer_id"), amount: api.number(),
-      status: api.oneOf(["open", "paid"]).default(() => { runs++; return "open" }),
+      id: api.objectId("_id"),
+      customerId: api.string("customer_id"),
+      amount: api.number(),
+      status: api.oneOf(["open", "paid"]).default(() => {
+        runs++
+        return "open"
+      }),
       billing: api.object({ postalCode: api.string("postal_code") }),
     })
     const db = api.mongoshape(first, { schema: { shop: addressOrders } }).shop
     const before = commands.length
     const insertSpy = vi.spyOn(api.Collection.prototype, "insertOne")
     try {
-      const error = await validationError(db.insertOne({ customerId: "bad", amount: 1, billing: { postalCode: 42 } }))
+      const error = await validationError(
+        db.insertOne({ customerId: "bad", amount: 1, billing: { postalCode: 42 } }),
+      )
       expect(error.path).toBe("billing.postalCode")
       expect(error.storedPath).toBe("billing.postal_code")
       expect(runs).toBe(0)
       expect(insertSpy).not.toHaveBeenCalled()
-      expect(commands.slice(before).filter(command => command.commandName === "insert")).toHaveLength(0)
+      expect(
+        commands.slice(before).filter((command) => command.commandName === "insert"),
+      ).toHaveLength(0)
       const hidden = { postalCode: "x" }
       Object.defineProperty(hidden, "extra", { value: true })
-      await expect(db.insertOne({ customerId: "hidden", amount: 1, billing: hidden })).rejects.toMatchObject({ phase: "input", path: "billing.extra", reason: "unknownField" })
+      await expect(
+        db.insertOne({ customerId: "hidden", amount: 1, billing: hidden }),
+      ).rejects.toMatchObject({ phase: "input", path: "billing.extra", reason: "unknownField" })
       expect(runs).toBe(0)
       expect(insertSpy).not.toHaveBeenCalled()
-    } finally { insertSpy.mockRestore() }
+    } finally {
+      insertSpy.mockRestore()
+    }
   })
 
   it("rejects an omitted embedded ID before running defaults or calling the driver", async () => {
     let runs = 0
     const definition = api.collection("embedded_required_id", {
-      id: api.objectId("_id"), customerId: api.string(), amount: api.number(),
-      nested: api.object({ required: api.objectId("_id"), label: api.string().default(() => { runs++; return "x" }) }),
+      id: api.objectId("_id"),
+      customerId: api.string(),
+      amount: api.number(),
+      nested: api.object({
+        required: api.objectId("_id"),
+        label: api.string().default(() => {
+          runs++
+          return "x"
+        }),
+      }),
     })
     const db = api.mongoshape(first, { schema: { shop: definition } }).shop
     const insertSpy = vi.spyOn(api.Collection.prototype, "insertOne")
     try {
-      await expect(db.insertOne({ customerId: "nested-id", amount: 1, nested: {} })).rejects.toMatchObject({ phase: "input", path: "nested.required", storedPath: "nested._id" })
+      await expect(
+        db.insertOne({ customerId: "nested-id", amount: 1, nested: {} }),
+      ).rejects.toMatchObject({ phase: "input", path: "nested.required", storedPath: "nested._id" })
       expect(runs).toBe(0)
       expect(insertSpy).not.toHaveBeenCalled()
-    } finally { insertSpy.mockRestore() }
-    const nullable = api.collection("embedded_nullable_id", { id: api.objectId("_id"), customerId: api.string(), amount: api.number(), nested: api.object({ key: api.objectId("_id").nullable() }) })
+    } finally {
+      insertSpy.mockRestore()
+    }
+    const nullable = api.collection("embedded_nullable_id", {
+      id: api.objectId("_id"),
+      customerId: api.string(),
+      amount: api.number(),
+      nested: api.object({ key: api.objectId("_id").nullable() }),
+    })
     const nullableDb = api.mongoshape(first, { schema: { shop: nullable } }).shop
-    const inserted = await nullableDb.insertOne({ customerId: "nested-null", amount: 2, nested: {} })
-    expect(await first.collection("embedded_nullable_id").findOne({ _id: inserted })).toStrictEqual({ _id: inserted, customerId: "nested-null", amount: 2, nested: { _id: null } })
+    const inserted = await nullableDb.insertOne({
+      customerId: "nested-null",
+      amount: 2,
+      nested: {},
+    })
+    expect(await first.collection("embedded_nullable_id").findOne({ _id: inserted })).toStrictEqual(
+      { _id: inserted, customerId: "nested-null", amount: 2, nested: { _id: null } },
+    )
   })
 
   it.each([
@@ -888,76 +1323,136 @@ describe("installed application on a replica set", () => {
     ["optional non-null", true, false, false, "omit"],
     ["optional nullable", true, true, false, "omit"],
     ["optional nullable explicit null default", true, true, true, "write-null"],
-  ])("matches insert and full-read presence rules for %s", async (_label, optional, nullable, explicitNullDefault, omission) => {
-    let field = api.object("shipping_address", { postalCode: api.string("postal_code") })
-    if (nullable) field = field.nullable()
-    if (optional) field = field.optional()
-    if (explicitNullDefault) field = field.default(null)
-    const definition = api.collection(`presence_${_label.replaceAll(" ", "_")}`, { id: api.objectId("_id"), shipping: field })
-    const db = api.mongoshape(first, { schema: { shop: definition } }).shop
-    if (omission === "reject") await expect(db.insertOne({})).rejects.toMatchObject({ phase: "input", path: "shipping", storedPath: "shipping_address" })
-    else {
-      const id = await db.insertOne({})
-      const raw = await first.collection(definition.name).findOne({ _id: id })
-      if (omission === "write-null") {
-        expect(raw).toHaveProperty("shipping_address", null)
-        expect(await db.findOne({ id })).toHaveProperty("shipping", null)
-      } else {
-        expect(raw).not.toHaveProperty("shipping_address")
-        expect(await db.findOne({ id })).not.toHaveProperty("shipping")
+  ])(
+    "matches insert and full-read presence rules for %s",
+    async (_label, optional, nullable, explicitNullDefault, omission) => {
+      let field = api.object("shipping_address", { postalCode: api.string("postal_code") })
+      if (nullable) field = field.nullable()
+      if (optional) field = field.optional()
+      if (explicitNullDefault) field = field.default(null)
+      const definition = api.collection(`presence_${_label.replaceAll(" ", "_")}`, {
+        id: api.objectId("_id"),
+        shipping: field,
+      })
+      const db = api.mongoshape(first, { schema: { shop: definition } }).shop
+      if (omission === "reject")
+        await expect(db.insertOne({})).rejects.toMatchObject({
+          phase: "input",
+          path: "shipping",
+          storedPath: "shipping_address",
+        })
+      else {
+        const id = await db.insertOne({})
+        const raw = await first.collection(definition.name).findOne({ _id: id })
+        if (omission === "write-null") {
+          expect(raw).toHaveProperty("shipping_address", null)
+          expect(await db.findOne({ id })).toHaveProperty("shipping", null)
+        } else {
+          expect(raw).not.toHaveProperty("shipping_address")
+          expect(await db.findOne({ id })).not.toHaveProperty("shipping")
+        }
       }
-    }
-    if (!nullable) await expect(db.insertOne({ shipping: null })).rejects.toMatchObject({ phase: "input", path: "shipping" })
-    else {
-      const nullId = await db.insertOne({ shipping: null })
-      expect(await first.collection(definition.name).findOne({ _id: nullId })).toHaveProperty("shipping_address", null)
-    }
-    await expect(db.insertOne({ shipping: undefined })).rejects.toMatchObject({ phase: "input", path: "shipping" })
-    const olderId = new api.ObjectId()
-    await first.collection(definition.name).insertOne({ _id: olderId })
-    if (!optional) await expect(db.findOne({ id: olderId })).rejects.toMatchObject({ phase: "result", path: "shipping", storedPath: "shipping_address" })
-    else expect(await db.findOne({ id: olderId })).not.toHaveProperty("shipping")
-  })
+      if (!nullable)
+        await expect(db.insertOne({ shipping: null })).rejects.toMatchObject({
+          phase: "input",
+          path: "shipping",
+        })
+      else {
+        const nullId = await db.insertOne({ shipping: null })
+        expect(await first.collection(definition.name).findOne({ _id: nullId })).toHaveProperty(
+          "shipping_address",
+          null,
+        )
+      }
+      await expect(db.insertOne({ shipping: undefined })).rejects.toMatchObject({
+        phase: "input",
+        path: "shipping",
+      })
+      const olderId = new api.ObjectId()
+      await first.collection(definition.name).insertOne({ _id: olderId })
+      if (!optional)
+        await expect(db.findOne({ id: olderId })).rejects.toMatchObject({
+          phase: "result",
+          path: "shipping",
+          storedPath: "shipping_address",
+        })
+      else expect(await db.findOne({ id: olderId })).not.toHaveProperty("shipping")
+    },
+  )
 
   it("clones mutable scalar values nested in a constant object default", async () => {
-    const source = { postalCode: "A", changedAt: new Date("2026-01-02T00:00:00Z"), payload: new api.Binary(Buffer.from([1, 2])) }
+    const source = {
+      postalCode: "A",
+      changedAt: new Date("2026-01-02T00:00:00Z"),
+      payload: new api.Binary(Buffer.from([1, 2])),
+    }
     const definition = api.collection("nested_mutable_default", {
-      id: api.objectId("_id"), customerId: api.string(), amount: api.number(),
-      address: api.object({ postalCode: api.string("postal_code"), changedAt: api.date(), payload: api.binary() }).default(source),
+      id: api.objectId("_id"),
+      customerId: api.string(),
+      amount: api.number(),
+      address: api
+        .object({
+          postalCode: api.string("postal_code"),
+          changedAt: api.date(),
+          payload: api.binary(),
+        })
+        .default(source),
     })
     const db = api.mongoshape(first, { schema: { shop: definition } }).shop
     const spy = vi.spyOn(api.Collection.prototype, "insertOne")
     try {
       await db.insertOne({ customerId: "first", amount: 1 })
       await db.insertOne({ customerId: "second", amount: 2 })
-      const a = spy.mock.calls[0][0].address, b = spy.mock.calls[1][0].address
+      const a = spy.mock.calls[0][0].address,
+        b = spy.mock.calls[1][0].address
       expect(a.changedAt).not.toBe(b.changedAt)
       expect(a.payload).not.toBe(b.payload)
-      a.changedAt.setUTCFullYear(2030); a.payload.buffer[0] = 9
+      a.changedAt.setUTCFullYear(2030)
+      a.payload.buffer[0] = 9
       expect(b.changedAt.toISOString()).toBe("2026-01-02T00:00:00.000Z")
       expect(b.payload.buffer[0]).toBe(1)
-    } finally { spy.mockRestore() }
+    } finally {
+      spy.mockRestore()
+    }
   })
 
   it("keeps optional nullable absence distinct from null and rejects object filters", async () => {
     const address = { postalCode: api.string("postal_code") }
     const definition = api.collection("address_optional", {
-      id: api.objectId("_id"), customerId: api.string(), amount: api.number(),
+      id: api.objectId("_id"),
+      customerId: api.string(),
+      amount: api.number(),
       shipping: api.object("shipping_address", address).nullable().optional(),
       billing: api.object(address),
     })
     const db = api.mongoshape(first, { schema: { shop: definition } }).shop
-    const absentId = await db.insertOne({ customerId: "absent", amount: 1, billing: { postalCode: "A" } })
-    const nullId = await db.insertOne({ customerId: "null", amount: 2, billing: { postalCode: "B" }, shipping: null })
-    expect(await first.collection("address_optional").findOne({ _id: absentId })).not.toHaveProperty("shipping_address")
+    const absentId = await db.insertOne({
+      customerId: "absent",
+      amount: 1,
+      billing: { postalCode: "A" },
+    })
+    const nullId = await db.insertOne({
+      customerId: "null",
+      amount: 2,
+      billing: { postalCode: "B" },
+      shipping: null,
+    })
+    expect(
+      await first.collection("address_optional").findOne({ _id: absentId }),
+    ).not.toHaveProperty("shipping_address")
     expect(await db.findOne({ id: absentId })).not.toHaveProperty("shipping")
     expect(await db.findOne({ id: nullId })).toHaveProperty("shipping", null)
-    await expect(db.findOne({ billing: { postalCode: "A" } })).rejects.toMatchObject({ reason: "unsupportedFilter", phase: "input" })
+    await expect(db.findOne({ billing: { postalCode: "A" } })).rejects.toMatchObject({
+      reason: "unsupportedFilter",
+      phase: "input",
+    })
   })
 
   it("rejects an invalid factory result before any write with default phase", async () => {
     const definition = api.collection("bad_default", {
-      id: api.objectId("_id"), customerId: api.string(), amount: api.number(),
+      id: api.objectId("_id"),
+      customerId: api.string(),
+      amount: api.number(),
       status: api.oneOf(["open", "paid"]).default(() => "pending"),
     })
     const db = api.mongoshape(first, { schema: { shop: definition } }).shop
@@ -965,40 +1460,71 @@ describe("installed application on a replica set", () => {
     const error = await validationError(db.insertOne({ customerId: "invalid-default", amount: 4 }))
     expect(error.phase).toBe("default")
     expect(error.path).toBe("status")
-    expect(commands.slice(before).filter(command => command.commandName === "insert")).toHaveLength(0)
+    expect(
+      commands.slice(before).filter((command) => command.commandName === "insert"),
+    ).toHaveLength(0)
   })
 
   it("reports undeclared nested factory output in the default phase", async () => {
     const definition = api.collection("extra_default", {
-      id: api.objectId("_id"), customerId: api.string(), amount: api.number(),
-      billing: api.object({ postalCode: api.string("postal_code") }).default(() => ({ postalCode: "A", extra: "secret" })),
+      id: api.objectId("_id"),
+      customerId: api.string(),
+      amount: api.number(),
+      billing: api
+        .object({ postalCode: api.string("postal_code") })
+        .default(() => ({ postalCode: "A", extra: "secret" })),
     })
     const db = api.mongoshape(first, { schema: { shop: definition } }).shop
     const insertSpy = vi.spyOn(api.Collection.prototype, "insertOne")
     try {
       const error = await validationError(db.insertOne({ customerId: "bad-default", amount: 1 }))
-      expect(error).toMatchObject({ phase: "default", path: "billing.extra", reason: "unknownField" })
+      expect(error).toMatchObject({
+        phase: "default",
+        path: "billing.extra",
+        reason: "unknownField",
+      })
       expect(insertSpy).not.toHaveBeenCalled()
-    } finally { insertSpy.mockRestore() }
+    } finally {
+      insertSpy.mockRestore()
+    }
   })
 
   it("reports mapped paths for nested default accessors and hidden symbol keys", async () => {
-    const accessor = Object.defineProperty({}, "postalCode", { enumerable: true, get() { return "x" } })
+    const accessor = Object.defineProperty({}, "postalCode", {
+      enumerable: true,
+      get() {
+        return "x"
+      },
+    })
     const symbolValue = { postalCode: "x", [Symbol("hidden")]: true }
-    for (const [value, reason] of [[accessor, "invalidInput"], [symbolValue, "unsupportedKey"]]) {
+    for (const [value, reason] of [
+      [accessor, "invalidInput"],
+      [symbolValue, "unsupportedKey"],
+    ]) {
       const definition = api.collection(`bad_nested_default_${reason}`, {
-        id: api.objectId("_id"), customerId: api.string(), amount: api.number(),
-        billing: api.object("billing_address", { postalCode: api.string("postal_code") }).default(() => value),
+        id: api.objectId("_id"),
+        customerId: api.string(),
+        amount: api.number(),
+        billing: api
+          .object("billing_address", { postalCode: api.string("postal_code") })
+          .default(() => value),
       })
       const db = api.mongoshape(first, { schema: { shop: definition } }).shop
-      await expect(db.insertOne({ customerId: "bad", amount: 1 })).rejects.toMatchObject({ phase: "default", path: reason === "invalidInput" ? "billing.postalCode" : "billing", reason, storedPath: reason === "invalidInput" ? "billing_address.postal_code" : "billing_address" })
+      await expect(db.insertOne({ customerId: "bad", amount: 1 })).rejects.toMatchObject({
+        phase: "default",
+        path: reason === "invalidInput" ? "billing.postalCode" : "billing",
+        reason,
+        storedPath: reason === "invalidInput" ? "billing_address.postal_code" : "billing_address",
+      })
     }
   })
 
   it("runs factories once per omission and prepares independent mutable address values", async () => {
     let runs = 0
     const definition = api.collection("fresh_defaults", {
-      id: api.objectId("_id"), customerId: api.string(), amount: api.number(),
+      id: api.objectId("_id"),
+      customerId: api.string(),
+      amount: api.number(),
       shipping: api.object({ postalCode: api.string("postal_code") }).default(() => {
         runs++
         return { postalCode: `P${runs}` }
@@ -1020,17 +1546,35 @@ describe("installed application on a replica set", () => {
     let childRuns = 0
     let parentRuns = 0
     let statusRuns = 0
-    const address = { postalCode: api.string().default(() => { childRuns++; return `C${childRuns}` }) }
+    const address = {
+      postalCode: api.string().default(() => {
+        childRuns++
+        return `C${childRuns}`
+      }),
+    }
     const definition = api.collection("nested_factory_counts", {
-      id: api.objectId("_id"), customerId: api.string(), amount: api.number(),
-      status: api.oneOf(["open", "paid"]).default(() => { statusRuns++; return "open" }),
+      id: api.objectId("_id"),
+      customerId: api.string(),
+      amount: api.number(),
+      status: api.oneOf(["open", "paid"]).default(() => {
+        statusRuns++
+        return "open"
+      }),
       shipping: api.object(address).nullable().optional(),
-      defaulted: api.object(address).default(() => { parentRuns++; return {} }),
+      defaulted: api.object(address).default(() => {
+        parentRuns++
+        return {}
+      }),
     })
     const db = api.mongoshape(first, { schema: { shop: definition } }).shop
     const insertSpy = vi.spyOn(api.Collection.prototype, "insertOne")
     try {
-      const before = await db.insertOne({ customerId: "before", amount: 1, shipping: {}, defaulted: {} })
+      const before = await db.insertOne({
+        customerId: "before",
+        amount: 1,
+        shipping: {},
+        defaulted: {},
+      })
       const after = await db.insertOne({ customerId: "after", amount: 2, shipping: null })
       expect(childRuns).toBe(3)
       expect(parentRuns).toBe(1)
@@ -1041,18 +1585,25 @@ describe("installed application on a replica set", () => {
       expect((await db.findOne({ id: after })).defaulted.postalCode).toBe("C3")
       expect([childRuns, parentRuns, statusRuns]).toEqual([3, 1, 2])
       const priorRuns = [childRuns, parentRuns, statusRuns]
-      await expect(db.insertOne({ customerId: "invalid-late", amount: "bad", shipping: {}, defaulted: {} })).rejects.toBeInstanceOf(api.MongoShapeValidationError)
+      await expect(
+        db.insertOne({ customerId: "invalid-late", amount: "bad", shipping: {}, defaulted: {} }),
+      ).rejects.toBeInstanceOf(api.MongoShapeValidationError)
       expect([childRuns, parentRuns, statusRuns]).toEqual(priorRuns)
       expect(insertSpy).toHaveBeenCalledTimes(2)
-    } finally { insertSpy.mockRestore() }
+    } finally {
+      insertSpy.mockRestore()
+    }
   })
 
   it("clones mutable Date and BSON defaults before each driver call", async () => {
     const sourceDate = new Date("2026-01-02T00:00:00Z")
     const sourceBinary = new api.Binary(Buffer.from([1, 2, 3]))
     const definition = api.collection("mutable_defaults", {
-      id: api.objectId("_id"), customerId: api.string(), amount: api.number(),
-      occurredAt: api.date().default(sourceDate), payload: api.binary().default(sourceBinary),
+      id: api.objectId("_id"),
+      customerId: api.string(),
+      amount: api.number(),
+      occurredAt: api.date().default(sourceDate),
+      payload: api.binary().default(sourceBinary),
     })
     const db = api.mongoshape(first, { schema: { shop: definition } }).shop
     const insertSpy = vi.spyOn(api.Collection.prototype, "insertOne")
@@ -1069,25 +1620,44 @@ describe("installed application on a replica set", () => {
       expect(secondDoc.payload.buffer[0]).toBe(1)
       expect(sourceDate.toISOString()).toBe("2026-01-02T00:00:00.000Z")
       expect(sourceBinary.buffer[0]).toBe(1)
-    } finally { insertSpy.mockRestore() }
+    } finally {
+      insertSpy.mockRestore()
+    }
   })
 
   it("copies only Binary bytes through position and rejects invalid factories before writes", async () => {
     const binary = new api.Binary()
     binary.put(7)
     expect(binary.buffer.length).toBeGreaterThan(binary.position)
-    for (const [factory, actual] of [[async () => "open", "async factory"], [(value) => value, "factory with required arguments"]]) {
+    for (const [factory, actual] of [
+      [async () => "open", "async factory"],
+      [(value) => value, "factory with required arguments"],
+    ]) {
       const definition = api.collection(`invalid_factory_${actual.replaceAll(" ", "_")}`, {
-        id: api.objectId("_id"), customerId: api.string(), amount: api.number(), status: api.string().default(factory),
+        id: api.objectId("_id"),
+        customerId: api.string(),
+        amount: api.number(),
+        status: api.string().default(factory),
       })
       const db = api.mongoshape(first, { schema: { shop: definition } }).shop
       const spy = vi.spyOn(api.Collection.prototype, "insertOne")
       try {
-        await expect(db.insertOne({ customerId: "bad", amount: 1 })).rejects.toMatchObject({ phase: "default", reason: "invalidDefault", actual })
+        await expect(db.insertOne({ customerId: "bad", amount: 1 })).rejects.toMatchObject({
+          phase: "default",
+          reason: "invalidDefault",
+          actual,
+        })
         expect(spy).not.toHaveBeenCalled()
-      } finally { spy.mockRestore() }
+      } finally {
+        spy.mockRestore()
+      }
     }
-    const definition = api.collection("binary_position_default", { id: api.objectId("_id"), customerId: api.string(), amount: api.number(), payload: api.binary().default(binary) })
+    const definition = api.collection("binary_position_default", {
+      id: api.objectId("_id"),
+      customerId: api.string(),
+      amount: api.number(),
+      payload: api.binary().default(binary),
+    })
     const db = api.mongoshape(first, { schema: { shop: definition } }).shop
     const spy = vi.spyOn(api.Collection.prototype, "insertOne")
     try {
@@ -1095,45 +1665,80 @@ describe("installed application on a replica set", () => {
       const payload = spy.mock.calls[0][0].payload
       expect(payload.position).toBe(1)
       expect([...payload.value()]).toEqual([7])
-    } finally { spy.mockRestore() }
+    } finally {
+      spy.mockRestore()
+    }
   })
 
   it("reports mapped nested result paths and omits undeclared stored keys", async () => {
     const address = { postalCode: api.string("postal_code") }
     const definition = api.collection("address_result", {
-      id: api.objectId("_id"), customerId: api.string("customer_id"), amount: api.number(),
+      id: api.objectId("_id"),
+      customerId: api.string("customer_id"),
+      amount: api.number(),
       billing: api.object(address),
     })
     const db = api.mongoshape(first, { schema: { shop: definition } }).shop
     const validId = new api.ObjectId()
     const invalidId = new api.ObjectId()
     await first.collection("address_result").insertMany([
-      { _id: validId, customerId: "legacy-extra", customer_id: "good", amount: 4, billing: { postal_code: "A", stray: 1 }, stray: true },
+      {
+        _id: validId,
+        customerId: "legacy-extra",
+        customer_id: "good",
+        amount: 4,
+        billing: { postal_code: "A", stray: 1 },
+        stray: true,
+      },
       { _id: invalidId, customer_id: "bad", amount: 5, billing: { postal_code: 9 } },
     ])
-    expect(await db.findOne({ id: validId })).toStrictEqual({ id: validId, customerId: "good", amount: 4, billing: { postalCode: "A" } })
+    expect(await db.findOne({ id: validId })).toStrictEqual({
+      id: validId,
+      customerId: "good",
+      amount: 4,
+      billing: { postalCode: "A" },
+    })
     const error = await validationError(db.findOne({ id: invalidId }))
     expect(error.path).toBe("billing.postalCode")
     expect(error.storedPath).toBe("billing.postal_code")
-    expect(await first.collection("address_result").findOne({ _id: validId })).toHaveProperty("billing.stray", 1)
-    expect(await first.collection("address_result").findOne({ _id: validId })).toHaveProperty("stray", true)
+    expect(await first.collection("address_result").findOne({ _id: validId })).toHaveProperty(
+      "billing.stray",
+      1,
+    )
+    expect(await first.collection("address_result").findOne({ _id: validId })).toHaveProperty(
+      "stray",
+      true,
+    )
   })
 
   it("preserves a supplied ID, requires ordinary ObjectId fields and validates before a driver call", async () => {
-    const scalar = api.collection("scalar_ids", { id: api.objectId("_id"), reference: api.objectId("reference_id"), label: api.string() })
+    const scalar = api.collection("scalar_ids", {
+      id: api.objectId("_id"),
+      reference: api.objectId("reference_id"),
+      label: api.string(),
+    })
     const bound = api.mongoshape(first, { schema: { scalar } }).scalar
     const suppliedId = new api.ObjectId()
     const reference = new api.ObjectId()
     const inserted = await bound.insertOne({ id: suppliedId, reference, label: "ok" })
     expect(inserted).toBe(suppliedId)
-    const before = commands.filter(event => event.commandName === "insert").length
+    const before = commands.filter((event) => event.commandName === "insert").length
     const err = await validationError(bound.insertOne({ reference: "bad", label: "bad" }))
-    expect(err).toMatchObject({ operation: "insertOne", phase: "input", path: "reference", expected: "objectId", actual: "string" })
-    expect(commands.filter(event => event.commandName === "insert")).toHaveLength(before)
+    expect(err).toMatchObject({
+      operation: "insertOne",
+      phase: "input",
+      path: "reference",
+      expected: "objectId",
+      actual: "string",
+    })
+    expect(commands.filter((event) => event.commandName === "insert")).toHaveLength(before)
   })
 
   it("generates distinct IDs without mutating frozen input and accepts an unmapped root spelling", async () => {
-    const scalar = api.collection("scalar_unmapped_root", { _id: api.objectId(), label: api.string() })
+    const scalar = api.collection("scalar_unmapped_root", {
+      _id: api.objectId(),
+      label: api.string(),
+    })
     const bound = api.mongoshape(first, { schema: { scalar } }).scalar
     const inputA = Object.freeze({ label: "a" })
     const inputB = Object.freeze({ label: "b" })
@@ -1146,12 +1751,19 @@ describe("installed application on a replica set", () => {
     expect(await bound.findOne({ _id: a })).toStrictEqual({ _id: a, label: "a" })
     const imported = new api.ObjectId()
     expect(await bound.insertOne({ _id: imported, label: "imported" })).toBe(imported)
-    expect(await bound.findOne({ _id: imported })).toStrictEqual({ _id: imported, label: "imported" })
+    expect(await bound.findOne({ _id: imported })).toStrictEqual({
+      _id: imported,
+      label: "imported",
+    })
   })
 
   it("does not call the driver for hidden keys, invalid scalar values or unsupported options", async () => {
     const scalar = api.collection("scalar_invalid_inputs", {
-      id: api.objectId("_id"), label: api.string(), amount: api.number(), status: api.oneOf(["open", "paid"]), token: api.uuid(),
+      id: api.objectId("_id"),
+      label: api.string(),
+      amount: api.number(),
+      status: api.oneOf(["open", "paid"]),
+      token: api.uuid(),
     })
     const bound = api.mongoshape(first, { schema: { scalar } }).scalar
     const spy = vi.spyOn(api.Collection.prototype, "insertOne")
@@ -1164,10 +1776,14 @@ describe("installed application on a replica set", () => {
       { label: "x", amount: 1, status: "open", token: new api.Binary() },
       { label: "x", amount: 1, status: "open", token: new api.UUID(), id: undefined },
       hidden,
-      Object.assign({ label: "x", amount: 1, status: "open", token: new api.UUID() }, { [symbol]: true }),
+      Object.assign(
+        { label: "x", amount: 1, status: "open", token: new api.UUID() },
+        { [symbol]: true },
+      ),
     ]
     try {
-      for (const input of cases) await expect(bound.insertOne(input)).rejects.toBeInstanceOf(api.MongoShapeValidationError)
+      for (const input of cases)
+        await expect(bound.insertOne(input)).rejects.toBeInstanceOf(api.MongoShapeValidationError)
       await expect(
         bound.insertOne(
           { label: "x", amount: 1, status: "open", token: new api.UUID() },
@@ -1175,17 +1791,26 @@ describe("installed application on a replica set", () => {
         ),
       ).rejects.toBeInstanceOf(api.MongoShapeValidationError)
       expect(spy).not.toHaveBeenCalled()
-    } finally { spy.mockRestore() }
+    } finally {
+      spy.mockRestore()
+    }
   })
 
   it("maps two application names to distinct stored scalar fields exactly once", async () => {
     const mapped = api.collection("mapped_scalar", {
-      id: api.objectId("_id"), customerId: api.string("customer_id"), customer_id: api.string("legacy_id"),
+      id: api.objectId("_id"),
+      customerId: api.string("customer_id"),
+      customer_id: api.string("legacy_id"),
     })
     const bound = api.mongoshape(first, { schema: { mapped } }).mapped
-    const customer = "current-value", legacy = "legacy-value"
+    const customer = "current-value",
+      legacy = "legacy-value"
     const id = await bound.insertOne({ customerId: customer, customer_id: legacy })
-    expect(await bound.findOne({ id })).toStrictEqual({ id, customerId: customer, customer_id: legacy })
+    expect(await bound.findOne({ id })).toStrictEqual({
+      id,
+      customerId: customer,
+      customer_id: legacy,
+    })
     expect(await first.collection("mapped_scalar").findOne({ _id: id })).toStrictEqual({
       _id: id,
       customer_id: customer,
@@ -1198,15 +1823,17 @@ describe("installed application on a replica set", () => {
     const session = client.startSession()
     try {
       const driverInsert = api.Collection.prototype.insertOne
-      const identitySpy = vi.spyOn(api.Collection.prototype, "insertOne").mockImplementation(function (document, options) {
-        expect(options.session).toBe(session)
-        return driverInsert.call(this, document, options)
-      })
+      const identitySpy = vi
+        .spyOn(api.Collection.prototype, "insertOne")
+        .mockImplementation(function (document, options) {
+          expect(options.session).toBe(session)
+          return driverInsert.call(this, document, options)
+        })
       await bound.insertOne({ customerId: "session-customer", amount: 1 }, { session })
       identitySpy.mockRestore()
-      const event = commands.findLast(item => item.commandName === "insert")
+      const event = commands.findLast((item) => item.commandName === "insert")
       expect(event.command.lsid).toEqual(session.id)
-      const before = commands.filter(item => item.commandName === "insert").length
+      const before = commands.filter((item) => item.commandName === "insert").length
       await expect(
         bound.insertOne({ customerId: "x", amount: 1 }, { session, projection: {} }),
       ).rejects.toMatchObject({ phase: "input", path: "projection" })
@@ -1225,56 +1852,93 @@ describe("installed application on a replica set", () => {
         path: "amount",
         reason: "missingField",
       })
-      expect(commands.filter(item => item.commandName === "insert")).toHaveLength(before)
-    } finally { await session.endSession() }
+      expect(commands.filter((item) => item.commandName === "insert")).toHaveLength(before)
+    } finally {
+      await session.endSession()
+    }
   })
 
   it("rejects inherited unacknowledged writes and controlled unacknowledged results", async () => {
     let defaultRuns = 0
     const guardedDefinition = api.collection("guarded_defaults", {
-      id: api.objectId("_id"), customerId: api.string(), amount: api.number(),
-      status: api.oneOf(["open", "paid"]).default(() => { defaultRuns++; return "open" }),
+      id: api.objectId("_id"),
+      customerId: api.string(),
+      amount: api.number(),
+      status: api.oneOf(["open", "paid"]).default(() => {
+        defaultRuns++
+        return "open"
+      }),
     })
     const unackClient = new api.MongoClient(process.env.MONGODB_URI, { writeConcern: { w: 0 } })
     await unackClient.connect()
     const unackDb = unackClient.db(first.databaseName)
     const unack = api.mongoshape(unackDb, { schema: { shopOrders: orders } }).shopOrders
-    const unackDefaults = api.mongoshape(unackDb, { schema: { guarded: guardedDefinition } }).guarded
+    const unackDefaults = api.mongoshape(unackDb, {
+      schema: { guarded: guardedDefinition },
+    }).guarded
     const insertSpy = vi.spyOn(api.Collection.prototype, "insertOne")
     try {
       const error = await validationError(unack.insertOne({ customerId: "never", amount: 2 }))
       expect(error).toMatchObject({ operation: "insertOne", phase: "input", path: "writeConcern" })
       expect(insertSpy).not.toHaveBeenCalled()
-      await expect(unackDefaults.insertOne({ customerId: "never", amount: 2 })).rejects.toMatchObject({ phase: "input", path: "writeConcern" })
+      await expect(
+        unackDefaults.insertOne({ customerId: "never", amount: 2 }),
+      ).rejects.toMatchObject({ phase: "input", path: "writeConcern" })
       expect(defaultRuns).toBe(0)
       expect(await unack.findOne({ id: new api.ObjectId() })).toBeNull()
       const acknowledgedDb = unackClient.db(first.databaseName, { writeConcern: { w: 1 } })
-      const acknowledged = api.mongoshape(acknowledgedDb, { schema: { shopOrders: orders } }).shopOrders
+      const acknowledged = api.mongoshape(acknowledgedDb, {
+        schema: { shopOrders: orders },
+      }).shopOrders
       const acknowledgedId = await acknowledged.insertOne({ customerId: "acknowledged", amount: 3 })
-      expect(await acknowledged.findOne({ id: acknowledgedId })).toMatchObject({ customerId: "acknowledged", amount: 3 })
+      expect(await acknowledged.findOne({ id: acknowledgedId })).toMatchObject({
+        customerId: "acknowledged",
+        amount: 3,
+      })
       const transactionSession = unackClient.startSession()
       try {
         transactionSession.startTransaction({ writeConcern: { w: "majority" } })
-        const transactionId = await unack.insertOne({ customerId: "transaction-ack", amount: 4 }, { session: transactionSession })
+        const transactionId = await unack.insertOne(
+          { customerId: "transaction-ack", amount: 4 },
+          { session: transactionSession },
+        )
         await transactionSession.commitTransaction()
-        expect(await acknowledged.findOne({ id: transactionId })).toMatchObject({ customerId: "transaction-ack", amount: 4 })
-      } finally { await transactionSession.endSession() }
+        expect(await acknowledged.findOne({ id: transactionId })).toMatchObject({
+          customerId: "transaction-ack",
+          amount: 4,
+        })
+      } finally {
+        await transactionSession.endSession()
+      }
     } finally {
       insertSpy.mockRestore()
       await unackClient.close()
     }
-    const resultSpy = vi.spyOn(api.Collection.prototype, "insertOne").mockResolvedValueOnce({ acknowledged: false })
+    const resultSpy = vi
+      .spyOn(api.Collection.prototype, "insertOne")
+      .mockResolvedValueOnce({ acknowledged: false })
     try {
-      const controlled = await validationError(bind(first).insertOne({ customerId: "never", amount: 2 }))
-      expect(controlled).toMatchObject({ operation: "insertOne", phase: "result", reason: "unacknowledged" })
-    } finally { resultSpy.mockRestore() }
+      const controlled = await validationError(
+        bind(first).insertOne({ customerId: "never", amount: 2 }),
+      )
+      expect(controlled).toMatchObject({
+        operation: "insertOne",
+        phase: "result",
+        reason: "unacknowledged",
+      })
+    } finally {
+      resultSpy.mockRestore()
+    }
   })
 
   it("propagates original insert driver errors unchanged", async () => {
     const failure = new Error("driver insert failed")
     const insertSpy = vi.spyOn(api.Collection.prototype, "insertOne").mockRejectedValueOnce(failure)
-    try { await expect(bind(first).insertOne({ customerId: "c", amount: 1 })).rejects.toBe(failure) }
-    finally { insertSpy.mockRestore() }
+    try {
+      await expect(bind(first).insertOne({ customerId: "c", amount: 1 })).rejects.toBe(failure)
+    } finally {
+      insertSpy.mockRestore()
+    }
   })
 
   it("keeps useBigInt64 driver decoding intact and rejects Long as a number field", async () => {
@@ -1283,17 +1947,30 @@ describe("installed application on a replica set", () => {
     try {
       const bigDb = bigClient.db(first.databaseName)
       const bigId = new api.ObjectId()
-      await bigDb.collection("orders").insertOne({ _id: bigId, customer_id: "bigint", amount: api.Long.fromString("45") })
+      await bigDb
+        .collection("orders")
+        .insertOne({ _id: bigId, customer_id: "bigint", amount: api.Long.fromString("45") })
       const direct = await bigDb.collection("orders").findOne({ _id: bigId })
       expect(direct.amount).toBe(45n)
       const typed = api.mongoshape(bigDb, { schema: { shopOrders: orders } }).shopOrders
       expect((await typed.findOne({ id: bigId })).amount).toBe(45)
       expect((await bigDb.collection("orders").findOne({ _id: bigId })).amount).toBe(45n)
       const unsafeId = new api.ObjectId()
-      await bigDb.collection("orders").insertOne({ _id: unsafeId, customer_id: "unsafe", amount: api.Long.fromString("9007199254740993") })
+      await bigDb.collection("orders").insertOne({
+        _id: unsafeId,
+        customer_id: "unsafe",
+        amount: api.Long.fromString("9007199254740993"),
+      })
       const unsafe = await validationError(typed.findOne({ id: unsafeId }))
-      expect(unsafe).toMatchObject({ phase: "result", path: "amount", expected: "number", actual: "Long" })
-    } finally { await bigClient.close() }
+      expect(unsafe).toMatchObject({
+        phase: "result",
+        path: "amount",
+        expected: "number",
+        actual: "Long",
+      })
+    } finally {
+      await bigClient.close()
+    }
   })
 
   it("isolates database bindings and returns null for a missing order", async () => {
@@ -1305,7 +1982,10 @@ describe("installed application on a replica set", () => {
     expect(await b.findOne({ id })).toStrictEqual(other)
     expect(await b.findOne({})).toStrictEqual(other)
     expect(await first.collection("orders").findOne({ _id: id })).toStrictEqual({
-      _id: id, customer_id: "c1", amount: 65, unmodeled: "keep me",
+      _id: id,
+      customer_id: "c1",
+      amount: 65,
+      unmodeled: "keep me",
     })
   })
 
@@ -1341,8 +2021,13 @@ describe("installed application on a replica set", () => {
     const bound = bind(first)
     const error = await validationError(bound.findOne({ id: "private-id", amount: "bad" }))
     expect(error).toMatchObject({
-      operation: "findOne", phase: "input", path: "id", storedPath: "_id",
-      reason: "typeMismatch", expected: "objectId", actual: "string",
+      operation: "findOne",
+      phase: "input",
+      path: "id",
+      storedPath: "_id",
+      reason: "typeMismatch",
+      expected: "objectId",
+      actual: "string",
     })
     expect(error.message).not.toContain("private-id")
     for (const key of ["_id", "typo"]) {
@@ -1356,8 +2041,12 @@ describe("installed application on a replica set", () => {
   it("rejects a string amount without exposing or changing the stored value", async () => {
     const error = await validationError(bind(first).findOne({ customerId: "c2" }))
     expect(error).toMatchObject({
-      operation: "findOne", phase: "result", path: "amount",
-      reason: "typeMismatch", expected: "number", actual: "string",
+      operation: "findOne",
+      phase: "result",
+      path: "amount",
+      reason: "typeMismatch",
+      expected: "number",
+      actual: "string",
     })
     expect(error).not.toHaveProperty("storedPath")
     expect(error.message).not.toContain("private-value")
@@ -1369,8 +2058,12 @@ describe("installed application on a replica set", () => {
   it("requires the mapped stored field even if the application spelling exists", async () => {
     const error = await validationError(bind(first).findOne({ id: missingFieldId }))
     expect(error).toMatchObject({
-      phase: "result", path: "customerId", storedPath: "customer_id",
-      reason: "missingField", expected: "string", actual: "missing",
+      phase: "result",
+      path: "customerId",
+      storedPath: "customer_id",
+      reason: "missingField",
+      expected: "string",
+      actual: "missing",
     })
   })
 

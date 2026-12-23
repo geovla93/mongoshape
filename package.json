@@ -20,6 +20,11 @@
   },
   "scripts": {
     "build": "pnpm run typecheck && tsdown",
+    "check": "pnpm run lint && pnpm run format:check && pnpm run typecheck",
+    "lint": "oxlint --deny-warnings",
+    "lint:fix": "oxlint --deny-warnings --fix",
+    "format": "oxfmt --write",
+    "format:check": "oxfmt --check",
     "typecheck": "tsc --noEmit",
     "prepack": "pnpm run build",
     "test": "vitest run"
@@ -27,6 +32,8 @@
   "devDependencies": {
     "@types/node": "^24.0.0",
     "mongodb": "^8.0.0",
+    "oxfmt": "^0.84.0",
+    "oxlint": "^1.99.0",
     "tsdown": "^0.23.11",
     "typescript": "^5.9.3",
     "vitest": "^5.1.2"

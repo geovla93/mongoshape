@@ -54,20 +54,34 @@ type NativeIdExpected = { _id: ObjectId; customerId: string; amount: number }
 const nativeIdExact: Equal<typeof nativeIdRow, NativeIdExpected | null> = true
 void nativeIdExact
 const filterOrders = collection("filter-orders", {
-  id: objectId("_id"), customerId: string("customer_id"), amount: number(),
-  status: oneOf(["open", "paid"]), placedAt: date(), note: string().nullable(), price: decimal128(), enabled: boolean(),
+  id: objectId("_id"),
+  customerId: string("customer_id"),
+  amount: number(),
+  status: oneOf(["open", "paid"]),
+  placedAt: date(),
+  note: string().nullable(),
+  price: decimal128(),
+  enabled: boolean(),
 })
 const filterDb = mongoshape(nativeDb, { schema: { orders: filterOrders } }).orders
 const savedCustomer = (customerId: string) => ({ customerId })
-const paidFilter = () => ({ status: "paid" } satisfies Partial<InferCollectionSelect<typeof filterOrders>>)
-const returnedCustomer = () => ({ customerId: "c2", status: "paid" } as const)
+const paidFilter = () =>
+  ({ status: "paid" }) satisfies Partial<InferCollectionSelect<typeof filterOrders>>
+const returnedCustomer = () => ({ customerId: "c2", status: "paid" }) as const
 void filterDb.find(savedCustomer("c1"))
 void filterDb.find(paidFilter())
 void filterDb.find(returnedCustomer())
 void filterDb.find({ amount: { $gte: 10, $lt: 50 }, placedAt: { $gte: new Date() } })
-void filterDb.find({ status: { $in: ["open", "paid"] }, $and: [{ customerId: "c1" }, { amount: { $ne: 0 } }] })
+void filterDb.find({
+  status: { $in: ["open", "paid"] },
+  $and: [{ customerId: "c1" }, { amount: { $ne: 0 } }],
+})
 void filterDb.find({ $or: [{ customerId: "c1" }, { status: "paid" }] })
-void filterDb.find({ customerId: { $gt: "c1" }, placedAt: { $lte: new Date() }, price: { $gt: Decimal128.fromString("1") } })
+void filterDb.find({
+  customerId: { $gt: "c1" },
+  placedAt: { $lte: new Date() },
+  price: { $gt: Decimal128.fromString("1") },
+})
 void filterDb.find({ note: null, status: { $ne: "open" } })
 void filterDb.find({ customerId: "c1" })
 // @ts-expect-error Regular expressions are not scalar filter values.
@@ -81,9 +95,13 @@ const readonlyNestedLogicalFilter = {
   $and: [{ status: "paid" }, { $or: [{ customerId: "c1" }, { amount: { $gte: 1 } }] }],
 } as const
 void filterDb.find(readonlyNestedLogicalFilter)
-const nestedExtraFilter = () => ({
-  $and: [{ status: "paid" }, { $or: [{ customerId: "c1" }, { amount: { $gte: 1 }, statuz: true }] }],
-} as const)
+const nestedExtraFilter = () =>
+  ({
+    $and: [
+      { status: "paid" },
+      { $or: [{ customerId: "c1" }, { amount: { $gte: 1 }, statuz: true }] },
+    ],
+  }) as const
 // @ts-expect-error A saved nested branch rejects an extra field beside a valid filter.
 void filterDb.find(nestedExtraFilter())
 void filterDb.find({ note: null, status: "paid" })
@@ -93,7 +111,9 @@ void filterDb.find({ enabled: { $exists: true, $gt: true } })
 void filterDb.find({ note: { $eq: null } })
 void filterDb.find({ note: { $ne: null } })
 const presenceFilterOrders = collection("presence-filter-orders", {
-  id: objectId("_id"), details: object({ label: string() }), tags: array(string()),
+  id: objectId("_id"),
+  details: object({ label: string() }),
+  tags: array(string()),
 })
 const presenceFilterDb = mongoshape(nativeDb, { schema: { orders: presenceFilterOrders } }).orders
 void presenceFilterDb.find({ details: { $exists: false }, tags: { $exists: true } })
@@ -117,11 +137,14 @@ const scalarOperatorUnion = (): { amount: number } | { amount: { $gt: number; $b
   Math.random() > 0.5 ? { amount: 1 } : { amount: { $gt: 1, $bad: true } }
 // @ts-expect-error A scalar branch does not hide an invalid operator branch.
 void filterDb.find(scalarOperatorUnion())
-const nestedOperatorUnion = (): { $and: readonly [{ status: "paid" }] } | {
-  $or: readonly [{ customerId: string }, { customerId: { $in: string[]; $bad: true } }]
-} => Math.random() > 0.5
-  ? { $and: [{ status: "paid" }] }
-  : { $or: [{ customerId: "c1" }, { customerId: { $in: ["c2"], $bad: true } }] }
+const nestedOperatorUnion = ():
+  | { $and: readonly [{ status: "paid" }] }
+  | {
+      $or: readonly [{ customerId: string }, { customerId: { $in: string[]; $bad: true } }]
+    } =>
+  Math.random() > 0.5
+    ? { $and: [{ status: "paid" }] }
+    : { $or: [{ customerId: "c1" }, { customerId: { $in: ["c2"], $bad: true } }] }
 // @ts-expect-error A bad operator in one nested returned alternative remains rejected.
 void filterDb.find(nestedOperatorUnion())
 // @ts-expect-error Empty scalar condition objects are invalid.
@@ -144,7 +167,7 @@ type FilterDocument = NonNullable<Awaited<ReturnType<typeof filterDb.findOne>>>
 const paidFilterStatusUnion: Equal<FilterDocument["status"], "open" | "paid"> = true
 void paidFilterStatusUnion
 const paidRows = await filterDb.find(paidFilter()).toArray()
-const paidRowsKeepStatusUnion: Equal<typeof paidRows[number]["status"], "open" | "paid"> = true
+const paidRowsKeepStatusUnion: Equal<(typeof paidRows)[number]["status"], "open" | "paid"> = true
 void paidRowsKeepStatusUnion
 // @ts-expect-error Unknown sibling must remain rejected beside a valid filter.
 void filterDb.find({ customerId: "c1", statuz: "paid" })
@@ -176,7 +199,8 @@ type Selected = InferCollectionSelect<typeof orders>
 const selected: Equal<Selected, Expected> = true
 void selected
 type NewOrder = InferCollectionInput<typeof orders>
-const insertInputExact: Equal<NewOrder, { id?: ObjectId; customerId: string; amount: number }> = true
+const insertInputExact: Equal<NewOrder, { id?: ObjectId; customerId: string; amount: number }> =
+  true
 void insertInputExact
 const withOrdinaryId = collection("x", { id: objectId("_id"), other: objectId() })
 type WithOrdinaryId = InferCollectionInput<typeof withOrdinaryId>
@@ -266,9 +290,10 @@ void scalarDb.scalar.insertOne({ ...scalarInput, id: undefined })
 const savedScalarInput = { ...scalarInput, unexpected: true }
 // @ts-expect-error Saved insert inputs reject visible extra keys.
 void scalarDb.scalar.insertOne(savedScalarInput)
-const scalarInputAlternatives = (choose: boolean) => choose
-  ? { ...scalarInput, status: "open" as const }
-  : { ...scalarInput, status: "paid" as const, extra: true }
+const scalarInputAlternatives = (choose: boolean) =>
+  choose
+    ? { ...scalarInput, status: "open" as const }
+    : { ...scalarInput, status: "paid" as const, extra: true }
 // @ts-expect-error Every branch of a saved input union is checked.
 void scalarDb.scalar.insertOne(scalarInputAlternatives(true))
 // @ts-expect-error A stored name must be a valid MongoDB field name.
@@ -302,21 +327,44 @@ const standardOrders = collection("standard-orders", {
   shipping: object("shipping_address", address).nullable(),
 })
 type StandardInput = InferCollectionInput<typeof standardOrders>
-const standardInputExact: Equal<StandardInput, {
-  id?: ObjectId; customerId: string; amount: number; status?: "open" | "paid"; shipping?: { postalCode: string } | null
-}> = true
+const standardInputExact: Equal<
+  StandardInput,
+  {
+    id?: ObjectId
+    customerId: string
+    amount: number
+    status?: "open" | "paid"
+    shipping?: { postalCode: string } | null
+  }
+> = true
 void standardInputExact
 const standardInput: StandardInput = { customerId: "c1", amount: 45 }
 void standardInput
-const savedStandardInput = { customerId: "c1", amount: 45, shipping: { postalCode: "x", extra: true } }
-// @ts-expect-error Saved optional nullable embedded inputs reject nested extra keys.
-void mongoshape(nativeDb, { schema: { standardOrders } }).standardOrders.insertOne(savedStandardInput)
+const savedStandardInput = {
+  customerId: "c1",
+  amount: 45,
+  shipping: { postalCode: "x", extra: true },
+}
+void mongoshape(nativeDb, { schema: { standardOrders } }).standardOrders.insertOne(
+  // @ts-expect-error Saved optional nullable embedded inputs reject nested extra keys.
+  savedStandardInput,
+)
 type StandardSelect = InferCollectionSelect<typeof standardOrders>
-const postalCodeIsNotAny: Equal<IsAny<NonNullable<StandardSelect["shipping"]>["postalCode"]>, false> = true
+const postalCodeIsNotAny: Equal<
+  IsAny<NonNullable<StandardSelect["shipping"]>["postalCode"]>,
+  false
+> = true
 void postalCodeIsNotAny
-const standardSelectExact: Equal<StandardSelect, {
-  id: ObjectId; customerId: string; amount: number; status: "open" | "paid"; shipping: { postalCode: string } | null
-}> = true
+const standardSelectExact: Equal<
+  StandardSelect,
+  {
+    id: ObjectId
+    customerId: string
+    amount: number
+    status: "open" | "paid"
+    shipping: { postalCode: string } | null
+  }
+> = true
 void standardSelectExact
 const changedAmount = collection("changed-amount", { id: objectId("_id"), amount: string() })
 type ChangedAmount = InferCollectionInput<typeof changedAmount>
@@ -342,52 +390,84 @@ const addressed = collection("addressed", {
   billing: object(address),
 })
 type AddressedInput = InferCollectionInput<typeof addressed>
-const addressedInput: AddressedInput = { customerId: "c1", amount: 45, billing: { postalCode: "x" } }
+const addressedInput: AddressedInput = {
+  customerId: "c1",
+  amount: 45,
+  billing: { postalCode: "x" },
+}
 void addressedInput
 type AddressedSelect = InferCollectionSelect<typeof addressed>
-const addressedSelectExact: Equal<AddressedSelect, {
-  id: ObjectId; customerId: string; amount: number; status: "open" | "paid"
-  shipping?: { postalCode: string } | null; billing: { postalCode: string }
-}> = true
+const addressedSelectExact: Equal<
+  AddressedSelect,
+  {
+    id: ObjectId
+    customerId: string
+    amount: number
+    status: "open" | "paid"
+    shipping?: { postalCode: string } | null
+    billing: { postalCode: string }
+  }
+> = true
 void addressedSelectExact
 const arrayOrders = collection("array-orders", {
   id: objectId("_id"),
   tags: array(string().nullable()).nullable().optional(),
   strictTags: array(string()).nullable(),
   nonNullTags: array(string().nullable()).optional(),
-  addresses: array(object({ postalCode: string("postal_code"), country: string().default("US") })).nullable(),
+  addresses: array(
+    object({ postalCode: string("postal_code"), country: string().default("US") }),
+  ).nullable(),
 })
 const defaultAddressArray = collection("default-address-array", {
   id: objectId("_id"),
-  addresses: array("address_list", object({
-    postalCode: string("postal_code"),
-    country: string().default("US"),
-  }).nullable()).default([{ postalCode: "10100" }, null]),
+  addresses: array(
+    "address_list",
+    object({
+      postalCode: string("postal_code"),
+      country: string().default("US"),
+    }).nullable(),
+  ).default([{ postalCode: "10100" }, null]),
 })
 type DefaultAddressInput = InferCollectionInput<typeof defaultAddressArray>
 type DefaultAddressSelect = InferCollectionSelect<typeof defaultAddressArray>
-const defaultAddressInputExact: Equal<DefaultAddressInput, { id?: ObjectId; addresses?: ({ postalCode: string; country?: string } | null)[] }> = true
-const defaultAddressSelectExact: Equal<DefaultAddressSelect, { id: ObjectId; addresses: ({ postalCode: string; country: string } | null)[] }> = true
+const defaultAddressInputExact: Equal<
+  DefaultAddressInput,
+  { id?: ObjectId; addresses?: ({ postalCode: string; country?: string } | null)[] }
+> = true
+const defaultAddressSelectExact: Equal<
+  DefaultAddressSelect,
+  { id: ObjectId; addresses: ({ postalCode: string; country: string } | null)[] }
+> = true
 void defaultAddressInputExact
 void defaultAddressSelectExact
 type DefaultAddressElementInput = NonNullable<DefaultAddressInput["addresses"]>[number]
 type DefaultAddressElementRead = DefaultAddressSelect["addresses"][number]
-const inputAddressIsNotAny: Equal<IsAny<NonNullable<DefaultAddressElementInput>["postalCode"]>, false> = true
+const inputAddressIsNotAny: Equal<
+  IsAny<NonNullable<DefaultAddressElementInput>["postalCode"]>,
+  false
+> = true
 const inputAddressElementIsNotAny: Equal<IsAny<DefaultAddressElementInput>, false> = true
-const readAddressIsNotAny: Equal<IsAny<NonNullable<DefaultAddressElementRead>["country"]>, false> = true
+const readAddressIsNotAny: Equal<
+  IsAny<NonNullable<DefaultAddressElementRead>["country"]>,
+  false
+> = true
 void inputAddressIsNotAny
 void inputAddressElementIsNotAny
 void readAddressIsNotAny
 const exactAddressElement = { postalCode: "10100", extra: true }
-// @ts-expect-error Saved array elements reject nested extra keys.
-void mongoshape(nativeDb, { schema: { defaultAddressArray } }).defaultAddressArray.insertOne({ addresses: [exactAddressElement] })
+void mongoshape(nativeDb, { schema: { defaultAddressArray } }).defaultAddressArray.insertOne({
+  // @ts-expect-error Saved array elements reject nested extra keys.
+  addresses: [exactAddressElement],
+})
 const nullableAddressValues = collection("nullable-address-values", {
   id: objectId("_id"),
   tags: array(string().nullable()),
   addresses: array(object({ postalCode: string() }).nullable()),
   defaultTags: array(string().nullable()).default([null]),
 })
-const nullableBound = mongoshape(nativeDb, { schema: { nullableAddressValues } }).nullableAddressValues
+const nullableBound = mongoshape(nativeDb, {
+  schema: { nullableAddressValues },
+}).nullableAddressValues
 void nullableBound.insertOne({ tags: [null, "sale"], addresses: [{ postalCode: "x" }, null] })
 void nullableBound.insertOne({ tags: [null], addresses: [null] })
 void nullableBound.insertOne({ tags: ["sale"], addresses: [{ postalCode: "x" }] })
@@ -402,30 +482,56 @@ void directEmpty
 const directNullList: NullableArraySelect["tags"] = null
 void directNullList
 type ArrayInput = InferCollectionInput<typeof arrayOrders>
-const arrayInputExact: Equal<ArrayInput, {
-  id?: ObjectId
-  tags?: (string | null)[] | null
-  strictTags?: string[] | null
-  nonNullTags?: (string | null)[]
-  addresses?: { postalCode: string; country?: string }[] | null
-}> = true
+const arrayInputExact: Equal<
+  ArrayInput,
+  {
+    id?: ObjectId
+    tags?: (string | null)[] | null
+    strictTags?: string[] | null
+    nonNullTags?: (string | null)[]
+    addresses?: { postalCode: string; country?: string }[] | null
+  }
+> = true
 void arrayInputExact
-const arrayInput: ArrayInput = { addresses: [{ postalCode: "10100" }], tags: [null], strictTags: null, nonNullTags: [] }
+const arrayInput: ArrayInput = {
+  addresses: [{ postalCode: "10100" }],
+  tags: [null],
+  strictTags: null,
+  nonNullTags: [],
+}
 void arrayInput
 type ArrayInputAddress = NonNullable<ArrayInput["addresses"]>[number]
-const inputCountryOptional: Equal<{} extends Pick<ArrayInputAddress, "country"> ? true : false, true> = true
+const inputCountryOptional: Equal<
+  {} extends Pick<ArrayInputAddress, "country"> ? true : false,
+  true
+> = true
 void inputCountryOptional
 type ArraySelect = InferCollectionSelect<typeof arrayOrders>
 type ArrayAddress = NonNullable<ArraySelect["addresses"]>[number]
 const countryIsNotAny: Equal<IsAny<ArrayAddress["country"]>, false> = true
 void countryIsNotAny
-const arraySelectExact: Equal<ArraySelect, { id: ObjectId; tags?: (string | null)[] | null; strictTags: string[] | null; nonNullTags?: (string | null)[]; addresses: { postalCode: string; country: string }[] | null }> = true
+const arraySelectExact: Equal<
+  ArraySelect,
+  {
+    id: ObjectId
+    tags?: (string | null)[] | null
+    strictTags: string[] | null
+    nonNullTags?: (string | null)[]
+    addresses: { postalCode: string; country: string }[] | null
+  }
+> = true
 void arraySelectExact
 const nullableElement: ArrayInput = { addresses: [], tags: [null, "sale"] }
 const nullTags: ArrayInput = { addresses: [], strictTags: null, tags: null }
-void nullableElement; void nullTags
-// @ts-expect-error Array string elements reject numbers at bound insertOne.
-void mongoshape(nativeDb, { schema: { arrayOrders } }).arrayOrders.insertOne({ addresses: [], tags: [42], strictTags: null, nonNullTags: [] })
+void nullableElement
+void nullTags
+void mongoshape(nativeDb, { schema: { arrayOrders } }).arrayOrders.insertOne({
+  addresses: [],
+  // @ts-expect-error Array string elements reject numbers at bound insertOne.
+  tags: [42],
+  strictTags: null,
+  nonNullTags: [],
+})
 // @ts-expect-error Elements remain non-nullable when only the array is nullable.
 const invalidElement: ArrayInput = { addresses: [], strictTags: [null] }
 void invalidElement
@@ -443,7 +549,10 @@ type NestedInput = InferCollectionInput<typeof nestedDefaults>
 const nestedInput: NestedInput = { shipping: { postalCode: "x" } }
 void nestedInput
 type NestedSelect = InferCollectionSelect<typeof nestedDefaults>
-const nestedSelectExact: Equal<NestedSelect, { id: ObjectId; shipping: { postalCode: string; country: string } }> = true
+const nestedSelectExact: Equal<
+  NestedSelect,
+  { id: ObjectId; shipping: { postalCode: string; country: string } }
+> = true
 void nestedSelectExact
 // @ts-expect-error Root ID modifiers are forbidden.
 collection("optional-root", { id: objectId("_id").optional(), value: string() })
@@ -451,15 +560,26 @@ collection("optional-root", { id: objectId("_id").optional(), value: string() })
 collection("nullable-root", { id: objectId("_id").nullable(), value: string() })
 // @ts-expect-error Root ID defaults are forbidden.
 collection("default-root", { id: objectId("_id").default(new ObjectId()), value: string() })
-// @ts-expect-error Extra keys inside a reusable embedded document are rejected.
-void mongoshape(nativeDb, { schema: { addressed } }).addressed.insertOne({ customerId: "c1", amount: 45, billing: { postalCode: "x", extra: true } })
-// @ts-expect-error Embedded documents are not accepted as whole-object filters.
-void mongoshape(nativeDb, { schema: { addressed } }).addressed.findOne({ billing: { postalCode: "x" } })
+void mongoshape(nativeDb, { schema: { addressed } }).addressed.insertOne({
+  customerId: "c1",
+  amount: 45,
+  // @ts-expect-error Extra keys inside a reusable embedded document are rejected.
+  billing: { postalCode: "x", extra: true },
+})
+void mongoshape(nativeDb, { schema: { addressed } }).addressed.findOne({
+  // @ts-expect-error Embedded documents are not accepted as whole-object filters.
+  billing: { postalCode: "x" },
+})
 // @ts-expect-error required billing is not made optional by reusing its shape
 const missingBilling: AddressedInput = { customerId: "c1", amount: 45 }
 void missingBilling
 // @ts-expect-error explicit undefined is not omission
-const undefinedShipping: AddressedInput = { customerId: "c1", amount: 45, billing: { postalCode: "x" }, shipping: undefined }
+const undefinedShipping: AddressedInput = {
+  customerId: "c1",
+  amount: 45,
+  billing: { postalCode: "x" },
+  shipping: undefined,
+}
 void undefinedShipping
 // @ts-expect-error default values must belong to the insert type
 oneOf(["open", "paid"]).default("pending")
@@ -493,8 +613,11 @@ collection("mapped-collision", {
 })
 // @ts-expect-error Unmapped key collides with mapped stored name.
 collection("unmapped-collision", { id: objectId("_id"), first: string("second"), second: number() })
-// @ts-expect-error An unmapped nested key collides with a mapped stored name.
-collection("nested-unmapped-collision", { id: objectId("_id"), address: object({ postalCode: string("postal_code"), postal_code: string() }) })
+collection("nested-unmapped-collision", {
+  id: objectId("_id"),
+  // @ts-expect-error An unmapped nested key collides with a mapped stored name.
+  address: object({ postalCode: string("postal_code"), postal_code: string() }),
+})
 // @ts-expect-error Empty application field name.
 collection("empty-field", { id: objectId("_id"), "": string() })
 // @ts-expect-error Dotted application field name.
