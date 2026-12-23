@@ -18,6 +18,7 @@ An implementation-ready specification for the first npm release of a MongoDB lib
 
 ## Decisions so far
 
+- [Can reads select customer and address fields with inferred row types?](issues/25-read-projections.md) — All six acceptance items passed. Frozen install, check, build and 78/78 installed-consumer tests passed against MongoDB Server 8.0.40.
 - [Can nested fields and scalar arrays be filtered safely?](issues/24-nested-filters.md) — All five acceptance items passed. Frozen install, check, build and 74/74 installed consumer tests passed against MongoDB Server 8.0.40.
 - [Can scalar filters be reused while preserving field and value checks?](issues/23-scalar-filters.md) — All five acceptance items passed. The frozen install, build and diff check passed, with 72 tests passing against MongoDB Server 8.0.40.
 - [Can saved find queries be consumed as arrays or async iterables?](issues/22-lazy-find.md) — All five acceptance items passed. The frozen install, build and diff check passed, with all 68 tests passing against MongoDB Server 8.0.17.
