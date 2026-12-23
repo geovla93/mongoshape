@@ -16,8 +16,24 @@ import {
   type InsertDocument,
 } from "./field-model.js"
 
+type ScalarValue<F> = FieldValueOf<F> | (F extends { readonly isNullable: true } ? null : never)
+type ScalarFilterValue<F> = ScalarValue<F> | {
+  readonly $eq?: ScalarValue<F>
+  readonly $ne?: ScalarValue<F>
+  readonly $in?: readonly ScalarValue<F>[]
+  readonly $nin?: readonly ScalarValue<F>[]
+  readonly $exists?: boolean
+} & (F extends { readonly kind: "number" | "date" | "decimal128" | "string" | "oneOf" } ? {
+  readonly $lt?: ScalarValue<F>
+  readonly $lte?: ScalarValue<F>
+  readonly $gt?: ScalarValue<F>
+  readonly $gte?: ScalarValue<F>
+} : unknown)
 type Filter<S extends FieldShape> = {
-  readonly [K in keyof S as S[K] extends { readonly kind: "object" | "array" } ? never : K]?: FieldValueOf<S[K]>
+  readonly [K in keyof S as S[K] extends { readonly kind: "object" | "array" } ? never : K]?: ScalarFilterValue<S[K]>
+} & {
+  readonly $and?: readonly [Filter<S>, ...Filter<S>[]]
+  readonly $or?: readonly [Filter<S>, ...Filter<S>[]]
 }
 type OperationOptions = { readonly session?: ClientSession }
 type KeysOfUnion<T> = T extends unknown ? keyof T : never
@@ -462,18 +478,52 @@ const bsonReadOptions = {
   raw: false,
 } as const
 
-function mapFilter(fields: FieldShape, filter: Record<string, unknown>, operation: "find" | "findOne", cloneScalars: boolean): Record<string, unknown> {
+function mapFilter(fields: FieldShape, filter: Record<string, unknown>, operation: "find" | "findOne", cloneScalars: boolean, prefix = ""): Record<string, unknown> {
   const mappedEntries: [string, unknown][] = []
   for (const [key, candidate] of Object.entries(filter)) {
+    const path = prefix ? `${prefix}.${key}` : key
+    if (key === "$and" || key === "$or") {
+      if (!Array.isArray(candidate) || candidate.length === 0) inputError(path, "invalidFilter", "non-empty array of filters", actualKind(candidate), undefined, operation)
+      const branches = arrayItems(candidate as unknown[], operation, "input", path, path)
+      mappedEntries.push([key, branches.map((branch, index) => {
+        if (!plainRecord(branch)) inputError(`${path}.${index}`, "invalidFilter", "plain object", actualKind(branch), undefined, operation)
+        return mapFilter(fields, branch as Record<string, unknown>, operation, cloneScalars, `${path}.${index}`)
+      })])
+      continue
+    }
     const field = Object.hasOwn(fields, key) ? fields[key] : undefined
-    if (field === undefined) return inputError(key, "unknownField", "declared field", actualKind(candidate), undefined, operation)
+    if (field === undefined) return inputError(path, "unknownField", "declared field", actualKind(candidate), undefined, operation)
     if (field.kind === "object" || field.kind === "array") {
-      inputError(key, "unsupportedFilter", "scalar field", actualKind(candidate), field.storedName ?? key, operation)
+      inputError(path, "unsupportedFilter", "scalar field", actualKind(candidate), field.storedName ?? key, operation)
     }
-    if (!matchesField(field.kind, candidate, field.choices)) {
-      inputError(key, "typeMismatch", field.kind, actualKind(candidate), field.storedName ?? key, operation)
+    const stored = field.storedName ?? key
+    const validate = (value: unknown, operator: string): unknown => {
+      if (!matchesField(field.kind, value, field.choices)) inputError(`${path}${operator}`, "typeMismatch", field.kind, actualKind(value), stored, operation)
+      return cloneScalars ? cloneScalarValue(field, value) : value
     }
-    mappedEntries.push([field.storedName ?? key, cloneScalars ? cloneScalarValue(field, candidate) : candidate])
+    if (!plainRecord(candidate)) {
+      mappedEntries.push([stored, validate(candidate, "")])
+      continue
+    }
+    const operators: [string, unknown][] = []
+    for (const [operator, value] of Object.entries(candidate)) {
+      if (operator === "$exists") {
+        if (typeof value !== "boolean") inputError(`${path}.$exists`, "typeMismatch", "boolean", actualKind(value), stored, operation)
+        operators.push([operator, value]); continue
+      }
+      if (["$eq", "$ne", "$in", "$nin", "$lt", "$lte", "$gt", "$gte"].includes(operator)) {
+        if (["$lt", "$lte", "$gt", "$gte"].includes(operator) && !["number", "decimal128", "date", "string", "oneOf"].includes(field.kind))
+          inputError(`${path}.${operator}`, "unsupportedOperator", "ordered scalar field", actualKind(value), stored, operation)
+        if (operator === "$in" || operator === "$nin") {
+          if (!Array.isArray(value)) inputError(`${path}.${operator}`, "typeMismatch", "array", actualKind(value), stored, operation)
+          operators.push([operator, arrayItems(value as unknown[], operation, "input", `${path}.${operator}`, stored).map((item, index) => validate(item, `.${operator}.${index}`))])
+        } else operators.push([operator, validate(value, `.${operator}`)])
+        continue
+      }
+      inputError(`${path}.${operator}`, "unsupportedOperator", "supported scalar operator", actualKind(value), stored, operation)
+    }
+    if (operators.length === 0) inputError(path, "invalidFilter", "non-empty scalar condition", "object", stored, operation)
+    mappedEntries.push([stored, Object.fromEntries(operators)])
   }
   return Object.fromEntries(mappedEntries)
 }
