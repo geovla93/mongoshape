@@ -633,6 +633,85 @@ describe("installed application on a replica set", () => {
     })
   })
 
+  it("maps nested application paths and distinguishes missing, null arrays, and null elements", async () => {
+    const definition = api.collection("nested-filters", {
+      id: api.objectId("_id"),
+      shipping: api
+        .object("shipping_address", { postalCode: api.string("postal_code") })
+        .nullable()
+        .optional(),
+      tags: api.array(api.string().nullable()).nullable().optional(),
+      note: api.string().nullable().optional(),
+    })
+    const bound = api.mongoshape(first, { schema: { nestedFilters: definition } }).nestedFilters
+    const rows = [
+      {},
+      { shipping: null, tags: null, note: null },
+      { shipping: { postalCode: "10558" }, tags: [] },
+      { shipping: { postalCode: "11527" }, tags: [null] },
+      { shipping: { postalCode: "12548" }, tags: ["sale"], note: "written" },
+    ]
+    const ids = await Promise.all(rows.map((row) => bound.insertOne(row)))
+
+    expect(await bound.find({ "shipping.postalCode": "10558" }).toArray()).toMatchObject([
+      { id: ids[2], shipping: { postalCode: "10558" } },
+    ])
+    const mapped = commands.find(
+      (event) => event.commandName === "find" && event.command.find === "nested-filters",
+    )
+    expect(mapped.command.filter).toStrictEqual({ "shipping_address.postal_code": "10558" })
+    const savedPostalFilter = { "shipping.postalCode": "10558" }
+    const returnedPostalFilter = (postalCode) => ({ "shipping.postalCode": postalCode })
+    expect(await bound.find(savedPostalFilter).toArray()).toMatchObject([{ id: ids[2] }])
+    expect(await bound.find(returnedPostalFilter("11527")).toArray()).toMatchObject([
+      { id: ids[3] },
+    ])
+    expect(await bound.find({ shipping: { $hasValue: true } }).toArray()).toHaveLength(3)
+    expect(
+      (await bound.find({ shipping: { $isNull: true } }).toArray()).map((row) => row.id),
+    ).toEqual([ids[1]])
+    expect((await bound.find({ tags: { $exists: false } }).toArray()).map((row) => row.id)).toEqual(
+      [ids[0]],
+    )
+    expect((await bound.find({ tags: { $isNull: true } }).toArray()).map((row) => row.id)).toEqual([
+      ids[1],
+    ])
+    expect(
+      (await bound.find({ tags: { $contains: null } }).toArray()).map((row) => row.id),
+    ).toEqual([ids[3]])
+    expect(
+      (await bound.find({ tags: { $exists: true, $contains: null } }).toArray()).map(
+        (row) => row.id,
+      ),
+    ).toEqual([ids[3]])
+    expect(await bound.find({ "shipping.postalCode": { $exists: true } }).toArray()).toHaveLength(3)
+    const nullOrMissingNote = await bound.find({ note: null }).toArray()
+    expect(nullOrMissingNote).toHaveLength(4)
+    expect(nullOrMissingNote).toContainEqual(expect.objectContaining({ id: ids[1], note: null }))
+    expect(nullOrMissingNote).toContainEqual(expect.objectContaining({ id: ids[0] }))
+    expect((await bound.find({ note: { $isNull: true } }).toArray()).map((row) => row.id)).toEqual([
+      ids[1],
+    ])
+
+    const findSpy = vi.spyOn(api.Collection.prototype, "find")
+    expect(() => bound.find({ "shipping_address.postal_code": "10558" })).toThrow(
+      expect.objectContaining({ reason: "unknownField", path: "shipping_address.postal_code" }),
+    )
+    expect(() => bound.find({ "tags.0": null })).toThrow(
+      expect.objectContaining({ reason: "unsupportedFilter", path: "tags.0" }),
+    )
+    expect(() => bound.find({ tags: { $isNull: false } })).toThrow(
+      expect.objectContaining({ reason: "unsupportedOperator", path: "tags.$isNull" }),
+    )
+    expect(() => bound.find({ shipping: { $hasValue: false } })).toThrow(
+      expect.objectContaining({ reason: "unsupportedOperator", path: "shipping.$hasValue" }),
+    )
+    expect(() => bound.find({ tags: { $contains: 42 } })).toThrow(
+      expect.objectContaining({ reason: "typeMismatch", path: "tags.$contains" }),
+    )
+    expect(findSpy).not.toHaveBeenCalled()
+  })
+
   it("rejects malformed returned array elements with matching application and stored paths", async () => {
     const definition = api.collection("malformed-array-orders", {
       id: api.objectId("_id"),
