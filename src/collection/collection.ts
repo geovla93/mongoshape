@@ -7,6 +7,7 @@ import {
 } from "../field-model.js"
 import type { AtLeastOne, Exact } from "./constraints.js"
 import { bsonReadOptions, validateStoredDocument, type ScalarValue } from "./document.js"
+import { validatedCursorRows } from "./cursor.js"
 import { resolveFieldPath, type ScalarFieldPath, type FieldAtPath } from "./field-path.js"
 import { mapFilter, type Filter, type ExactFilter } from "./filter.js"
 import { prepareInsert, prepareInsertBatch, type ValidInsertBatch } from "./insert.js"
@@ -349,35 +350,10 @@ export function createCollection<S extends FieldShape>(
 
       const validatedRows = async function* (): AsyncIterableIterator<DocumentOf<S>> {
         const cursor = makeCursor()
-        let rowIndex = 0
-        let failed = false
-        try {
-          while (true) {
-            const raw = await cursor.next()
-            if (raw === null) return
-            let row: DocumentOf<S>
-            try {
-              row = validateStoredDocument(selectedFields, raw, "find", "result") as DocumentOf<S>
-            } catch (error) {
-              if (error instanceof MongoShapeValidationError && error.phase === "result") {
-                Object.assign(error, { rowIndex })
-              }
-              throw error
-            }
-            rowIndex++
-            yield row
-          }
-        } catch (error) {
-          failed = true
-          throw error
-        } finally {
-          try {
-            await cursor.close()
-          } catch (closeError) {
-            // oxlint-disable-next-line no-unsafe-finally -- Surface close errors only when there is no earlier error.
-            if (!failed) throw closeError
-          }
-        }
+        yield* validatedCursorRows(
+          cursor,
+          (raw) => validateStoredDocument(selectedFields, raw, "find", "result") as DocumentOf<S>,
+        )
       }
 
       return {

@@ -112,6 +112,15 @@ it("offers each aggregation row shape and diagnoses a discarded field at its use
         ?.entries.map((entry) => entry.name) ?? []
     expect(completions).toEqual(expect.arrayContaining(["_id", "total"]))
     expect(completions).not.toContain("status")
+    const sourcePosition =
+      source.indexOf("bound.aggregate().match({  })") + "bound.aggregate().match({  ".length
+    const sourceCompletions =
+      languageService
+        .getCompletionsAtPosition(fileName, sourcePosition, {})
+        ?.entries.map((entry) => entry.name) ?? []
+    expect(sourceCompletions).toEqual(
+      expect.arrayContaining(["id", "customerId", "amount", "status"]),
+    )
 
     const program = ts.createProgram([fileName], parsed.options)
     const diagnostics = ts.getPreEmitDiagnostics(program)
@@ -4830,6 +4839,14 @@ describe("installed application on a replica set", () => {
       const qualifying = totals.match({ total: { $gte: 100 } })
 
       await expect(qualifying.toArray()).resolves.toStrictEqual([{ _id: "c1", total: 110 }])
+      const sourceTotals = await totals.toArray()
+      expect(sourceTotals).toHaveLength(2)
+      expect(sourceTotals).toEqual(
+        expect.arrayContaining([
+          { _id: "c1", total: 110 },
+          { _id: "c2", total: 65 },
+        ]),
+      )
       const asyncRows = []
       for await (const row of qualifying) asyncRows.push(row)
       expect(asyncRows).toStrictEqual([{ _id: "c1", total: 110 }])
@@ -4845,21 +4862,21 @@ describe("installed application on a replica set", () => {
           .match({ total: { $gte: 100 } })
           .toArray(),
       ).toStrictEqual([{ _id: "c1", total: 110 }])
-      expect(aggregate).toHaveBeenCalledTimes(4)
-      expect(aggregate.mock.calls.slice(0, 3).every((call) => call[1]?.session === session)).toBe(
+      expect(aggregate).toHaveBeenCalledTimes(5)
+      expect(aggregate.mock.calls.slice(0, 4).every((call) => call[1]?.session === session)).toBe(
         true,
       )
-      expect(aggregate.mock.calls[3][1]?.session).toBeUndefined()
+      expect(aggregate.mock.calls[4][1]?.session).toBeUndefined()
       expect(aggregate.mock.calls[0][0]).toStrictEqual([
         { $match: { status: "paid" } },
         { $group: { _id: "$customer_id", total: { $sum: "$amount" } } },
         { $match: { total: { $gte: 100 } } },
       ])
-      expect(aggregate.mock.calls[1][0]).toStrictEqual(aggregate.mock.calls[0][0])
-      expect(cursors.slice(0, 3).every(({ close }) => close.mock.calls.length > 0)).toBe(true)
+      expect(aggregate.mock.calls[2][0]).toStrictEqual(aggregate.mock.calls[0][0])
+      expect(cursors.slice(0, 5).every(({ close }) => close.mock.calls.length > 0)).toBe(true)
 
       for await (const _row of qualifying) break
-      expect(cursors[4].close).toHaveBeenCalledOnce()
+      expect(cursors[5].close).toHaveBeenCalledOnce()
 
       const malformedNative = first.collection("paid_order_aggregate_legacy")
       await malformedNative.insertMany([
@@ -4896,10 +4913,51 @@ describe("installed application on a replica set", () => {
 
       const beforeInvalid = aggregate.mock.calls.length
       expect(() => bound.aggregate({ limit: 1 })).toThrow(api.MongoShapeValidationError)
+      expect(() => bound.aggregate({ session }, { session })).toThrow(api.MongoShapeValidationError)
       expect(() =>
         bound.aggregate().group({ _id: "$customerId", total: { $sum: "$status" } }),
       ).toThrow(api.MongoShapeValidationError)
+      expect(() =>
+        bound.aggregate().group({
+          _id: "$customerId",
+          total: {
+            get $sum() {
+              throw new Error("must not run")
+            },
+          },
+        }),
+      ).toThrow(api.MongoShapeValidationError)
+      expect(() =>
+        bound.aggregate().group({ _id: "$notAField", total: { $sum: "$amount" } }),
+      ).toThrow(api.MongoShapeValidationError)
+      expect(() => totals.match({ status: "paid" })).toThrow(api.MongoShapeValidationError)
+      expect(() => totals.match({ total: { $gte: 100 } }, "extra")).toThrow(
+        api.MongoShapeValidationError,
+      )
+      expect(() => totals.group({ _id: "$customerId", sum: { $sum: "$amount" } }, "extra")).toThrow(
+        api.MongoShapeValidationError,
+      )
       expect(aggregate).toHaveBeenCalledTimes(beforeInvalid)
+
+      const driverFailure = new Error("aggregate cursor failed")
+      const failingCursor = driverAggregate.call(native, [])
+      const close = vi.spyOn(failingCursor, "close")
+      vi.spyOn(failingCursor, "next").mockRejectedValueOnce(driverFailure)
+      aggregate.mockImplementationOnce(() => failingCursor)
+      await expect(bound.aggregate().toArray()).rejects.toBe(driverFailure)
+      expect(close).toHaveBeenCalledOnce()
+
+      const prototypeAliasRows = await bound
+        .aggregate()
+        .match({ status: "paid" })
+        .group({ _id: "$customerId", ["__proto__"]: { $sum: "$amount" } })
+        .toArray()
+      expect(prototypeAliasRows).toHaveLength(2)
+      expect(prototypeAliasRows.every((row) => Object.hasOwn(row, "__proto__"))).toBe(true)
+      expect(prototypeAliasRows.map(({ _id, __proto__: sum }) => [_id, sum]).sort()).toStrictEqual([
+        ["c1", 110],
+        ["c2", 65],
+      ])
 
       const malformedTotals = await malformedBound
         .aggregate()
@@ -4934,6 +4992,14 @@ describe("installed application on a replica set", () => {
     } finally {
       await session.endSession()
       await native.drop()
+      await first
+        .collection("paid_order_aggregate_legacy")
+        .drop()
+        .catch(() => undefined)
+      await first
+        .collection("empty_pipeline_reports")
+        .drop()
+        .catch(() => undefined)
     }
   })
 

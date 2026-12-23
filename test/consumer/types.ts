@@ -62,13 +62,28 @@ const qualifyingRowsExact: Equal<
   { _id: string; total: number }[]
 > = true
 void qualifyingRowsExact
+const paidTotalsShape: Equal<
+  Awaited<ReturnType<typeof paidTotals.toArray>>[number],
+  { _id: string; total: number }
+> = true
+const qualifyingShape: Equal<
+  Awaited<ReturnType<typeof qualifyingPaidTotals.toArray>>[number],
+  { _id: string; total: number }
+> = true
+void paidTotalsShape
+void qualifyingShape
 type ReportTotalIsAny = 0 extends 1 & Awaited<typeof qualifyingRows>[number]["total"] ? true : false
 const reportTotalIsNotAny: ReportTotalIsAny extends false ? true : never = true
 void reportTotalIsNotAny
 async function assertAsyncReportRowType() {
   for await (const reportRow of qualifyingPaidTotals) {
     const reportRowExact: Equal<typeof reportRow, { _id: string; total: number }> = true
+    const reportTotalNotAny: Equal<
+      0 extends 1 & typeof reportRow.total ? true : false,
+      false
+    > = true
     void reportRowExact
+    void reportTotalNotAny
   }
 }
 void assertAsyncReportRowType
@@ -1106,6 +1121,11 @@ const nestedBatchAlternatives: (
 // @ts-expect-error Every saved batch alternative rejects extra nested keys.
 void nestedBatchDb.insertMany(nestedBatchAlternatives)
 type IsAny<T> = 0 extends 1 & T ? true : false
+type RejectAny<T> = IsAny<T> extends true ? never : T
+type DeliberatelySubstitutedTotal = { _id: string; total: any }["total"]
+// @ts-expect-error Replacing the report total with any must fail this check.
+const anyTotalSubstitutionRejected: RejectAny<DeliberatelySubstitutedTotal> = 0
+void anyTotalSubstitutionRejected
 const idIsNotAny: Equal<IsAny<typeof row.id>, false> = true
 const selectedIsNotAny: Equal<IsAny<Selected>, false> = true
 const customerIsNotAny: Equal<IsAny<typeof row.customerId>, false> = true

@@ -1,9 +1,10 @@
-import type { AggregationCursor, ClientSession, Collection as DriverCollection } from "mongodb"
-import { Field, type DocumentOf, type FieldShape, type FieldValueOf } from "../field-model.js"
+import type { ClientSession, Collection as DriverCollection, Document } from "mongodb"
+import { Field, type DocumentOf, type FieldShape } from "../field-model.js"
 import type { Exact } from "./constraints.js"
 import { bsonReadOptions, validateStoredDocument } from "./document.js"
 import { resolveFieldPath, type FieldAtPath, type ScalarFieldPath } from "./field-path.js"
 import { mapFilter, type ExactFilter, type Filter } from "./filter.js"
+import { validatedCursorRows } from "./cursor.js"
 import {
   actualKind,
   inputError,
@@ -20,32 +21,36 @@ type Accumulator<S extends FieldShape> = { readonly $sum: `$${Extract<SumPath<S>
 type GroupArgument<S extends FieldShape> = {
   readonly _id: Ref<S>
 }
-type GroupKey<S extends FieldShape, A> = A extends { readonly _id: `$${infer P}` }
+type GroupKeyField<S extends FieldShape, A> = A extends { readonly _id: `$${infer P}` }
   ? P extends ScalarFieldPath<S>
-    ? | FieldValueOf<FieldAtPath<S, P>>
-      | (FieldAtPath<S, P> extends { readonly isOptional: true } ? null : never)
-      | (FieldAtPath<S, P> extends { readonly isNullable: true } ? null : never)
+    ? FieldAtPath<S, P> extends Field<
+        infer K,
+        string | undefined,
+        infer V,
+        infer O,
+        infer N,
+        boolean,
+        infer C,
+        infer E
+      >
+      ? Field<
+          K,
+          undefined,
+          V | (O extends true ? null : never) | (N extends true ? null : never),
+          false,
+          false,
+          false,
+          C,
+          E
+        >
+      : never
     : never
   : never
-type AccumulatorValue<S extends FieldShape, E> = E extends { readonly $sum: `$${infer P}` }
-  ? P extends SumPath<S>
-    ? FieldValueOf<FieldAtPath<S, P>> extends import("../field-model.js").FieldValue["decimal128"]
-      ? import("mongodb").Decimal128
-      : number
-    : never
-  : never
-type SyntheticField<V> = V extends import("mongodb").Decimal128
-  ? Field<"decimal128", undefined, V>
-  : V extends number
-    ? Field<"number", undefined, V>
-    : V extends string
-      ? Field<"string", undefined, V>
-      : Field<"oneOf", undefined, V>
 type Simplify<T> = { [K in keyof T]: T[K] } & {}
 type GroupShape<S extends FieldShape, A> = Simplify<
-  {
-    _id: SyntheticField<GroupKey<S, A>>
-  } & { [K in keyof A as K extends "_id" ? never : K]: SyntheticField<AccumulatorValue<S, A[K]>> }
+  { _id: GroupKeyField<S, A> } & {
+    [K in keyof A as K extends "_id" ? never : K]: Field<"number", undefined>
+  }
 >
 
 export interface AggregateQuery<S extends FieldShape> extends AsyncIterable<DocumentOf<S>> {
@@ -71,76 +76,30 @@ export function createAggregate<S extends FieldShape>(
   native: DriverAggregate,
   options?: { readonly session?: ClientSession },
 ): AggregateQuery<S> {
-  if (arguments.length > 3)
-    inputError(
-      "arguments",
-      "unsupportedArguments",
-      "optional aggregate options",
-      "extra arguments",
-      undefined,
-      "aggregate",
-    )
   const session = validateSessionOptions(options, "aggregate")
-  if (options !== undefined) {
-    if (!plainRecord(options))
-      inputError(
-        "options",
-        "invalidOptions",
-        "plain object",
-        actualKind(options),
-        undefined,
-        "aggregate",
-      )
-    for (const key of Reflect.ownKeys(options)) {
-      if (key !== "session")
-        inputError(
-          `options.${String(key)}`,
-          "unsupportedOption",
-          "session",
-          "unsupported option",
-          undefined,
-          "aggregate",
-        )
-    }
-  }
   const create = (fields: FieldShape, stages: readonly Stage[]): AggregateQuery<FieldShape> => {
     const append = (stage: Stage, nextFields = fields): AggregateQuery<FieldShape> =>
       create(nextFields, [...stages, stage])
     const consume = async function* (): AsyncIterableIterator<DocumentOf<FieldShape>> {
-      const cursor = native.aggregate(stages as unknown as Document[], {
+      const cursor = native.aggregate(stages as Document[], {
         ...(session ? { session } : {}),
         ...bsonReadOptions,
-      }) as AggregationCursor<Record<string, unknown>>
-      let rowIndex = 0
-      let failed = false
-      try {
-        while (true) {
-          const raw = await cursor.next()
-          if (raw === null) return
-          try {
-            const row = validateStoredDocument(fields, raw, "aggregate", "result")
-            rowIndex++
-            yield row
-          } catch (error) {
-            if (error && typeof error === "object" && "phase" in error && error.phase === "result")
-              Object.assign(error, { rowIndex })
-            throw error
-          }
-        }
-      } catch (error) {
-        failed = true
-        throw error
-      } finally {
-        try {
-          await cursor.close()
-        } catch (closeError) {
-          // oxlint-disable-next-line no-unsafe-finally -- Surface close errors only when there is no earlier error.
-          if (!failed) throw closeError
-        }
-      }
+      })
+      yield* validatedCursorRows(cursor, (raw) =>
+        validateStoredDocument(fields, raw, "aggregate", "result"),
+      )
     }
     return {
       match(filter: Filter<FieldShape>) {
+        if (arguments.length > 1)
+          inputError(
+            "arguments",
+            "unsupportedArguments",
+            "one filter",
+            "extra arguments",
+            undefined,
+            "aggregate",
+          )
         if (!plainRecord(filter))
           inputError(
             "filter",
@@ -155,6 +114,15 @@ export function createAggregate<S extends FieldShape>(
         return append({ $match: mapped })
       },
       group(specification: Record<string, unknown>) {
+        if (arguments.length > 1)
+          inputError(
+            "arguments",
+            "unsupportedArguments",
+            "one group specification",
+            "extra arguments",
+            undefined,
+            "aggregate",
+          )
         if (!plainRecord(specification))
           inputError(
             "group",
@@ -169,14 +137,14 @@ export function createAggregate<S extends FieldShape>(
           inputError(
             "group._id",
             "missingGroupKey",
-            "scalar reference or null",
+            "scalar field reference",
             "missing",
             undefined,
             "aggregate",
           )
         const key = snapshot._id
         let mappedKey: unknown
-        let keyField: FieldShape[string]
+        let keyField: FieldShape[string] | undefined
         if (typeof key === "string" && key.startsWith("$")) {
           const path = key.slice(1)
           const resolved = resolveFieldPath(
@@ -210,13 +178,24 @@ export function createAggregate<S extends FieldShape>(
           inputError(
             "group._id",
             "invalidGroupKey",
-            "scalar field reference or null",
+            "scalar field reference",
             actualKind(key),
             undefined,
             "aggregate",
           )
         }
-        const output: Record<string, FieldShape[string]> = { _id: keyField! }
+        const output: Record<string, FieldShape[string]> = {
+          _id:
+            keyField ??
+            inputError(
+              "group._id",
+              "invalidGroupKey",
+              "scalar field reference",
+              actualKind(key),
+              undefined,
+              "aggregate",
+            ),
+        }
         const mapped: Record<string, unknown> = { _id: mappedKey }
         for (const [name, expression] of Object.entries(snapshot)) {
           if (name === "_id") continue
@@ -229,16 +208,26 @@ export function createAggregate<S extends FieldShape>(
               name,
               "aggregate",
             )
-          if (!plainRecord(expression) || Reflect.ownKeys(expression).length !== 1)
+          const expressionRecord = plainRecord(expression)
+            ? expression
+            : inputError(
+                `group.${name}`,
+                "invalidAccumulator",
+                "$sum field reference",
+                actualKind(expression),
+                undefined,
+                "aggregate",
+              )
+          const accumulator = ownDataSnapshot(expressionRecord, "aggregate", `group.${name}`)
+          if (Reflect.ownKeys(accumulator).length !== 1)
             inputError(
               `group.${name}`,
               "invalidAccumulator",
-              "$sum field reference or $count object",
+              "$sum field reference",
               actualKind(expression),
               undefined,
               "aggregate",
             )
-          const accumulator = expression as Record<string, unknown>
           if (Object.hasOwn(accumulator, "$sum")) {
             const reference = accumulator.$sum
             if (typeof reference !== "string" || !reference.startsWith("$"))
@@ -267,7 +256,18 @@ export function createAggregate<S extends FieldShape>(
                 resolved.storedPath,
                 "aggregate",
               )
-            mapped[name] = { $sum: `$${resolved.storedPath}` }
+            Object.defineProperty(mapped, name, {
+              value: { $sum: `$${resolved.storedPath}` },
+              enumerable: true,
+              configurable: true,
+              writable: true,
+            })
+            Object.defineProperty(output, name, {
+              value: new Field("number", undefined),
+              enumerable: true,
+              configurable: true,
+              writable: true,
+            })
           } else
             inputError(
               `group.${name}`,
@@ -277,7 +277,6 @@ export function createAggregate<S extends FieldShape>(
               undefined,
               "aggregate",
             )
-          output[name] = new Field("number", undefined)
         }
         return append({ $group: mapped }, Object.freeze(output))
       },
