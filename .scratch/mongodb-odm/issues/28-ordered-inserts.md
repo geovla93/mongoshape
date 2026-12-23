@@ -4,7 +4,7 @@
 
 **Blocked by:** 21 (Store arrays of values and documents)
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 - [ ] Accept a mix of supplied and omitted IDs. After acknowledgement, return the driver’s ObjectIds in input order and verify the inferred array element type. Verify the stored names, generated values, original session, ordered submission and unchanged caller inputs.
 - [ ] Check the effective write concern, all supplied fields and all omissions across the entire batch before running any defaults. Reject an empty batch, hidden extra fields, explicit undefined, sparse arrays and invalid later inputs. Check visible mistakes in TypeScript. Observe zero factory invocations and zero driver calls on input failure.
