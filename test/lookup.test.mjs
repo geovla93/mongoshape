@@ -127,7 +127,7 @@ describe("installed application on a replica set", () => {
     const definition = api.collection("array-orders", {
       id: api.objectId("_id"),
       tags: api.array(api.string().nullable()).nullable().optional(),
-      addresses: api.array(api.object({ postalCode: api.string("postal_code"), country: api.string().default("US") }).nullable()).nullable(),
+      addresses: api.array(api.object({ postalCode: api.string("postal_code"), country: api.string().default("US"), profile: api.object({ details: api.object({ city: api.string() }) }).optional() }).nullable()).nullable(),
       profile: api.object({ details: api.object({ city: api.string() }) }).optional(),
     })
     const bound = api.mongoshape(first, { schema: { arrayOrders: definition } }).arrayOrders
@@ -152,9 +152,25 @@ describe("installed application on a replica set", () => {
     const stored = await first.collection("array-orders").findOne({ _id: ids[0] })
     expect(stored.addresses).toEqual([{ postal_code: "10100", country: "US" }, null])
     const rawId = new api.ObjectId()
-    await first.collection("array-orders").insertOne({ _id: rawId, addresses: [{ postal_code: "20000", country: "GB", hidden: true, deeper: { secret: true } }], profile: { details: { city: "Athens", hidden: true }, hidden: true }, hidden: true })
+    await first.collection("array-orders").insertOne({ _id: rawId, addresses: [{ postal_code: "20000", country: "GB", profile: { details: { city: "Athens", hidden: true }, hidden: true }, hidden: true, deeper: { secret: true } }], profile: { details: { city: "Athens", hidden: true }, hidden: true }, hidden: true })
     const clean = await bound.findOne({ id: rawId })
-    expect(clean).toEqual({ id: rawId, addresses: [{ postalCode: "20000", country: "GB" }], profile: { details: { city: "Athens" } } })
+    expect(clean).toEqual({ id: rawId, addresses: [{ postalCode: "20000", country: "GB", profile: { details: { city: "Athens" } } }], profile: { details: { city: "Athens" } } })
+  })
+
+  it("accepts nullable array elements in bound inserts and rejects whole-array filters", async () => {
+    const definition = api.collection("nullable-array-values", {
+      id: api.objectId("_id"),
+      tags: api.array(api.string().nullable()),
+      addresses: api.array(api.object({ postalCode: api.string() }).nullable()),
+    })
+    const bound = api.mongoshape(first, { schema: { nullableArrayValues: definition } }).nullableArrayValues
+    const mixedId = await bound.insertOne({ tags: [null, "sale"], addresses: [{ postalCode: "x" }, null] })
+    const onlyNullId = await bound.insertOne({ tags: [null], addresses: [null] })
+    const onlyStringId = await bound.insertOne({ tags: ["sale"], addresses: [{ postalCode: "x" }] })
+    expect(await bound.findOne({ id: mixedId })).toMatchObject({ tags: [null, "sale"], addresses: [{ postalCode: "x" }, null] })
+    expect(await bound.findOne({ id: onlyNullId })).toMatchObject({ tags: [null], addresses: [null] })
+    expect(await bound.findOne({ id: onlyStringId })).toMatchObject({ tags: ["sale"], addresses: [{ postalCode: "x" }] })
+    await expect(bound.findOne({ tags: ["sale"] })).rejects.toMatchObject({ reason: "unsupportedFilter", path: "tags" })
   })
 
   it("rejects malformed returned array elements with matching application and stored paths", async () => {

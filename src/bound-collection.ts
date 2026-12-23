@@ -25,7 +25,7 @@ type Exact<T, Allowed> = T &
   (NonNullable<T> extends Record<string, unknown>
     ? { [K in keyof T & keyof Allowed]?: NonNullable<T[K]> extends readonly (infer Item)[]
         ? NonNullable<Allowed[K]> extends readonly (infer AllowedItem)[]
-          ? Exact<Item, AllowedItem>[] | Extract<T[K], null | undefined>
+          ? (Exact<Exclude<Item, null | undefined>, Exclude<AllowedItem, null | undefined>> | Extract<Item, null | undefined>)[] | Extract<T[K], null | undefined>
           : T[K]
         : NonNullable<T[K]> extends Record<string, unknown>
           ? NonNullable<Allowed[K]> extends Record<string, unknown>
@@ -471,7 +471,7 @@ export function createBoundCollection<S extends FieldShape>(
         const candidate: unknown = value
         if (field === undefined)
           return inputError(key, "unknownField", "declared field", actualKind(candidate))
-        if (field.kind === "object") inputError(key, "unsupportedFilter", "scalar field", actualKind(candidate), field.storedName ?? key, "findOne")
+        if (field.kind === "object" || field.kind === "array") inputError(key, "unsupportedFilter", "scalar field", actualKind(candidate), field.storedName ?? key, "findOne")
         if (!matchesField(field.kind, candidate, field.choices))
           inputError(
             key,

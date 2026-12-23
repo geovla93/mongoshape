@@ -102,7 +102,9 @@ export type FieldValueOf<F> = F extends { readonly [valueType]: infer Value } ? 
 type FieldInsertValue<K, Value, Children, Element> = K extends "object"
   ? NonNullable<Children> extends FieldShape ? InsertDocument<NonNullable<Children>, false> : Value
   : K extends "array"
-    ? NonNullable<Element> extends FieldDefinition ? InsertValueOf<NonNullable<Element>>[] : Value
+    ? NonNullable<Element> extends FieldDefinition
+      ? (InsertValueOf<NonNullable<Element>> | (IsNullable<NonNullable<Element>> extends true ? null : never))[]
+      : Value
     : Value
 type IsOptional<F> = F extends { readonly isOptional: infer O } ? O : false
 type IsNullable<F> = F extends { readonly isNullable: infer N } ? N : false

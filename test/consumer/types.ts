@@ -260,6 +260,25 @@ void readAddressIsNotAny
 const exactAddressElement = { postalCode: "10100", extra: true }
 // @ts-expect-error Saved array elements reject nested extra keys.
 void mongoshape(nativeDb, { schema: { defaultAddressArray } }).defaultAddressArray.insertOne({ addresses: [exactAddressElement] })
+const nullableAddressValues = collection("nullable-address-values", {
+  id: objectId("_id"),
+  tags: array(string().nullable()),
+  addresses: array(object({ postalCode: string() }).nullable()),
+  defaultTags: array(string().nullable()).default([null]),
+})
+const nullableBound = mongoshape(nativeDb, { schema: { nullableAddressValues } }).nullableAddressValues
+void nullableBound.insertOne({ tags: [null, "sale"], addresses: [{ postalCode: "x" }, null] })
+void nullableBound.insertOne({ tags: [null], addresses: [null] })
+void nullableBound.insertOne({ tags: ["sale"], addresses: [{ postalCode: "x" }] })
+type NullableArraySelect = InferCollectionSelect<typeof nullableAddressValues>
+const directNullElement: NullableArraySelect["tags"] = [null]
+const directStringElement: NullableArraySelect["tags"] = ["sale"]
+const directEmpty: NullableArraySelect["tags"] = []
+const directNullList: NullableArraySelect["tags"] = null
+void directNullElement
+void directStringElement
+void directEmpty
+void directNullList
 type ArrayInput = InferCollectionInput<typeof arrayOrders>
 const arrayInput: ArrayInput = { addresses: [{ postalCode: "10100" }], tags: [null], strictTags: null, nonNullTags: [] }
 void arrayInput
