@@ -4,7 +4,7 @@
 
 **Blocked by:** 22 (Stream and rerun order searches), 23 (Reuse scalar filters)
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 - [ ] `aggregate` accepts an optional session. An empty pipeline behaves like a full read. Each chained stage returns a new lazy pipeline. Capture arguments and validate them synchronously with no driver call. Reject unsupported stages, options and invalid references. Mutating the arguments later leaves the pipeline unchanged.
 - [ ] Seed paid amounts 65 and 45 for c1, paid 65 for c2 and open 45 for c2. Use `match` on paid status, `group` by `$customerId` with a numeric `$sum` of `$amount`, then `match` totals of at least 100. Inspect the stored reference `$customer_id`. The source has totals 110 and 65. Only c1 qualifies with 110.
