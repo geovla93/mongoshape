@@ -562,16 +562,17 @@ export function createBoundCollection<S extends FieldShape>(
           while (true) {
             const raw = await cursor.next()
             if (raw === null) return
+            let row: DocumentOf<S>
             try {
-              const row = validateStoredDocument(fields, raw, "find", "result")
-              rowIndex++
-              yield row
+              row = validateStoredDocument(fields, raw, "find", "result")
             } catch (error) {
               if (error instanceof MongoShapeValidationError && error.phase === "result") {
                 Object.assign(error, { rowIndex })
               }
               throw error
             }
+            rowIndex++
+            yield row
           }
         } catch (error) {
           failed = true
