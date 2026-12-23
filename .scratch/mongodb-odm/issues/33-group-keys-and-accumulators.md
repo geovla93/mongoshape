@@ -4,7 +4,7 @@
 
 **Blocked by:** 20 (Reuse addresses and apply insert defaults), 32 (Report qualifying paid customers)
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 - [ ] Group qualifying totals by literal null, sum the totals and count customers with `$count`. Expect a null key, sum 110 and one customer. Empty input yields no groups. Support grouping without accumulators and grouping again on an earlier key. Compare unordered results by contents.
 - [ ] Preserve scalar key types including literals and BSON. A missing or null leaf or parent shares a null group when allowed. Grouping by postal code yields a required `_id` of string or null. A returned null for a required customer fails at `_id`. Reject array, document, compound and computed keys.
