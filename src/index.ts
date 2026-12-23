@@ -10,7 +10,6 @@ import {
   type DocumentOf,
   type RootKey,
   type InsertDocument,
-  type ArrayItem,
   type ArrayField,
   type FieldDefinition,
 } from "./field-model.js"
@@ -79,14 +78,14 @@ function validateFieldMap(fields: Shape): void {
 export const string = constructor("string")
 export function array<const E extends FieldDefinition>(element: E): ArrayField<E>
 export function array<const N extends string, const E extends FieldDefinition>(storedName: N & ValidCollectionName<N>, element: E): ArrayField<E, N>
-export function array(first: string | Field, second?: Field): ArrayField<FieldDefinition, string | undefined> {
+export function array(first: string | FieldDefinition, second?: FieldDefinition): ArrayField<FieldDefinition, string | undefined> {
   if (typeof first !== "string" && second !== undefined) {
     throw new TypeError("array expects an element field or stored name followed by an element field")
   }
   if (typeof first === "string" && second === undefined) {
     throw new TypeError("array requires an element field definition")
   }
-  const element = typeof first === "string" ? second : first
+  const element: FieldDefinition | undefined = typeof first === "string" ? second : first
   if (!isField(element)) throw new TypeError("array requires an element field definition")
   return createArrayField(element, typeof first === "string" ? first : undefined)
 }

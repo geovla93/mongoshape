@@ -123,16 +123,54 @@ const plainRecord = (value: unknown): value is Record<string, unknown> => {
   return prototype === Object.prototype || prototype === null
 }
 const ownKeys = (value: object): (string | symbol)[] => Reflect.ownKeys(value)
-function arrayItems(value: unknown[], operation: string, phase: "input" | "default" | "result", path: string, storedPath: string): unknown[] {
+function arrayItems(
+  value: unknown[],
+  operation: string,
+  phase: "input" | "default" | "result",
+  path: string,
+  storedPath: string,
+): unknown[] {
   const keys = ownKeys(value)
-  if (keys.some(key => typeof key !== "string" || (key !== "length" && (!/^(0|[1-9]\d*)$/.test(key) || Number(key) >= value.length)))) {
-    throw new MongoShapeValidationError({ operation, phase, path, ...(storedPath === path ? {} : { storedPath }), reason: "invalidArray", expected: "dense array without extra properties", actual: "array" })
+  const hasExtraKey = keys.some(
+    key => typeof key !== "string" ||
+      (key !== "length" && (!/^(0|[1-9]\d*)$/.test(key) || Number(key) >= value.length)),
+  )
+  if (hasExtraKey) {
+    throw new MongoShapeValidationError({
+      operation,
+      phase,
+      path,
+      ...(storedPath === path ? {} : { storedPath }),
+      reason: "invalidArray",
+      expected: "dense array without extra properties",
+      actual: "array",
+    })
   }
   const items: unknown[] = []
   for (let index = 0; index < value.length; index++) {
-    if (!Object.hasOwn(value, index)) throw new MongoShapeValidationError({ operation, phase, path: `${path}.${index}`, storedPath: `${storedPath}.${index}`, reason: "sparseArray", expected: "array element", actual: "missing" })
+    if (!Object.hasOwn(value, index)) {
+      throw new MongoShapeValidationError({
+        operation,
+        phase,
+        path: `${path}.${index}`,
+        storedPath: `${storedPath}.${index}`,
+        reason: "sparseArray",
+        expected: "array element",
+        actual: "missing",
+      })
+    }
     const descriptor = Object.getOwnPropertyDescriptor(value, String(index))
-    if (!descriptor || !("value" in descriptor)) throw new MongoShapeValidationError({ operation, phase, path: `${path}.${index}`, storedPath: `${storedPath}.${index}`, reason: "invalidArrayElement", expected: "data property", actual: "accessor" })
+    if (!descriptor || !("value" in descriptor)) {
+      throw new MongoShapeValidationError({
+        operation,
+        phase,
+        path: `${path}.${index}`,
+        storedPath: `${storedPath}.${index}`,
+        reason: "invalidArrayElement",
+        expected: "data property",
+        actual: "accessor",
+      })
+    }
     items.push(descriptor.value)
   }
   return items
@@ -243,7 +281,7 @@ function validateFieldValue(
       const itemPath = `${key}.${index}`
       const itemStored = `${stored}.${index}`
       if (item === null && element.isNullable) return null
-      return validateFieldValue(element as FieldShape[string], item, itemPath, itemStored, operation, phase)
+      return validateFieldValue(element, item, itemPath, itemStored, operation, phase)
     })
   }
   if (field.kind === "object" && field.children) {
@@ -264,8 +302,9 @@ function preflightValue(field: FieldShape[string], value: unknown, path: string,
   }
   if (field.kind === "array" && field.element) {
     if (!Array.isArray(value)) throw typeMismatch(operation, phase, path, stored, "array", actualKind(value))
+    const element = field.element
     return arrayItems(value, operation, phase, path, stored).map((item, index) =>
-      preflightValue(field.element as FieldShape[string], item, `${path}.${index}`, `${stored}.${index}`, operation, phase))
+      preflightValue(element, item, `${path}.${index}`, `${stored}.${index}`, operation, phase))
   }
   if (!matchesField(field.kind, value, field.choices)) throw typeMismatch(operation, phase, path, stored, field.kind, actualKind(value))
   return phase === "default" ? cloneDefault(field, value) : value
@@ -313,10 +352,6 @@ function preflightDocument(
       })
     }
     const value = snapshot[key]
-    if (value === null && field.isNullable) {
-      copy[key] = null
-      continue
-    }
     copy[key] = preflightValue(field, value, path, storedPath, operation, phase)
   }
   return copy
@@ -392,8 +427,7 @@ function prepareDocument(
       continue
     }
     const value = input[key]
-    if (value === null) output[stored] = null
-    else output[stored] = prepareFieldValue(field, value, operation, path, storedPath)
+    output[stored] = prepareFieldValue(field, value, operation, path, storedPath)
   }
   return output
 }
@@ -402,8 +436,11 @@ function prepareFieldValue(field: FieldShape[string], value: unknown, operation:
   if (value === null) return null
   if (field.kind === "object" && field.children && plainRecord(value))
     return prepareDocument(field.children, value, operation, path, stored)
-  if (field.kind === "array" && field.element && Array.isArray(value))
-    return value.map((item, index) => prepareFieldValue(field.element as FieldShape[string], item, operation, `${path}.${index}`, `${stored}.${index}`))
+  if (field.kind === "array" && field.element && Array.isArray(value)) {
+    const element = field.element
+    return value.map((item, index) =>
+      prepareFieldValue(element, item, operation, `${path}.${index}`, `${stored}.${index}`))
+  }
   return value
 }
 

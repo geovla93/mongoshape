@@ -88,10 +88,10 @@ export type ArrayItem<F extends FieldDefinition> = FieldValueOf<F> | (F extends 
 export type ArrayValue<E extends FieldDefinition> = ArrayItem<E>[]
 export type ArrayField<E extends FieldDefinition, Stored extends string | undefined = undefined> =
   Field<"array", Stored, ArrayValue<E>, false, false, false, undefined, E>
-export function createArrayField<E extends FieldDefinition, Stored extends string | undefined = undefined>(element: E, storedName?: Stored): Field<"array", Stored, ArrayValue<E>, false, false, false, undefined, E> {
-  return new Field("array", storedName, undefined, undefined, element) as Field<"array", Stored, ArrayValue<E>, false, false, false, undefined, E>
+export function createArrayField<E extends FieldDefinition, Stored extends string | undefined = undefined>(element: E, storedName?: Stored): ArrayField<E, Stored> {
+  return new Field("array", storedName, undefined, undefined, element) as ArrayField<E, Stored>
 }
-export function isField(value: unknown): value is Field {
+export function isField(value: unknown): value is FieldDefinition {
   return value instanceof Field
 }
 // Collection shapes contain fields with any modifier state. Keep the runtime

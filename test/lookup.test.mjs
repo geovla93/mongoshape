@@ -127,7 +127,15 @@ describe("installed application on a replica set", () => {
     const definition = api.collection("array-orders", {
       id: api.objectId("_id"),
       tags: api.array(api.string().nullable()).nullable().optional(),
-      addresses: api.array(api.object({ postalCode: api.string("postal_code"), country: api.string().default("US"), profile: api.object({ details: api.object({ city: api.string() }) }).optional() }).nullable()).nullable(),
+      addresses: api.array(
+        api.object({
+          postalCode: api.string("postal_code"),
+          country: api.string().default("US"),
+          profile: api.object({
+            details: api.object({ city: api.string() }),
+          }).optional(),
+        }).nullable(),
+      ).nullable(),
       profile: api.object({ details: api.object({ city: api.string() }) }).optional(),
     })
     const bound = api.mongoshape(first, { schema: { arrayOrders: definition } }).arrayOrders
@@ -158,7 +166,18 @@ describe("installed application on a replica set", () => {
     const stored = await first.collection("array-orders").findOne({ _id: ids[0] })
     expect(stored.addresses).toEqual([{ postal_code: "10100", country: "US" }, null])
     const rawId = new api.ObjectId()
-    await first.collection("array-orders").insertOne({ _id: rawId, addresses: [{ postal_code: "20000", country: "GB", profile: { details: { city: "Athens", hidden: true }, hidden: true }, hidden: true, deeper: { secret: true } }], profile: { details: { city: "Athens", hidden: true }, hidden: true }, hidden: true })
+    await first.collection("array-orders").insertOne({
+      _id: rawId,
+      addresses: [{
+        postal_code: "20000",
+        country: "GB",
+        profile: { details: { city: "Athens", hidden: true }, hidden: true },
+        hidden: true,
+        deeper: { secret: true },
+      }],
+      profile: { details: { city: "Athens", hidden: true }, hidden: true },
+      hidden: true,
+    })
     const clean = await bound.findOne({ id: rawId })
     expect(clean).toEqual({ id: rawId, addresses: [{ postalCode: "20000", country: "GB", profile: { details: { city: "Athens" } } }], profile: { details: { city: "Athens" } } })
   })
@@ -187,11 +206,11 @@ describe("installed application on a replica set", () => {
     const bound = api.mongoshape(first, { schema: { malformedArrayOrders: definition } }).malformedArrayOrders
     const id = new api.ObjectId()
     await first.collection("malformed-array-orders").insertOne({ _id: id, address_list: [{ postal_code: "10100", country: "US" }, { postal_code: 42, country: "GB" }] })
-    await expect(bound.findOne({ id })).rejects.toMatchObject({
+    const error = await validationError(bound.findOne({ id }))
+    expect(error).toMatchObject({
       operation: "findOne", phase: "result", path: "addresses.1.postalCode", storedPath: "address_list.1.postal_code",
       reason: "typeMismatch", expected: "string", actual: "number",
     })
-    const error = await bound.findOne({ id }).catch(value => value)
     expect(error.message).not.toContain("42")
     expect(JSON.stringify(error)).not.toContain("42")
   })
