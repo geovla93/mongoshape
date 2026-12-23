@@ -4,7 +4,7 @@
 
 **Blocked by:** 21 (Store arrays of values and documents), 23 (Reuse scalar filters)
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 - [ ] Inspect a postal code search against the driver. `shipping.postalCode` resolves once to `shipping_address.postal_code`. Reject stored or mixed spellings and any path that crosses an array, including numeric indexes.
 - [ ] `$exists` works on any declared path and counts a present null as present. For nullable scalars and embedded documents, equality to null includes missing keys and `$ne` against null requires a present non-null value. Reject null comparisons on non-nullable fields.
