@@ -125,18 +125,33 @@ type ProjectionHasMixedModes<S extends FieldShape, P> = 1 extends P[Exclude<
     : false
   : false
 type ProjectionArgument<S extends FieldShape, P> = P extends unknown
-  ? string extends keyof P
-    ? never
-    : keyof P extends never
+  ? ProjectionFlagsValid<P> extends true
+    ? string extends keyof P
       ? never
-      : {} extends P
+      : keyof P extends never
         ? never
-        : ProjectionHasMixedModes<S, P> extends true
+        : {} extends P
           ? never
-          : ProjectionOverlapKeys<P> extends never
-            ? P & Record<Exclude<KeysOfUnion<P>, ProjectionPath<S>>, never>
-            : never
+          : ProjectionHasMixedModes<S, P> extends true
+            ? never
+            : ProjectionOverlapKeys<P> extends never
+              ? P & Record<Exclude<KeysOfUnion<P>, ProjectionPath<S>>, never>
+              : never
+    : never
   : never
+type ProjectionFlagsValid<P> = {
+  [K in keyof P]-?: {} extends Pick<P, K>
+    ? [Exclude<P[K], undefined>] extends [never]
+      ? true
+      : false
+    : [P[K]] extends [0]
+      ? true
+      : [P[K]] extends [1]
+        ? true
+        : false
+}[keyof P] extends true
+  ? true
+  : false
 type RootProjectionKeys<S extends FieldShape, P> = Extract<keyof S, keyof P>
 type ProjectionIdKey<S extends FieldShape> = RootKey<S>
 type IsIncluded<P, K extends PropertyKey> = K extends keyof P
@@ -245,13 +260,15 @@ type ProjectedDocument<S extends FieldShape, P, Root extends boolean = true> = [
     : never
 type QueryDocument<S extends FieldShape, Args> = Args extends [infer Option]
   ? Option extends unknown
-    ? Option extends { readonly projection: infer P }
-      ? ProjectedDocument<S, P>
-      : Option extends { readonly projection?: infer P }
-        ? [P] extends [never]
-          ? DocumentOf<S>
+    ? "projection" extends keyof Option
+      ? Option extends { readonly projection: infer P }
+        ? ProjectedDocument<S, P>
+        : Option extends { readonly projection?: infer P }
+          ? [P] extends [never]
+            ? DocumentOf<S>
+            : never
           : never
-        : DocumentOf<S>
+      : DocumentOf<S>
     : never
   : DocumentOf<S>
 type KeysOfUnion<T> = T extends unknown ? keyof T : never
@@ -303,13 +320,15 @@ type ExactFilter<T, Allowed> = T &
       }
     : unknown)
 type ProjectionOptionConstraint<Option, S extends FieldShape> = Option extends unknown
-  ? Option extends { readonly projection: infer P }
-    ? { readonly projection: ProjectionArgument<S, P> }
-    : Option extends { readonly projection?: infer P }
-      ? [P] extends [never]
-        ? unknown
+  ? "projection" extends keyof Option
+    ? Option extends { readonly projection: infer P }
+      ? { readonly projection: ProjectionArgument<S, P> }
+      : Option extends { readonly projection?: infer P }
+        ? [P] extends [never]
+          ? unknown
+          : never
         : never
-      : unknown
+    : unknown
   : never
 type ExactOptions<
   Args,
@@ -582,45 +601,21 @@ function validateReadOptions(
   fields: FieldShape,
   operation: "find" | "findOne",
 ): {
-  session?: ClientSession
-  projection?: Record<string, 0 | 1>
-  mappedProjection?: Record<string, 0 | 1>
-  selectedFields?: FieldShape
+  driverOptions: { session?: ClientSession; projection?: Record<string, 0 | 1> }
+  selectedFields: FieldShape
 } {
   const values = readOptionValues(options, operation, ["session", "projection"])
-  if (values === undefined) return {}
-  let session: ClientSession | undefined
-  let projection: Record<string, 0 | 1> | undefined
-  let mappedProjection: Record<string, 0 | 1> | undefined
-  let selectedFields: FieldShape | undefined
-  for (const key of Object.keys(values)) {
-    if (key === "session") {
-      session = values.session as ClientSession
-    } else if (key === "projection") {
-      const mapped = mapProjection(fields, values.projection, operation)
-      projection = mapped.application
-      mappedProjection = mapped.stored
-      selectedFields = mapped.selectedFields
-    } else {
-      inputError(
-        key,
-        "unsupportedOption",
-        "session or projection",
-        actualKind(values[key]),
-        undefined,
-        operation,
-      )
-    }
-  }
+  if (values === undefined) return { driverOptions: {}, selectedFields: fields }
+  const session = values.session as ClientSession | undefined
+  if (!Object.hasOwn(values, "projection"))
+    return { driverOptions: session ? { session } : {}, selectedFields: fields }
+  const mapped = mapProjection(fields, values.projection, operation)
   return {
-    ...(session ? { session } : {}),
-    ...(projection && mappedProjection
-      ? {
-          projection,
-          mappedProjection,
-          ...(selectedFields === undefined ? {} : { selectedFields }),
-        }
-      : {}),
+    driverOptions: {
+      ...(session ? { session } : {}),
+      projection: mapped.stored,
+    },
+    selectedFields: mapped.selectedFields,
   }
 }
 function mapProjection(
@@ -628,7 +623,6 @@ function mapProjection(
   value: unknown,
   operation: "find" | "findOne",
 ): {
-  application: Record<string, 0 | 1>
   stored: Record<string, 0 | 1>
   selectedFields: FieldShape
 } {
@@ -652,15 +646,6 @@ function mapProjection(
   let hasSelection = false
   for (const [path, flag] of filterEntries(value, operation, "projection", undefined, fields)) {
     hasSelection = true
-    if (flag !== 0 && flag !== 1)
-      return inputError(
-        `projection.${path}`,
-        "invalidProjection",
-        "0 or 1",
-        actualKind(flag),
-        undefined,
-        operation,
-      )
     const resolved = resolveFilterPath(
       fields,
       path,
@@ -669,6 +654,15 @@ function mapProjection(
       "string",
       "unsupportedProjection",
     )
+    if (flag !== 0 && flag !== 1)
+      return inputError(
+        `projection.${path}`,
+        "invalidProjection",
+        "0 or 1",
+        actualKind(flag),
+        resolved.storedPath === path ? undefined : resolved.storedPath,
+        operation,
+      )
     appPaths.push(path)
     setOwn(application, path, flag as 0 | 1)
     if (path !== idKey) {
@@ -714,7 +708,6 @@ function mapProjection(
   const inclusion = includes || (!excludes && idKey !== undefined && application[idKey] === 1)
   if (!inclusion && idKey && application[idKey] === 1) delete mapped._id
   return {
-    application,
     stored: mapped,
     selectedFields: projectedFields(fields, application, inclusion),
   }
@@ -1460,20 +1453,14 @@ export function createBoundCollection<S extends FieldShape>(
         )
       if (!plainRecord(filter))
         inputError("filter", "invalidFilter", "plain object", actualKind(filter))
-      const { session, projection, mappedProjection, selectedFields } = validateReadOptions(
-        options,
-        fields,
-        "findOne",
-      )
+      const { driverOptions, selectedFields } = validateReadOptions(options, fields, "findOne")
       const mappedFilter = mapFilter(fields, filter, "findOne", false)
       const raw = await native.findOne(mappedFilter, {
-        ...(session ? { session } : {}),
-        ...(mappedProjection ? { projection: mappedProjection } : {}),
+        ...driverOptions,
         ...bsonReadOptions,
       })
       if (raw === null) return null
-      if (!projection) return validateStoredDocument(fields, raw, "findOne", "result")
-      return validateStoredDocument(selectedFields!, raw, "findOne", "result") as DocumentOf<S>
+      return validateStoredDocument(selectedFields, raw, "findOne", "result") as DocumentOf<S>
     },
     find(filter?: Filter<S>, options?: OperationOptions<S>): FindQuery<S> {
       if (arguments.length > 2) {
@@ -1496,19 +1483,13 @@ export function createBoundCollection<S extends FieldShape>(
           undefined,
           "find",
         )
-      const {
-        session,
-        mappedProjection,
-        selectedFields: projectedShape,
-      } = validateReadOptions(options, fields, "find")
+      const { driverOptions, selectedFields } = validateReadOptions(options, fields, "find")
       const mappedFilter = mapFilter(fields, providedFilter, "find", true)
       const makeCursor = (): FindCursor =>
         native.find(mappedFilter, {
-          ...(session ? { session } : {}),
-          ...(mappedProjection ? { projection: mappedProjection } : {}),
+          ...driverOptions,
           ...bsonReadOptions,
         })
-      const selectedFields = projectedShape ?? fields
 
       const validatedRows = async function* (): AsyncIterableIterator<DocumentOf<S>> {
         const cursor = makeCursor()

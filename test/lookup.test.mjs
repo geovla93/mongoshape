@@ -2659,6 +2659,15 @@ describe("installed application on a replica set", () => {
         api.MongoShapeValidationError,
       )
     }
+    const mappedBadFlag = await validationError(
+      bound.findOne({}, { projection: { customerId: 2 } }),
+    )
+    expect(mappedBadFlag).toMatchObject({
+      path: "projection.customerId",
+      reason: "invalidProjection",
+      actual: "number",
+      storedPath: "customer_id",
+    })
     const unknownProjection = await validationError(
       bound.findOne({}, { projection: { unknownField: 1 } }),
     )

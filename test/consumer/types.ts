@@ -24,6 +24,7 @@ const orders = collection("orders", {
 })
 declare const nativeDb: Db
 const db = mongoshape(nativeDb, { schema: { shopOrders: orders } })
+declare const readSession: ClientSession
 const schemaKeys: Equal<keyof typeof db, "shopOrders"> = true
 void schemaKeys
 // @ts-expect-error Only the bound schema key is present.
@@ -34,6 +35,23 @@ type Equal<A, B> =
   (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false
 const exact: Equal<typeof row, Expected | null> = true
 void exact
+const fullFindWithEmptyOptions = db.shopOrders.find({}, {}).toArray()
+const fullFindEmptyOptionsExact: Equal<Awaited<typeof fullFindWithEmptyOptions>, Expected[]> = true
+void fullFindEmptyOptionsExact
+const fullFindOneWithEmptyOptions = await db.shopOrders.findOne({}, {})
+const fullFindOneEmptyOptionsExact: Equal<typeof fullFindOneWithEmptyOptions, Expected | null> =
+  true
+void fullFindOneEmptyOptionsExact
+const fullFindWithSession = db.shopOrders.find({}, { session: readSession }).toArray()
+const fullFindSessionExact: Equal<Awaited<typeof fullFindWithSession>, Expected[]> = true
+void fullFindSessionExact
+const fullFindOneWithSession = await db.shopOrders.findOne({}, { session: readSession })
+const fullFindOneSessionExact: Equal<typeof fullFindOneWithSession, Expected | null> = true
+void fullFindOneSessionExact
+void db.shopOrders.insertOne({ customerId: "c1", amount: 1 }, {})
+void db.shopOrders.insertOne({ customerId: "c1", amount: 1 }, { session: readSession })
+// @ts-expect-error Insert input still requires the declared non-default fields.
+void db.shopOrders.insertOne({}, {})
 const customerProjection = { id: 0, customerId: 1 } as const
 const projectedCustomers = db.shopOrders.find({}, { projection: customerProjection }).toArray()
 type ProjectedCustomerRows = Awaited<typeof projectedCustomers>
@@ -99,6 +117,12 @@ void db.shopOrders.find({}, mixedReadChoices(dynamicReadChoice))
 const widenedProjection = { customerId: 1 as number }
 // @ts-expect-error Projection flags must stay literal 0 or 1.
 void db.shopOrders.find({}, { projection: widenedProjection })
+declare const optionalProjectionFlag: { id: 0; customerId?: 1 }
+// @ts-expect-error A possibly absent projection flag cannot infer a safe selected shape.
+void db.shopOrders.find({}, { projection: optionalProjectionFlag })
+declare const widenedIdProjection: { id: 0 | 1; customerId: 1 }
+// @ts-expect-error A widened ID flag cannot imply that the ID is present.
+void db.shopOrders.find({}, { projection: widenedIdProjection })
 // @ts-expect-error Extra projection keys are rejected.
 void db.shopOrders.find({}, { projection: { customerId: 1, typo: 1 } })
 // @ts-expect-error Mixed inclusion and exclusion modes are rejected.
