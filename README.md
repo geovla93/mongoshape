@@ -164,6 +164,22 @@ On insert, the omitted status becomes `"open"`, shipping becomes `null`, and bil
 
 ## Build and test the package
 
+## Store arrays of values and documents
+
+Array and element rules are independent. `tags` below can be omitted, set to `null`, be empty, or contain nullable string elements. Embedded address arrays keep mapped field names and apply defaults independently to each non-null element.
+
+```ts
+import { array, collection, object, objectId, string } from "mongoshape"
+
+const orders = collection("orders", {
+  id: objectId("_id"),
+  tags: array(string().nullable()).nullable().optional(),
+  addresses: array(object({ postalCode: string("postal_code"), country: string().default("US") })).nullable(),
+})
+```
+
+On insert, `tags` preserves omission, `null`, `[]` and values such as `[null, "sale"]`. Every address requires `postalCode`; omitted `country` defaults to `"US"` for that element. Reads map `postal_code` back to `postalCode` and discard undeclared fields recursively.
+
 Use the pnpm version pinned in `package.json` and run `pnpm install --frozen-lockfile` in the checkout. Use `pnpm typecheck` to check the source without emitting files. `pnpm build` runs that check and bundles the ESM entry point and declarations with tsdown. MongoDB stays external so the application supplies the driver.
 
 Run the Vitest suite with `MONGODB_URI` pointing to an isolated MongoDB replica set.

@@ -14,6 +14,7 @@ import {
   binary,
   uuid,
   object,
+  array,
 } from "mongoshape"
 
 const orders = collection("orders", {
@@ -230,6 +231,37 @@ const addressedSelectExact: Equal<AddressedSelect, {
   shipping?: { postalCode: string } | null; billing: { postalCode: string }
 }> = true
 void addressedSelectExact
+const arrayOrders = collection("array-orders", {
+  id: objectId("_id"),
+  tags: array(string().nullable()).nullable().optional(),
+  strictTags: array(string()).nullable(),
+  nonNullTags: array(string().nullable()).optional(),
+  addresses: array(object({ postalCode: string("postal_code"), country: string().default("US") })).nullable(),
+})
+type ArrayInput = InferCollectionInput<typeof arrayOrders>
+const arrayInput: ArrayInput = { addresses: [{ postalCode: "10100" }], tags: [null], strictTags: null, nonNullTags: [] }
+void arrayInput
+type ArrayInputAddress = NonNullable<ArrayInput["addresses"]>[number]
+const inputCountryOptional: Equal<{} extends Pick<ArrayInputAddress, "country"> ? true : false, true> = true
+void inputCountryOptional
+type ArraySelect = InferCollectionSelect<typeof arrayOrders>
+type ArrayAddress = NonNullable<ArraySelect["addresses"]>[number]
+const countryIsNotAny: Equal<IsAny<ArrayAddress["country"]>, false> = true
+void countryIsNotAny
+const arraySelectExact: Equal<ArraySelect, { id: ObjectId; tags?: (string | null)[] | null; strictTags: string[] | null; nonNullTags?: (string | null)[]; addresses: { postalCode: string; country: string }[] | null }> = true
+void arraySelectExact
+const nullableElement: ArrayInput = { addresses: [], tags: [null, "sale"] }
+const nullTags: ArrayInput = { addresses: [], strictTags: null, tags: null }
+void nullableElement; void nullTags
+// @ts-expect-error Elements remain non-nullable when only the array is nullable.
+const invalidElement: ArrayInput = { addresses: [], strictTags: [null] }
+void invalidElement
+// @ts-expect-error The array remains non-nullable when only its elements are nullable.
+const invalidArray: ArrayInput = { addresses: [], nonNullTags: null }
+void invalidArray
+// @ts-expect-error The nested element type is not any.
+const badAddress: ArrayInput = { addresses: [{ postalCode: 42 }], tags: [] }
+void badAddress
 const nestedDefaults = collection("nested-defaults", {
   id: objectId("_id"),
   shipping: object({ postalCode: string("postal_code"), country: string().default("US") }),

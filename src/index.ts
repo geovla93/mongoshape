@@ -2,6 +2,7 @@ import type { Db } from "mongodb"
 import { createBoundCollection, type Bound } from "./bound-collection.js"
 import {
   createField,
+  createArrayField,
   isField,
   type FieldKind,
   Field,
@@ -73,6 +74,13 @@ function validateFieldMap(fields: Shape): void {
   }
 }
 export const string = constructor("string")
+export function array<const E extends Field<any, any, any, any, any, any, any, any>>(element: E): Field<"array", undefined, import("./field-model.js").ArrayItem<E>[], false, false, false, undefined, E>
+export function array<const N extends string, const E extends Field<any, any, any, any, any, any, any, any>>(storedName: N & ValidCollectionName<N>, element: E): Field<"array", N, import("./field-model.js").ArrayItem<E>[], false, false, false, undefined, E>
+export function array(first: string | Field, second?: Field): Field<any, any, any, any, any, any, any, any> {
+  const element = typeof first === "string" ? second : first
+  if (!isField(element)) throw new TypeError("array requires an element field definition")
+  return createArrayField(element, typeof first === "string" ? first : undefined)
+}
 export const number = constructor("number")
 export const objectId = constructor("objectId")
 export const boolean = constructor("boolean")

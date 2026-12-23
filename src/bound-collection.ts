@@ -119,6 +119,20 @@ const plainRecord = (value: unknown): value is Record<string, unknown> => {
   return prototype === Object.prototype || prototype === null
 }
 const ownKeys = (value: object): (string | symbol)[] => Reflect.ownKeys(value)
+function arrayItems(value: unknown[], operation: string, phase: "input" | "default" | "result", path: string, storedPath: string): unknown[] {
+  const keys = ownKeys(value)
+  if (keys.some(key => typeof key !== "string" || (key !== "length" && (!/^(0|[1-9]\d*)$/.test(key) || Number(key) >= value.length)))) {
+    throw new MongoShapeValidationError({ operation, phase, path, reason: "invalidArray", expected: "dense array without extra properties", actual: "array" })
+  }
+  const items: unknown[] = []
+  for (let index = 0; index < value.length; index++) {
+    if (!Object.hasOwn(value, index)) throw new MongoShapeValidationError({ operation, phase, path: `${path}.${index}`, storedPath: `${storedPath}.${index}`, reason: "sparseArray", expected: "array element", actual: "missing" })
+    const descriptor = Object.getOwnPropertyDescriptor(value, String(index))
+    if (!descriptor || !("value" in descriptor)) throw new MongoShapeValidationError({ operation, phase, path: `${path}.${index}`, storedPath: `${storedPath}.${index}`, reason: "invalidArrayElement", expected: "data property", actual: "accessor" })
+    items.push(descriptor.value)
+  }
+  return items
+}
 const ownDataSnapshot = (
   value: Record<string, unknown>,
   operation: string,
@@ -218,6 +232,16 @@ function validateFieldValue(
   operation: string,
   phase: "input" | "result",
 ): unknown {
+  if (field.kind === "array" && field.element) {
+    if (!Array.isArray(value)) throw typeMismatch(operation, phase, key, stored, "array", actualKind(value))
+    const element = field.element
+    return arrayItems(value, operation, phase, key, stored).map((item, index) => {
+      const itemPath = `${key}.${index}`
+      const itemStored = `${stored}.${index}`
+      if (item === null && element.isNullable) return null
+      return validateFieldValue(element as FieldShape[string], item, itemPath, itemStored, operation, phase)
+    })
+  }
   if (field.kind === "object" && field.children) {
     if (!plainRecord(value)) throw typeMismatch(operation, phase, key, stored, "object", actualKind(value))
     return validateStoredDocument(field.children, value, operation, phase, key, stored)
@@ -277,6 +301,19 @@ function preflightDocument(
     if (field.kind === "object" && field.children) {
       if (!plainRecord(value)) throw typeMismatch(operation, phase, path, storedPath, "object", actualKind(value))
       copy[key] = preflightDocument(field.children, value, operation, phase, path, storedPath)
+      continue
+    }
+    if (field.kind === "array" && field.element) {
+      if (!Array.isArray(value)) throw typeMismatch(operation, phase, path, storedPath, "array", actualKind(value))
+      const items = arrayItems(value, operation, phase, path, storedPath).map((item, index) => {
+        if (item === null && field.element?.isNullable) return null
+        if (field.element?.kind === "object" && field.element.children) {
+          if (!plainRecord(item)) throw typeMismatch(operation, phase, `${path}.${index}`, `${storedPath}.${index}`, "object", actualKind(item))
+          return preflightDocument(field.element.children, item, operation, phase, `${path}.${index}`, `${storedPath}.${index}`)
+        }
+        return validateFieldValue(field.element as FieldShape[string], item, `${path}.${index}`, `${storedPath}.${index}`, operation, phase === "default" ? "input" : phase)
+      })
+      copy[key] = items
       continue
     }
     if (!matchesField(field.kind, value, field.choices)) {
@@ -362,6 +399,13 @@ function prepareDocument(
     if (value === null) output[stored] = null
     else if (field.kind === "object" && field.children && plainRecord(value)) {
       output[stored] = prepareDocument(field.children, value, operation, path, storedPath)
+    }
+    else if (field.kind === "array" && field.element && Array.isArray(value)) {
+      output[stored] = value.map((item, index) => {
+        if (item === null) return null
+        if (field.element?.kind === "object" && field.element.children && plainRecord(item)) return prepareDocument(field.element.children, item, operation, `${path}.${index}`, `${storedPath}.${index}`)
+        return item
+      })
     }
     else output[stored] = value
   }

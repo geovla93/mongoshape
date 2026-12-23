@@ -123,6 +123,67 @@ describe("installed application on a replica set", () => {
 
   afterEach(() => vi.restoreAllMocks())
 
+  it("round-trips optional nullable arrays and mapped embedded document arrays", async () => {
+    const definition = api.collection("array-orders", {
+      id: api.objectId("_id"),
+      tags: api.array(api.string().nullable()).nullable().optional(),
+      addresses: api.array(api.object({ postalCode: api.string("postal_code"), country: api.string().default("US") }).nullable()).nullable(),
+    })
+    const bound = api.mongoshape(first, { schema: { arrayOrders: definition } }).arrayOrders
+    const input = [
+      { tags: ["sale", null], addresses: [{ postalCode: "10100" }, null] },
+      { tags: null, addresses: [] },
+      { tags: [], addresses: null },
+      { addresses: [] },
+    ]
+    const ids = await Promise.all(input.map(value => bound.insertOne(value)))
+    expect(input[0].addresses[0]).toEqual({ postalCode: "10100" })
+    const rows = await Promise.all(ids.map(id => bound.findOne({ id })))
+    expect(rows[0]).toMatchObject({ tags: ["sale", null], addresses: [{ postalCode: "10100", country: "US" }, null] })
+    expect(rows[1]).toMatchObject({ tags: null, addresses: [] })
+    expect(rows[2]).toMatchObject({ tags: [], addresses: null })
+    expect(rows[3]).not.toHaveProperty("tags")
+    const stored = await first.collection("array-orders").findOne({ _id: ids[0] })
+    expect(stored.addresses).toEqual([{ postal_code: "10100", country: "US" }, null])
+    const rawId = new api.ObjectId()
+    await first.collection("array-orders").insertOne({ _id: rawId, addresses: [{ postal_code: "20000", country: "GB", hidden: true, deeper: { secret: true } }], hidden: true })
+    const clean = await bound.findOne({ id: rawId })
+    expect(clean).toEqual({ id: rawId, addresses: [{ postalCode: "20000", country: "GB" }] })
+  })
+
+  it("rejects malformed returned array elements with matching application and stored paths", async () => {
+    const definition = api.collection("malformed-array-orders", {
+      id: api.objectId("_id"),
+      addresses: api.array("address_list", api.object({ postalCode: api.string("postal_code"), country: api.string() })),
+    })
+    const bound = api.mongoshape(first, { schema: { malformedArrayOrders: definition } }).malformedArrayOrders
+    const id = new api.ObjectId()
+    await first.collection("malformed-array-orders").insertOne({ _id: id, address_list: [{ postal_code: "10100", country: "US" }, { postal_code: 42, country: "GB" }] })
+    await expect(bound.findOne({ id })).rejects.toMatchObject({
+      operation: "findOne", phase: "result", path: "addresses.1.postalCode", storedPath: "address_list.1.postal_code",
+      reason: "typeMismatch", expected: "string", actual: "number",
+    })
+    const error = await bound.findOne({ id }).catch(value => value)
+    expect(error.message).not.toContain("42")
+  })
+
+  it("rejects invalid array structures before defaults or driver calls", async () => {
+    let defaults = 0
+    const definition = api.collection("array-inputs", {
+      id: api.objectId("_id"),
+      tags: api.array(api.string().nullable()).optional(),
+      fixed: api.array(api.string()).default(() => { defaults++; return ["ok"] }),
+    })
+    const insertOne = vi.spyOn(api.Collection.prototype, "insertOne")
+    const bound = api.mongoshape(first, { schema: { arrayInputs: definition } }).arrayInputs
+    const sparse = new Array(2); sparse[1] = "x"
+    for (const tags of [[undefined], sparse, Object.assign(["ok"], { hidden: true })]) {
+      await expect(bound.insertOne({ tags })).rejects.toBeInstanceOf(api.MongoShapeValidationError)
+    }
+    expect(defaults).toBe(0)
+    expect(insertOne).not.toHaveBeenCalled()
+  })
+
   it("compiles the strict TypeScript fixtures and runs the emitted lookup in Node", () => {
     app.runLookup()
   }, 60_000)
