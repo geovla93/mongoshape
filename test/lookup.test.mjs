@@ -74,21 +74,26 @@ it("offers each aggregation row shape and diagnoses a discarded field at its use
   const ts = consumerRequire("typescript")
   const fileName = join(app.consumerDirectory, "aggregation-editor-probe.ts")
   const source = [
-    'import { collection, objectId, string, number, oneOf, mongoshape } from "mongoshape"',
+    'import { collection, object, objectId, string, number, oneOf, mongoshape } from "mongoshape"',
     'import type { Db } from "mongodb"',
-    'const definition = collection("orders", { id: objectId("_id"), customerId: string("customer_id"), amount: number(), status: oneOf(["open", "paid"]) })',
+    'const definition = collection("orders", { id: objectId("_id"), customerId: string("customer_id"), amount: number(), status: oneOf(["open", "paid"]), shipping: object("shipping_address", { postalCode: string("postal_code") }).optional() })',
     "declare const native: Db",
     "const bound = mongoshape(native, { schema: { orders: definition } }).orders",
     'const totals = bound.aggregate().match({ status: "paid" }).group({ _id: "$customerId", total: { $sum: "$amount" } })',
     'const summary = totals.group({ _id: null, sum: { $sum: "$total" }, customers: { $count: {} } })',
     'const renamed = totals.project({ _id: 0, customerId: "$_id" })',
+    'const destination = bound.aggregate().project({ id: 0, destination: "$shipping" })',
+    "const repeatedDestination = destination.project({ destination: 1 })",
     "bound.aggregate().match({  })",
     "totals.match({  })",
     "summary.match({  })",
     "renamed.match({  })",
+    "repeatedDestination.match({  })",
     'totals.match({ status: "paid" })',
     'summary.match({ status: "paid" })',
     "renamed.match({ total: 1 })",
+    'repeatedDestination.match({ "destination.postalCode": "10558" })',
+    'repeatedDestination.match({ "destination.postalCodeTypo": "10558" })',
   ].join("\n")
   await writeFile(fileName, source)
   try {
@@ -134,6 +139,15 @@ it("offers each aggregation row shape and diagnoses a discarded field at its use
     expect(renamedCompletions).toContain("customerId")
     expect(renamedCompletions).not.toContain("total")
     expect(renamedCompletions).not.toContain("status")
+    const destinationPosition =
+      source.indexOf("repeatedDestination.match({  })") + "repeatedDestination.match({  ".length
+    const destinationCompletions =
+      languageService
+        .getCompletionsAtPosition(fileName, destinationPosition, {})
+        ?.entries.map((entry) => entry.name) ?? []
+    expect(destinationCompletions).toContain("destination")
+    expect(destinationCompletions).not.toContain("shipping")
+    expect(destinationCompletions).not.toContain("status")
     const sourcePosition =
       source.indexOf("bound.aggregate().match({  })") + "bound.aggregate().match({  ".length
     const sourceCompletions =
@@ -146,11 +160,12 @@ it("offers each aggregation row shape and diagnoses a discarded field at its use
 
     const program = ts.createProgram([fileName], parsed.options)
     const diagnostics = ts.getPreEmitDiagnostics(program)
-    expect(diagnostics).toHaveLength(3)
+    expect(diagnostics).toHaveLength(4)
     expect(diagnostics.map(({ start }) => start)).toEqual([
-      source.indexOf('status: "paid"', source.indexOf("totals.match({ status")) - 2,
-      source.indexOf('status: "paid"', source.indexOf("summary.match({ status")) - 2,
-      source.indexOf("total: 1", source.indexOf("renamed.match({ total")) - 2,
+      source.indexOf('status: "paid"', source.indexOf("totals.match({ status")),
+      source.indexOf('status: "paid"', source.indexOf("summary.match({ status")),
+      source.indexOf("total: 1", source.indexOf("renamed.match({ total")),
+      source.indexOf('"destination.postalCodeTypo":'),
     ])
   } finally {
     await rm(fileName, { force: true })

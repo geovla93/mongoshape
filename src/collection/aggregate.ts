@@ -390,7 +390,11 @@ type LogicalFilterPaths<F> =
       : never)
 type FilterPaths<F> = F extends object ? DirectFilterKeys<F> | LogicalFilterPaths<F> : never
 type FilterPathsEveryBranch<S extends FieldShape, F> =
-  Exclude<FilterPaths<F>, PipelinePathEveryBranch<S>> extends never ? unknown : never
+  IsUnion<S> extends true
+    ? Exclude<FilterPaths<F>, PipelinePathEveryBranch<S>> extends never
+      ? unknown
+      : never
+    : unknown
 type GroupBranchValid<S extends FieldShape, A> =
   GroupArgumentValid<S, A> extends never ? false : true
 type GroupEveryBranch<S extends FieldShape, A> = false extends (
