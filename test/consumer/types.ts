@@ -238,6 +238,28 @@ const arrayOrders = collection("array-orders", {
   nonNullTags: array(string().nullable()).optional(),
   addresses: array(object({ postalCode: string("postal_code"), country: string().default("US") })).nullable(),
 })
+const defaultAddressArray = collection("default-address-array", {
+  id: objectId("_id"),
+  addresses: array("address_list", object({
+    postalCode: string("postal_code"),
+    country: string().default("US"),
+  }).nullable()).default([{ postalCode: "10100" }, null]),
+})
+type DefaultAddressInput = InferCollectionInput<typeof defaultAddressArray>
+type DefaultAddressSelect = InferCollectionSelect<typeof defaultAddressArray>
+const defaultAddressInputExact: Equal<DefaultAddressInput, { id?: ObjectId; addresses?: ({ postalCode: string; country?: string } | null)[] }> = true
+const defaultAddressSelectExact: Equal<DefaultAddressSelect, { id: ObjectId; addresses: ({ postalCode: string; country: string } | null)[] }> = true
+void defaultAddressInputExact
+void defaultAddressSelectExact
+type DefaultAddressElementInput = NonNullable<DefaultAddressInput["addresses"]>[number]
+type DefaultAddressElementRead = DefaultAddressSelect["addresses"][number]
+const inputAddressIsNotAny: Equal<IsAny<NonNullable<DefaultAddressElementInput>["postalCode"]>, false> = true
+const readAddressIsNotAny: Equal<IsAny<NonNullable<DefaultAddressElementRead>["country"]>, false> = true
+void inputAddressIsNotAny
+void readAddressIsNotAny
+const exactAddressElement = { postalCode: "10100", extra: true }
+// @ts-expect-error Saved array elements reject nested extra keys.
+void mongoshape(nativeDb, { schema: { defaultAddressArray } }).defaultAddressArray.insertOne({ addresses: [exactAddressElement] })
 type ArrayInput = InferCollectionInput<typeof arrayOrders>
 const arrayInput: ArrayInput = { addresses: [{ postalCode: "10100" }], tags: [null], strictTags: null, nonNullTags: [] }
 void arrayInput

@@ -10,6 +10,8 @@ import {
   type DocumentOf,
   type RootKey,
   type InsertDocument,
+  type ArrayItem,
+  type FieldDefinition,
 } from "./field-model.js"
 export { MongoShapeValidationError } from "./bound-collection.js"
 
@@ -74,9 +76,9 @@ function validateFieldMap(fields: Shape): void {
   }
 }
 export const string = constructor("string")
-export function array<const E extends Field<any, any, any, any, any, any, any, any>>(element: E): Field<"array", undefined, import("./field-model.js").ArrayItem<E>[], false, false, false, undefined, E>
-export function array<const N extends string, const E extends Field<any, any, any, any, any, any, any, any>>(storedName: N & ValidCollectionName<N>, element: E): Field<"array", N, import("./field-model.js").ArrayItem<E>[], false, false, false, undefined, E>
-export function array(first: string | Field, second?: Field): Field<any, any, any, any, any, any, any, any> {
+export function array<const E extends FieldDefinition>(element: E): Field<"array", undefined, ArrayItem<E>[], false, false, false, undefined, E>
+export function array<const N extends string, const E extends FieldDefinition>(storedName: N & ValidCollectionName<N>, element: E): Field<"array", N, ArrayItem<E>[], false, false, false, undefined, E>
+export function array(first: string | Field, second?: Field): Field<FieldKind, string | undefined, unknown, boolean, boolean, boolean, FieldShape | undefined, FieldDefinition | undefined> {
   if (typeof first !== "string" && second !== undefined) throw new TypeError("array expects an element field or stored name followed by an element field")
   if (typeof first === "string" && second === undefined) throw new TypeError("array requires an element field definition")
   const element = typeof first === "string" ? second : first

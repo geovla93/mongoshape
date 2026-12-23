@@ -23,11 +23,15 @@ type KeysOfUnion<T> = T extends unknown ? keyof T : never
 type Exact<T, Allowed> = T &
   Record<Exclude<KeysOfUnion<T>, keyof Allowed>, never> &
   (NonNullable<T> extends Record<string, unknown>
-    ? { [K in keyof T & keyof Allowed]?: NonNullable<T[K]> extends Record<string, unknown>
-        ? NonNullable<Allowed[K]> extends Record<string, unknown>
-          ? Exact<NonNullable<T[K]>, NonNullable<Allowed[K]>> | Extract<T[K], null | undefined>
+    ? { [K in keyof T & keyof Allowed]?: NonNullable<T[K]> extends readonly (infer Item)[]
+        ? NonNullable<Allowed[K]> extends readonly (infer AllowedItem)[]
+          ? Exact<Item, AllowedItem>[] | Extract<T[K], null | undefined>
           : T[K]
-        : T[K] }
+        : NonNullable<T[K]> extends Record<string, unknown>
+          ? NonNullable<Allowed[K]> extends Record<string, unknown>
+            ? Exact<NonNullable<T[K]>, NonNullable<Allowed[K]>> | Extract<T[K], null | undefined>
+            : T[K]
+          : T[K] }
     : unknown)
 type ExactOptions<Args extends [] | [OperationOptions]> = Args extends []
   ? []

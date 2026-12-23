@@ -25,6 +25,7 @@ export type FieldValue = {
   uuid: UUID
   oneOf: string
 }
+export type FieldDefinition = Field<FieldKind, string | undefined, unknown, boolean, boolean, boolean, FieldShape | undefined, FieldDefinition | undefined>
 const fieldBrand = Symbol("field")
 const valueType = Symbol("field value type")
 export class Field<
@@ -35,7 +36,7 @@ export class Field<
   Nullable extends boolean = false,
   HasDefault extends boolean = false,
   Children extends FieldShape | undefined = undefined,
-  Element extends Field<any, any, any, any, any, any, any, any> | undefined = undefined,
+  Element extends FieldDefinition | undefined = undefined,
 > {
   private readonly [fieldBrand] = true
   declare readonly [valueType]: Value
@@ -69,7 +70,7 @@ export class Field<
     return new Field(this.kind, this.storedName, this.choices, this.children, this.element, this.isOptional, true, this.hasDefault, this.defaultValue)
   }
   default<
-    D extends FieldInsertValue<K, Value, Children> | (Nullable extends true ? null : never),
+    D extends FieldInsertValue<K, Value, Children, Element> | (Nullable extends true ? null : never),
   >(
     value: D | (() => D),
   ): Field<K, Stored, Value, Optional, Nullable, true, Children, Element> {
@@ -83,9 +84,9 @@ export function createField<K extends FieldKind, Stored extends string | undefin
 ): Field<K, Stored> {
   return new Field(kind, storedName, choices)
 }
-export type ArrayItem<F extends Field<any, any, any, any, any, any, any>> = FieldValueOf<F> | (F extends { readonly isNullable: true } ? null : never)
-export type ArrayValue<E extends Field<any, any, any, any, any, any, any>> = ArrayItem<E>[]
-export function createArrayField<E extends Field<any, any, any, any, any, any, any, any>, Stored extends string | undefined = undefined>(element: E, storedName?: Stored): Field<"array", Stored, ArrayValue<E>, false, false, false, undefined, E> {
+export type ArrayItem<F extends FieldDefinition> = FieldValueOf<F> | (F extends { readonly isNullable: true } ? null : never)
+export type ArrayValue<E extends FieldDefinition> = ArrayItem<E>[]
+export function createArrayField<E extends FieldDefinition, Stored extends string | undefined = undefined>(element: E, storedName?: Stored): Field<"array", Stored, ArrayValue<E>, false, false, false, undefined, E> {
   return new Field("array", storedName, undefined, undefined, element) as Field<"array", Stored, ArrayValue<E>, false, false, false, undefined, E>
 }
 export function isField(value: unknown): value is Field {
@@ -95,20 +96,22 @@ export function isField(value: unknown): value is Field {
 // default generic arguments on Field useful for newly constructed fields, but
 // do not constrain a declared shape to those defaults.
 export interface FieldShape {
-  readonly [key: string]: Field<FieldKind, string | undefined, unknown, boolean, boolean, boolean, FieldShape | undefined, any>
+  readonly [key: string]: FieldDefinition
 }
 export type FieldValueOf<F> = F extends { readonly [valueType]: infer Value } ? Value : never
-type FieldInsertValue<K, Value, Children> = K extends "object"
+type FieldInsertValue<K, Value, Children, Element> = K extends "object"
   ? NonNullable<Children> extends FieldShape ? InsertDocument<NonNullable<Children>, false> : Value
-  : Value
+  : K extends "array"
+    ? NonNullable<Element> extends FieldDefinition ? InsertValueOf<NonNullable<Element>>[] : Value
+    : Value
 type IsOptional<F> = F extends { readonly isOptional: infer O } ? O : false
 type IsNullable<F> = F extends { readonly isNullable: infer N } ? N : false
 type HasInsertDefault<F> = F extends { readonly hasDefault: infer D } ? D : false
 type FullValue<F> = FieldValueOf<F> | (IsNullable<F> extends true ? null : never)
 export type InsertValueOf<F> = F extends { readonly kind: "object"; readonly children?: infer C }
-  ? NonNullable<C> extends FieldShape ? InsertDocument<NonNullable<C>, false> : FieldValueOf<F>
-  : F extends Field<"array", any, any, any, any, any, any, infer E>
-    ? E extends Field<any, any, any, any, any, any, any, any>
+  ? NonNullable<C> extends FieldShape ? InsertDocument<NonNullable<C>, false> | (IsNullable<F> extends true ? null : never) : FieldValueOf<F>
+  : F extends Field<"array", string | undefined, unknown, boolean, boolean, boolean, FieldShape | undefined, infer E>
+    ? E extends FieldDefinition
       ? (InsertValueOf<E> | (IsNullable<E> extends true ? null : never))[]
       : FieldValueOf<F>
   : FieldValueOf<F>
