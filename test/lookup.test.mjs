@@ -3649,6 +3649,317 @@ describe("installed application on a replica set", () => {
     })
   })
 
+  it("maps selected payment changes, preserves unrelated data and reports update counts", async () => {
+    let defaultCalls = 0
+    const definition = api.collection("partial_updates", {
+      id: api.objectId("_id"),
+      customerId: api.string("customer_id"),
+      amount: api.number(),
+      status: api.oneOf(["open", "paid"]),
+      note: api
+        .string()
+        .optional()
+        .default(() => {
+          defaultCalls++
+          return "new"
+        }),
+      shipping: api.object({
+        postalCode: api.string("postal_code"),
+        revision: api.number(),
+        label: api.string().optional(),
+      }),
+      maybeShipping: api.object({ label: api.string() }).nullable(),
+      optionalShipping: api.object({ label: api.string() }).optional(),
+      tags: api.array(api.string()),
+    })
+    const native = first.collection("partial_updates")
+    const ids = [new api.ObjectId(), new api.ObjectId(), new api.ObjectId()]
+    await native.insertMany(
+      ids.map((_id, index) => ({
+        _id,
+        customer_id: `c${index}`,
+        amount: 10 + index,
+        status: index === 0 ? "paid" : "open",
+        note: "preserve",
+        shipping: { postal_code: "10558", revision: 0, label: "remove", extra: "keep" },
+        maybeShipping: null,
+        tags: ["old"],
+        untouched: "keep",
+      })),
+    )
+    const bound = api.mongoshape(first, { schema: { orders: definition } }).orders
+    const updateOneSpy = vi.spyOn(api.Collection.prototype, "updateOne")
+    const updateManySpy = vi.spyOn(api.Collection.prototype, "updateMany")
+    findOne.mockClear()
+    const findSpy = vi.spyOn(api.Collection.prototype, "find")
+    expect(await bound.updateOne({ customerId: "c1" }, { $set: { status: "paid" } })).toStrictEqual(
+      {
+        matchedCount: 1,
+        modifiedCount: 1,
+      },
+    )
+    expect(await bound.updateOne({ id: ids[0] }, { $set: { status: "paid" } })).toStrictEqual({
+      matchedCount: 1,
+      modifiedCount: 0,
+    })
+    expect(
+      await bound.updateOne({ id: new api.ObjectId() }, { $set: { status: "paid" } }),
+    ).toStrictEqual({
+      matchedCount: 0,
+      modifiedCount: 0,
+    })
+    expect(
+      await bound.updateMany({}, { $set: { status: "paid" }, $inc: { amount: 1 } }),
+    ).toStrictEqual({
+      matchedCount: 3,
+      modifiedCount: 3,
+    })
+    expect(
+      await bound.updateOne({ id: ids[1] }, { $set: { "shipping.postalCode": "10001" } }),
+    ).toStrictEqual({
+      matchedCount: 1,
+      modifiedCount: 1,
+    })
+    expect(
+      await bound.updateOne(
+        { id: ids[1] },
+        { $inc: { "shipping.revision": 1 }, $unset: { "shipping.label": 1 } },
+      ),
+    ).toStrictEqual({
+      matchedCount: 1,
+      modifiedCount: 1,
+    })
+    expect(
+      await bound.updateOne(
+        { id: ids[1] },
+        { $set: { shipping: { postalCode: "10002", revision: 4 } } },
+      ),
+    ).toStrictEqual({
+      matchedCount: 1,
+      modifiedCount: 1,
+    })
+    expect(await bound.updateOne({ id: ids[1] }, { $unset: { note: 1 } })).toStrictEqual({
+      matchedCount: 1,
+      modifiedCount: 1,
+    })
+    expect(findOne).not.toHaveBeenCalled()
+    expect(findSpy).not.toHaveBeenCalled()
+    const saved = await native.findOne({ _id: ids[1] })
+    expect(saved).toMatchObject({
+      _id: ids[1],
+      customer_id: "c1",
+      amount: 12,
+      status: "paid",
+      shipping: { postal_code: "10002", revision: 4 },
+      tags: ["old"],
+      untouched: "keep",
+    })
+    expect(saved).not.toHaveProperty("note")
+    expect(updateOneSpy).toHaveBeenCalledTimes(7)
+    expect(defaultCalls).toBe(0)
+    expect(updateManySpy).toHaveBeenCalledTimes(1)
+    expect((await native.find({ _id: { $in: ids } }).toArray()).map((row) => row._id)).toEqual(ids)
+    const commandsForUpdates = commands.filter((event) => event.commandName === "update")
+    expect(
+      commandsForUpdates.some((event) => JSON.stringify(event.command).includes("customer_id")),
+    ).toBe(true)
+    expect(
+      commandsForUpdates.some((event) =>
+        JSON.stringify(event.command).includes("shipping.postal_code"),
+      ),
+    ).toBe(true)
+    expect(
+      commandsForUpdates.some((event) =>
+        JSON.stringify(event.command).includes("shipping.revision"),
+      ),
+    ).toBe(true)
+
+    const dynamicDefinition = api.collection("partial_updates_dynamic", {
+      id: api.objectId("_id"),
+      customerId: api.string("customer_id"),
+      amount: api.number(),
+      status: api.oneOf(["open", "paid"]),
+      shipping: api.object({ postalCode: api.string("postal_code"), revision: api.number() }),
+      maybeShipping: api.object({ label: api.string() }).nullable(),
+      optionalShipping: api.object({ label: api.string() }).optional(),
+      tags: api.array(api.string()),
+    })
+    const dynamicNative = first.collection("partial_updates_dynamic")
+    const dynamicBound = api.mongoshape(first, { schema: { orders: dynamicDefinition } }).orders
+    const dynamicIds = [new api.ObjectId(), new api.ObjectId(), new api.ObjectId()]
+    await dynamicNative.insertMany(
+      dynamicIds.map((_id, index) => ({
+        _id,
+        customer_id: `dynamic-${index}`,
+        amount: index + 1,
+        status: "open",
+        shipping: { postal_code: "10000", revision: 0 },
+        maybeShipping: null,
+        tags: [],
+      })),
+    )
+    const dynamicFilter = Object.fromEntries([])
+    expect(
+      await dynamicBound.updateMany(dynamicFilter, { $set: { status: "paid" } }),
+    ).toStrictEqual({
+      matchedCount: 3,
+      modifiedCount: 3,
+    })
+    expect(
+      (await dynamicNative.find({ _id: { $in: dynamicIds } }).toArray()).map((row) => row._id),
+    ).toEqual(dynamicIds)
+    expect(
+      (await dynamicNative.find({ _id: { $in: dynamicIds } }).toArray()).every(
+        (row) => row.status === "paid",
+      ),
+    ).toBe(true)
+
+    updateOneSpy.mockClear()
+    updateManySpy.mockClear()
+    const emptyDynamicFilter = Object.fromEntries([])
+    for (const [filter, update] of [
+      [{}, { $set: { status: "paid" } }],
+      [emptyDynamicFilter, { $set: { status: "paid" } }],
+      [{ $and: [{}] }, { $set: { status: "paid" } }],
+      [{ id: ids[0] }, {}],
+      [{ id: ids[0] }, { $set: { "maybeShipping.label": "x" } }],
+      [{ id: ids[0] }, { $set: { "optionalShipping.label": "x" } }],
+      [{ id: ids[0] }, { $set: { "tags.0": "x" } }],
+      [{ id: ids[0] }, { $set: { id: ids[2] } }],
+      [{ id: ids[0] }, { $unset: { customerId: 1 } }],
+      [{ id: ids[0] }, { $inc: { status: 1 } }],
+      [{ id: ids[0] }, { $set: { amount: undefined } }],
+    ]) {
+      await expect(bound.updateOne(filter, update)).rejects.toBeInstanceOf(
+        api.MongoShapeValidationError,
+      )
+    }
+    expect(updateOneSpy).not.toHaveBeenCalled()
+    expect(updateManySpy).not.toHaveBeenCalled()
+  })
+
+  it("shares the caller's session with a direct audit insert and preserves driver failures", async () => {
+    const definition = api.collection("transactional_updates", {
+      id: api.objectId("_id"),
+      status: api.oneOf(["open", "paid"]),
+    })
+    const native = first.collection("transactional_updates")
+    const audit = first.collection("transactional_update_audit")
+    const committedId = new api.ObjectId()
+    const abortedId = new api.ObjectId()
+    await native.insertMany([
+      { _id: committedId, status: "open" },
+      { _id: abortedId, status: "open" },
+    ])
+    const bound = api.mongoshape(first, { schema: { orders: definition } }).orders
+    const updateSpy = vi.spyOn(api.Collection.prototype, "updateOne")
+    const run = async (id, shouldCommit) => {
+      const session = client.startSession()
+      session.startTransaction()
+      try {
+        await bound.updateOne({ id }, { $set: { status: "paid" } }, { session })
+        await audit.insertOne({ orderId: id }, { session })
+        if (shouldCommit) await session.commitTransaction()
+        else await session.abortTransaction()
+      } finally {
+        await session.endSession()
+      }
+    }
+    await run(committedId, true)
+    await run(abortedId, false)
+    expect(await native.findOne({ _id: committedId })).toMatchObject({ status: "paid" })
+    expect(await native.findOne({ _id: abortedId })).toMatchObject({ status: "open" })
+    expect(await audit.countDocuments({ orderId: committedId })).toBe(1)
+    expect(await audit.countDocuments({ orderId: abortedId })).toBe(0)
+    expect(updateSpy.mock.calls.slice(-2).every((call) => call[2]?.session)).toBe(true)
+
+    const driverError = new api.MongoServerError({ message: "controlled update failure", code: 91 })
+    updateSpy.mockRejectedValueOnce(driverError)
+    await expect(bound.updateOne({ id: committedId }, { $set: { status: "open" } })).rejects.toBe(
+      driverError,
+    )
+    updateSpy.mockImplementationOnce(async () => ({
+      acknowledged: false,
+      matchedCount: 0,
+      modifiedCount: 0,
+    }))
+    await expect(
+      bound.updateOne({ id: committedId }, { $set: { status: "open" } }),
+    ).rejects.toMatchObject({
+      operation: "updateOne",
+      phase: "result",
+      reason: "unacknowledged",
+    })
+  })
+
+  it("rejects inherited unacknowledged update concern before contacting the driver", async () => {
+    const unacknowledgedClient = new api.MongoClient(process.env.MONGODB_URI, {
+      writeConcern: { w: 0 },
+    })
+    await unacknowledgedClient.connect()
+    try {
+      const definition = api.collection("unacknowledged_updates", {
+        id: api.objectId("_id"),
+        status: api.string().optional().default("open"),
+      })
+      const bound = api.mongoshape(unacknowledgedClient.db(first.databaseName), {
+        schema: { orders: definition },
+      }).orders
+      const updateOneSpy = vi.spyOn(api.Collection.prototype, "updateOne")
+      const updateManySpy = vi.spyOn(api.Collection.prototype, "updateMany")
+      const oneError = await validationError(bound.updateOne({ id }, { $set: { status: "paid" } }))
+      const manyError = await validationError(bound.updateMany({}, { $set: { status: "paid" } }))
+      expect(oneError).toMatchObject({
+        operation: "updateOne",
+        path: "writeConcern",
+        reason: "unacknowledgedWrite",
+      })
+      expect(manyError).toMatchObject({
+        operation: "updateMany",
+        path: "writeConcern",
+        reason: "unacknowledgedWrite",
+      })
+      expect(updateOneSpy).not.toHaveBeenCalled()
+      expect(updateManySpy).not.toHaveBeenCalled()
+      const acknowledgedDatabase = unacknowledgedClient.db(first.databaseName, {
+        writeConcern: { w: 1 },
+      })
+      const acknowledgedId = new api.ObjectId()
+      await acknowledgedDatabase
+        .collection("unacknowledged_updates")
+        .insertOne({ _id: acknowledgedId, status: "open" })
+      const acknowledgedBound = api.mongoshape(acknowledgedDatabase, {
+        schema: { orders: definition },
+      }).orders
+      expect(
+        await acknowledgedBound.updateOne({ id: acknowledgedId }, { $set: { status: "paid" } }),
+      ).toStrictEqual({
+        matchedCount: 1,
+        modifiedCount: 1,
+      })
+    } finally {
+      await unacknowledgedClient.close()
+    }
+  })
+
+  it("preserves a partial result when an ordered multi-update hits a unique key", async () => {
+    const definition = api.collection("partial_update_failure", {
+      id: api.objectId("_id"),
+      token: api.string(),
+    })
+    const native = first.collection("partial_update_failure")
+    await native.createIndex({ token: 1 }, { unique: true })
+    const ids = [new api.ObjectId(), new api.ObjectId(), new api.ObjectId()]
+    await native.insertMany(ids.map((_id, index) => ({ _id, token: `token-${index}` })))
+    const bound = api.mongoshape(first, { schema: { orders: definition } }).orders
+    await expect(bound.updateMany({}, { $set: { token: "same-token" } })).rejects.toMatchObject({
+      code: 11000,
+    })
+    const rows = await native.find({}).toArray()
+    expect(rows.filter((row) => row.token === "same-token")).toHaveLength(1)
+    expect(rows.filter((row) => row.token !== "same-token")).toHaveLength(2)
+  })
+
   it("propagates the original driver error", async () => {
     const error = new Error("driver failure")
     findOne.mockRejectedValueOnce(error)

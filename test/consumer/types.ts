@@ -22,8 +22,99 @@ const orders = collection("orders", {
   customerId: string("customer_id"),
   amount: number(),
 })
+const paymentOrders = collection("payment-orders", {
+  id: objectId("_id"),
+  customerId: string("customer_id"),
+  status: oneOf(["open", "paid"]),
+})
 declare const nativeDb: Db
 const db = mongoshape(nativeDb, { schema: { shopOrders: orders } })
+const paymentOrdersBound = mongoshape(nativeDb, { schema: { paymentOrders } }).paymentOrders
+const paymentUpdate = paymentOrdersBound.updateOne(
+  { customerId: "c1" },
+  { $set: { status: "paid" } },
+)
+const updateResultExact: Equal<
+  Awaited<typeof paymentUpdate>,
+  { matchedCount: number; modifiedCount: number }
+> = true
+void updateResultExact
+void paymentOrdersBound.updateOne({ customerId: "c1" }, { $set: { status: "paid" } })
+void paymentOrdersBound.updateMany({}, { $set: { status: "paid" } })
+// @ts-expect-error Every update needs a non-empty operator.
+void paymentOrdersBound.updateOne({ customerId: "c1" }, {})
+// @ts-expect-error Every update operator needs at least one path.
+void paymentOrdersBound.updateOne({ customerId: "c1" }, { $set: {} })
+// @ts-expect-error updateOne requires a visibly non-empty filter.
+void paymentOrdersBound.updateOne({}, { $set: { status: "paid" } })
+// @ts-expect-error Payment updates require a filter.
+void db.shopOrders.updateOne()
+// @ts-expect-error Required fields cannot be unset.
+void db.shopOrders.updateOne({ customerId: "c1" }, { $unset: { amount: 1 } })
+// @ts-expect-error The immutable root ID cannot be changed.
+void db.shopOrders.updateOne({ customerId: "c1" }, { $set: { id: new ObjectId() } })
+// @ts-expect-error Increment values must match numeric field types.
+void db.shopOrders.updateOne({ customerId: "c1" }, { $inc: { amount: "1" } })
+const partialUpdateShape = collection("partial-update-shape", {
+  id: objectId("_id"),
+  amount: number(),
+  amountDecimal: decimal128(),
+  note: string().optional().default("new"),
+  box: object({
+    innerCode: string("inner_code"),
+    count: number(),
+    optionalLabel: string().optional(),
+  }),
+  maybeBox: object({ label: string() }).nullable(),
+  optionalBox: object({ label: string() }).optional(),
+  tags: array(string()),
+})
+const partialUpdateBound = mongoshape(nativeDb, {
+  schema: { partialUpdateShape },
+}).partialUpdateShape
+void partialUpdateBound.updateOne(
+  { amount: 1 },
+  { $set: { "box.innerCode": "x" } },
+  { session: readSession },
+)
+void partialUpdateBound.updateOne(
+  { amount: 1 },
+  { $set: { box: { innerCode: "complete", count: 2 } } },
+)
+// @ts-expect-error A whole embedded value must contain its required fields.
+void partialUpdateBound.updateOne({ amount: 1 }, { $set: { box: {} } })
+void partialUpdateBound.updateMany(
+  {},
+  { $set: { tags: ["sale"] }, $unset: { note: 1 }, $inc: { amount: 2 } },
+)
+void partialUpdateBound.updateOne(
+  { amount: 1 },
+  { $unset: { "box.optionalLabel": 1 }, $inc: { "box.count": 1 } },
+)
+void partialUpdateBound.updateOne(
+  { amount: 1 },
+  // @ts-expect-error Parent and child update paths overlap.
+  { $set: { box: { innerCode: "x", count: 1 }, "box.innerCode": "y" } },
+)
+void partialUpdateBound.updateOne(
+  { amount: 1 },
+  // @ts-expect-error Paths repeated across operators are rejected.
+  { $set: { "box.count": 2 }, $inc: { "box.count": 1 } },
+)
+void partialUpdateBound.updateOne(
+  { amount: 1 },
+  { $inc: { amountDecimal: Decimal128.fromString("1.5") } },
+)
+// @ts-expect-error Nested updates cannot cross nullable parents.
+void partialUpdateBound.updateOne({ amount: 1 }, { $set: { "maybeBox.label": "x" } })
+// @ts-expect-error Nested updates cannot cross optional parents.
+void partialUpdateBound.updateOne({ amount: 1 }, { $set: { "optionalBox.label": "x" } })
+// @ts-expect-error Whole array element paths are unsupported.
+void partialUpdateBound.updateOne({ amount: 1 }, { $set: { "tags.0": "x" } })
+// @ts-expect-error Required numeric fields cannot be unset.
+void partialUpdateBound.updateOne({ amount: 1 }, { $unset: { amount: 1 } })
+// @ts-expect-error Nullable numeric fields cannot be incremented.
+void partialUpdateBound.updateOne({ amount: 1 }, { $inc: { amountDecimal: null } })
 declare const readSession: ClientSession
 const schemaKeys: Equal<keyof typeof db, "shopOrders"> = true
 void schemaKeys

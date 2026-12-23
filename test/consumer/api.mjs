@@ -8,6 +8,7 @@ export {
   Long,
   Collection,
   MongoBulkWriteError,
+  MongoServerError,
 } from "mongodb"
 export {
   collection,

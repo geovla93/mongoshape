@@ -190,6 +190,41 @@ const postalCodes = await db.shopOrders.distinct("shipping.postalCode", {}, { se
 
 `countDocuments` returns a number and returns `0` when nothing matches. `distinct` returns each validated scalar value once and returns `[]` when nothing matches. Missing paths and missing or null parents contribute no postal code. A nullable postal-code leaf can contribute `null`. Results never contain `undefined`. Array and embedded-document paths, paths through arrays and unsupported options are rejected before the driver call. If any returned scalar has the wrong type, the whole distinct operation rejects with a `MongoShapeValidationError` for that path.
 
+## Update selected fields
+
+`updateOne` and `updateMany` take an explicit typed filter and a nonempty update. Update paths and values use the collection definition's application names. MongoShape maps them to stored names and calls the driver directly without fetching the matching documents. The result contains numeric `matchedCount` and `modifiedCount` values.
+
+```ts
+const payment = await db.shopOrders.updateOne(
+  { id: orderId, status: "open" },
+  { $set: { status: "paid" } },
+  { session },
+)
+const adjusted = await db.shopOrders.updateMany(
+  { status: "paid" },
+  { $inc: { amount: 5 } },
+)
+```
+
+`$set` accepts complete values for declared fields. Nested paths can change a field only below required, non-nullable embedded documents; array element paths are unsupported. `$unset` removes optional fields, including fields with insert defaults. `$inc` applies only to required, non-nullable number or Decimal128 fields and uses the matching numeric type. Nested `$unset` and `$inc` paths also require required, non-nullable parents. Updates preserve fields they do not name and do not apply insert defaults. Root IDs cannot be changed. `updateOne` rejects an empty filter, while `updateMany` accepts one and can affect every document. Invalid updates fail before the driver call. An unacknowledged result fails without exposing counts, and driver errors propagate unchanged.
+
+The caller controls transaction lifetime. A typed update and direct driver writes can share the same session and be committed or aborted together:
+
+```ts
+const session = client.startSession()
+session.startTransaction()
+try {
+  await db.shopOrders.updateOne({ id: orderId }, { $set: { status: "paid" } }, { session })
+  await nativeDb.collection("payment_audit").insertOne({ orderId }, { session })
+  await session.commitTransaction()
+} catch (error) {
+  await session.abortTransaction()
+  throw error
+} finally {
+  await session.endSession()
+}
+```
+
 Keep database work inside the `try` block and use the client and bound database before `client.close()` runs in `finally`. MongoShape rejects an inherited unacknowledged write concern (`w: 0`) before preparing an insert. An acknowledged database override or an acknowledged transaction permits the write. Typed reads use standard driver BSON promotion for that operation. A safe BSON integer can be returned as a number even when the client uses `useBigInt64`. An integer that the driver decodes as a `Long` fails number validation. Direct driver reads keep the client's configured decoding behavior.
 
 ## Insert and read an order
