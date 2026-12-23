@@ -18,6 +18,7 @@ An implementation-ready specification for the first npm release of a MongoDB lib
 
 ## Decisions so far
 
+- [Can a bound collection count matching orders and list distinct customer IDs and postal codes?](issues/27-count-and-distinct.md) — All four acceptance items passed. Frozen install, check, build and 88/88 installed-consumer tests passed against MongoDB Server 8.0.40.
 - [Can reads sort and return a predictable order page?](issues/26-order-pages.md) — All four acceptance items passed. Frozen install, check, build and 83/83 installed-consumer tests passed against MongoDB Server 8.0.40.
 - [Can reads select customer and address fields with inferred row types?](issues/25-read-projections.md) — All six acceptance items passed. Frozen install, check, build and 78/78 installed-consumer tests passed against MongoDB Server 8.0.40.
 - [Can nested fields and scalar arrays be filtered safely?](issues/24-nested-filters.md) — All five acceptance items passed. Frozen install, check, build and 74/74 installed consumer tests passed against MongoDB Server 8.0.40.
