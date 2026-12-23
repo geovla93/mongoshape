@@ -201,7 +201,7 @@ const postalCodes = await db.shopOrders.distinct("shipping.postalCode", {}, { se
 
 ## Group paid orders
 
-Start an aggregation with an optional session and build it with `match` and `group`. Filters and group references use application names; MongoShape maps them to stored names before the driver call. The group replaces the order shape with its `_id` key and accumulator fields, so the next filter can use `total` but cannot use `status` or `amount`.
+Start an aggregation with an optional session and build it with `match` and `group`. Filters and group references use application names. MongoShape maps them to stored names before the driver call. The group replaces the order shape with its `_id` key and accumulator fields, so the next filter can use `total` but cannot use `status` or `amount`.
 
 ```ts
 const totals = db.shopOrders.aggregate({ session })
