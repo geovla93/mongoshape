@@ -35,6 +35,7 @@ export type FieldPathOperation =
   | "updateMany"
   | "deleteOne"
   | "deleteMany"
+  | "aggregate"
 
 export const joinPath = (prefix: string, key: string): string => (prefix ? `${prefix}.${key}` : key)
 

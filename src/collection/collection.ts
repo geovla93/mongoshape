@@ -32,6 +32,7 @@ import {
   type SessionOptions,
 } from "./validation.js"
 import { assertAcknowledgedConcern, assertAcknowledgedResult } from "./write-concern.js"
+import { createAggregate, type AggregateQuery } from "./aggregate.js"
 
 type DistinctValues<S extends FieldShape, Path extends string> = Path extends unknown
   ? ScalarValue<FieldAtPath<S, Path>>[]
@@ -42,6 +43,9 @@ interface FindQuery<S extends FieldShape, D = DocumentOf<S>> extends AsyncIterab
 }
 
 export type Collection<S extends FieldShape> = {
+  aggregate<const Args extends [] | [SessionOptions] = []>(
+    ...options: Args & NoInfer<ExactOptions<Args, SessionOptions>>
+  ): AggregateQuery<S>
   insertOne<const I extends InsertDocument<S>, const Args extends [] | [SessionOptions] = []>(
     input: Exact<I, InsertDocument<S>>,
     ...options: Args & NoInfer<ExactOptions<Args, SessionOptions>>
@@ -141,9 +145,14 @@ export function createCollection<S extends FieldShape>(
     | "deleteOne"
     | "deleteMany"
     | "writeConcern"
+    | "aggregate"
   >,
 ): Collection<S> {
   return {
+    aggregate(options?: SessionOptions): AggregateQuery<S> {
+      assertArgumentCount(arguments, 1, "options", "aggregate")
+      return createAggregate(fields, native, options) as AggregateQuery<S>
+    },
     async insertOne(input: InsertDocument<S>, options?: SessionOptions): Promise<ObjectId> {
       assertArgumentCount(arguments, 2, "input and options", "insertOne")
       if (!plainRecord(input))

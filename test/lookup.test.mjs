@@ -69,6 +69,59 @@ it("offers application field names in scalar filter completions", () => {
   expect(entries).not.toContain("customer_id")
 })
 
+it("offers each aggregation row shape and diagnoses a discarded field at its use", async () => {
+  const consumerRequire = createRequire(join(app.consumerDirectory, "package.json"))
+  const ts = consumerRequire("typescript")
+  const fileName = join(app.consumerDirectory, "aggregation-editor-probe.ts")
+  const source = [
+    'import { collection, objectId, string, number, oneOf, mongoshape } from "mongoshape"',
+    'import type { Db } from "mongodb"',
+    'const definition = collection("orders", { id: objectId("_id"), customerId: string("customer_id"), amount: number(), status: oneOf(["open", "paid"]) })',
+    "declare const native: Db",
+    "const bound = mongoshape(native, { schema: { orders: definition } }).orders",
+    'const totals = bound.aggregate().match({ status: "paid" }).group({ _id: "$customerId", total: { $sum: "$amount" } })',
+    "bound.aggregate().match({  })",
+    "totals.match({  })",
+    'totals.match({ status: "paid" })',
+  ].join("\n")
+  await writeFile(fileName, source)
+  try {
+    const config = ts.readConfigFile(join(app.consumerDirectory, "tsconfig.json"), ts.sys.readFile)
+    const parsed = ts.parseJsonConfigFileContent(config.config, ts.sys, app.consumerDirectory)
+    const host = {
+      getCompilationSettings: () => parsed.options,
+      getScriptFileNames: () => [fileName],
+      getScriptVersion: () => "0",
+      getScriptSnapshot: (name) =>
+        name === fileName
+          ? ts.ScriptSnapshot.fromString(source)
+          : ts.sys.fileExists(name)
+            ? ts.ScriptSnapshot.fromString(ts.sys.readFile(name))
+            : undefined,
+      getCurrentDirectory: () => app.consumerDirectory,
+      getDefaultLibFileName: (options) => ts.getDefaultLibFilePath(options),
+      fileExists: ts.sys.fileExists,
+      readFile: ts.sys.readFile,
+      readDirectory: ts.sys.readDirectory,
+    }
+    const languageService = ts.createLanguageService(host)
+    const position = source.indexOf("totals.match({  })") + "totals.match({  ".length
+    const completions =
+      languageService
+        .getCompletionsAtPosition(fileName, position, {})
+        ?.entries.map((entry) => entry.name) ?? []
+    expect(completions).toEqual(expect.arrayContaining(["_id", "total"]))
+    expect(completions).not.toContain("status")
+
+    const program = ts.createProgram([fileName], parsed.options)
+    const diagnostics = ts.getPreEmitDiagnostics(program)
+    expect(diagnostics).toHaveLength(1)
+    expect(diagnostics[0].start).toBe(source.lastIndexOf("status"))
+  } finally {
+    await rm(fileName, { force: true })
+  }
+})
+
 it("diagnoses missing parent guards on saved and returned nested updates", async () => {
   const consumerRequire = createRequire(join(app.consumerDirectory, "package.json"))
   const ts = consumerRequire("typescript")
@@ -4742,6 +4795,146 @@ describe("installed application on a replica set", () => {
     const rows = await native.find({}).toArray()
     expect(rows.filter((row) => row.token === "same-token")).toHaveLength(1)
     expect(rows.filter((row) => row.token !== "same-token")).toHaveLength(2)
+  })
+
+  it("builds a reusable paid-order report with mapped fields and validated rows", async () => {
+    const definition = api.collection("paid_order_reports", {
+      id: api.objectId("_id"),
+      customerId: api.string("customer_id"),
+      amount: api.number(),
+      status: api.oneOf(["open", "paid"]),
+    })
+    const native = first.collection("paid_order_reports")
+    await native.insertMany([
+      { _id: new api.ObjectId(), customer_id: "c1", amount: 65, status: "paid" },
+      { _id: new api.ObjectId(), customer_id: "c1", amount: 45, status: "paid" },
+      { _id: new api.ObjectId(), customer_id: "c2", amount: 65, status: "paid" },
+      { _id: new api.ObjectId(), customer_id: "c2", amount: 45, status: "open" },
+    ])
+    const bound = api.mongoshape(first, { schema: { orders: definition } }).orders
+    const session = client.startSession()
+    const cursors = []
+    const driverAggregate = api.Collection.prototype.aggregate
+    const aggregate = vi.spyOn(api.Collection.prototype, "aggregate")
+    aggregate.mockImplementation(function (...args) {
+      const cursor = driverAggregate.apply(this, args)
+      cursors.push({ cursor, close: vi.spyOn(cursor, "close") })
+      return cursor
+    })
+    try {
+      const byStatus = { status: "paid" }
+      const grouping = { _id: "$customerId", total: { $sum: "$amount" } }
+      const totals = bound.aggregate({ session }).match(byStatus).group(grouping)
+      byStatus.status = "open"
+      grouping.total.$sum = "$status"
+      const qualifying = totals.match({ total: { $gte: 100 } })
+
+      await expect(qualifying.toArray()).resolves.toStrictEqual([{ _id: "c1", total: 110 }])
+      const asyncRows = []
+      for await (const row of qualifying) asyncRows.push(row)
+      expect(asyncRows).toStrictEqual([{ _id: "c1", total: 110 }])
+      expect(await totals.toArray()).toHaveLength(2)
+      expect(
+        await bound
+          .aggregate()
+          .match({ status: "paid" })
+          .group({
+            _id: "$customerId",
+            total: { $sum: "$amount" },
+          })
+          .match({ total: { $gte: 100 } })
+          .toArray(),
+      ).toStrictEqual([{ _id: "c1", total: 110 }])
+      expect(aggregate).toHaveBeenCalledTimes(4)
+      expect(aggregate.mock.calls.slice(0, 3).every((call) => call[1]?.session === session)).toBe(
+        true,
+      )
+      expect(aggregate.mock.calls[3][1]?.session).toBeUndefined()
+      expect(aggregate.mock.calls[0][0]).toStrictEqual([
+        { $match: { status: "paid" } },
+        { $group: { _id: "$customer_id", total: { $sum: "$amount" } } },
+        { $match: { total: { $gte: 100 } } },
+      ])
+      expect(aggregate.mock.calls[1][0]).toStrictEqual(aggregate.mock.calls[0][0])
+      expect(cursors.slice(0, 3).every(({ close }) => close.mock.calls.length > 0)).toBe(true)
+
+      for await (const _row of qualifying) break
+      expect(cursors[4].close).toHaveBeenCalledOnce()
+
+      const malformedNative = first.collection("paid_order_aggregate_legacy")
+      await malformedNative.insertMany([
+        { _id: new api.ObjectId(), customer_id: "c3", amount: 65, status: "paid" },
+        { _id: new api.ObjectId(), customer_id: "c3", amount: "45", status: "paid" },
+        { _id: new api.ObjectId(), amount: 30, status: "paid" },
+      ])
+      const malformedBound = api.mongoshape(first, {
+        schema: {
+          orders: api.collection("paid_order_aggregate_legacy", {
+            id: api.objectId("_id"),
+            customerId: api.string("customer_id"),
+            amount: api.number(),
+            status: api.oneOf(["open", "paid"]),
+          }),
+        },
+      }).orders
+      const invalidKey = await validationError(
+        malformedBound
+          .aggregate()
+          .match({ amount: 30, customerId: { $exists: false } })
+          .group({ _id: "$customerId", total: { $sum: "$amount" } })
+          .toArray(),
+      )
+      expect(invalidKey).toMatchObject({
+        operation: "aggregate",
+        phase: "result",
+        path: "_id",
+        reason: "typeMismatch",
+        expected: "string",
+        actual: "null",
+      })
+      expect(cursors.at(-1).close).toHaveBeenCalledOnce()
+
+      const beforeInvalid = aggregate.mock.calls.length
+      expect(() => bound.aggregate({ limit: 1 })).toThrow(api.MongoShapeValidationError)
+      expect(() =>
+        bound.aggregate().group({ _id: "$customerId", total: { $sum: "$status" } }),
+      ).toThrow(api.MongoShapeValidationError)
+      expect(aggregate).toHaveBeenCalledTimes(beforeInvalid)
+
+      const malformedTotals = await malformedBound
+        .aggregate()
+        .match({ customerId: "c3" })
+        .group({
+          _id: "$customerId",
+          total: { $sum: "$amount" },
+        })
+        .toArray()
+      expect(malformedTotals).toStrictEqual([{ _id: "c3", total: 65 }])
+      expect(
+        await malformedBound
+          .aggregate()
+          .match({ customerId: "c3" })
+          .group({ _id: "$customerId", total: { $sum: "$amount" } })
+          .match({ total: { $gte: 100 } })
+          .toArray(),
+      ).toStrictEqual([])
+
+      const emptyDefinition = api.collection("empty_pipeline_reports", {
+        id: api.objectId("_id"),
+        customerId: api.string("customer_id"),
+        amount: api.number(),
+      })
+      const emptyNative = first.collection("empty_pipeline_reports")
+      const emptyId = new api.ObjectId()
+      await emptyNative.insertOne({ _id: emptyId, customer_id: "c9", amount: 25 })
+      const emptyBound = api.mongoshape(first, { schema: { orders: emptyDefinition } }).orders
+      expect(await emptyBound.aggregate().toArray()).toStrictEqual([
+        { id: emptyId, customerId: "c9", amount: 25 },
+      ])
+    } finally {
+      await session.endSession()
+      await native.drop()
+    }
   })
 
   it("propagates the original driver error", async () => {

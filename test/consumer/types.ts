@@ -39,6 +39,39 @@ const updateResultExact: Equal<
   { matchedCount: number; modifiedCount: number }
 > = true
 void updateResultExact
+const reportDefinition = collection("paid-order-reports", {
+  id: objectId("_id"),
+  customerId: string("customer_id"),
+  amount: number(),
+  status: oneOf(["open", "paid"]),
+})
+const reportOrdersBound = mongoshape(nativeDb, {
+  schema: { reportOrders: reportDefinition },
+}).reportOrders
+const paidTotals = reportOrdersBound
+  .aggregate()
+  .match({ status: "paid" })
+  .group({
+    _id: "$customerId",
+    total: { $sum: "$amount" },
+  })
+const qualifyingPaidTotals = paidTotals.match({ total: { $gte: 100 } })
+const qualifyingRows = qualifyingPaidTotals.toArray()
+const qualifyingRowsExact: Equal<
+  Awaited<typeof qualifyingRows>,
+  { _id: string; total: number }[]
+> = true
+void qualifyingRowsExact
+type ReportTotalIsAny = 0 extends 1 & Awaited<typeof qualifyingRows>[number]["total"] ? true : false
+const reportTotalIsNotAny: ReportTotalIsAny extends false ? true : never = true
+void reportTotalIsNotAny
+async function assertAsyncReportRowType() {
+  for await (const reportRow of qualifyingPaidTotals) {
+    const reportRowExact: Equal<typeof reportRow, { _id: string; total: number }> = true
+    void reportRowExact
+  }
+}
+void assertAsyncReportRowType
 void paymentOrdersBound.updateOne({ customerId: "c1" }, { $set: { status: "paid" } })
 void paymentOrdersBound.updateMany({}, { $set: { status: "paid" } })
 const deleteOneCount: Equal<Awaited<ReturnType<typeof paymentOrdersBound.deleteOne>>, number> = true

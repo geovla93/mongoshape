@@ -199,6 +199,21 @@ const postalCodes = await db.shopOrders.distinct("shipping.postalCode", {}, { se
 
 `countDocuments` returns a number and returns `0` when nothing matches. `distinct` returns each validated scalar value once and returns `[]` when nothing matches. Missing paths and missing or null parents contribute no postal code. A nullable postal-code leaf can contribute `null`. Results never contain `undefined`. Array and embedded-document paths, paths through arrays and unsupported options are rejected before the driver call. If any returned scalar has the wrong type, the whole distinct operation rejects with a `MongoShapeValidationError` for that path.
 
+## Group paid orders
+
+Start an aggregation with an optional session and build it with `match` and `group`. Filters and group references use application names; MongoShape maps them to stored names before the driver call. The group replaces the order shape with its `_id` key and accumulator fields, so the next filter can use `total` but cannot use `status` or `amount`.
+
+```ts
+const totals = db.shopOrders.aggregate({ session })
+  .match({ status: "paid" })
+  .group({ _id: "$customerId", total: { $sum: "$amount" } })
+
+const qualifying = totals.match({ total: { $gte: 100 } })
+const rows = await qualifying.toArray() // { _id: string, total: number }[]
+```
+
+The saved pipeline is lazy. Each `toArray()` call or `for await` loop runs it with a fresh cursor, forwards its session and validates only the final rows before exposing them. Breaking from async iteration closes the cursor. Stage arguments are checked synchronously and captured when each method is called. A numeric `$sum` ignores missing, null and nonnumeric stored values, so a valid returned total does not prove that every source amount was valid.
+
 ## Update selected fields
 
 `updateOne` and `updateMany` take an explicit typed filter and a nonempty update. Update paths and values use the collection definition's application names. MongoShape maps them to stored names and calls the driver directly without fetching the matching documents. The result contains numeric `matchedCount` and `modifiedCount` values.

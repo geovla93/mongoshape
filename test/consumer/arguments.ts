@@ -1,5 +1,5 @@
 import { MongoClient, ObjectId } from "mongodb"
-import { array, collection, mongoshape, object, objectId, string, number } from "mongoshape"
+import { array, collection, mongoshape, object, objectId, string, number, oneOf } from "mongoshape"
 
 const client = new MongoClient("mongodb://127.0.0.1:27017")
 const orders = collection("orders", { id: objectId("_id"), customerId: string(), amount: number() })
@@ -97,6 +97,68 @@ const optionalAddressBound = mongoshape(client.db(), {
     }),
   },
 }).orders
+
+const reportBound = mongoshape(client.db(), {
+  schema: {
+    orders: collection("report_orders", {
+      id: objectId("_id"),
+      customerId: string("customer_id"),
+      amount: number(),
+      status: oneOf(["open", "paid"]),
+    }),
+  },
+}).orders
+const paid = reportBound
+  .aggregate({ session: client.startSession() })
+  .match({ status: "paid" })
+  .group({ _id: "$customerId", total: { $sum: "$amount" } })
+const returnedCustomerGroup = () =>
+  ({
+    _id: "$customerId",
+    total: { $sum: "$amount" },
+  }) as const
+reportBound.aggregate().group(returnedCustomerGroup())
+const widenedCustomerGroup = (reference: string) => ({
+  _id: reference,
+  total: { $sum: "$amount" },
+})
+// @ts-expect-error a widened group reference is rejected at the group call.
+reportBound.aggregate().group(widenedCustomerGroup("$customerId"))
+const atLeast = { total: { $gte: 100 } } as const
+const qualifying = paid.match(atLeast)
+type IsAny<Value> = 0 extends 1 & Value ? true : false
+type ReportTotalIsAny = IsAny<Awaited<ReturnType<typeof qualifying.toArray>>[number]["total"]>
+const reportTotalIsNotAny: ReportTotalIsAny extends false ? true : never = true
+void reportTotalIsNotAny
+// @ts-expect-error a possibly absent first result must be checked before accessing fields.
+void (await qualifying.toArray())[0].total
+// @ts-expect-error total does not exist until the group stage.
+reportBound.aggregate().match(atLeast)
+// @ts-expect-error a report output key is not a source collection field.
+reportBound.find({ total: 100 })
+// @ts-expect-error unknown report source field.
+reportBound.find({ unknownSourceField: 100 })
+async function checkReportTypes() {
+  const rows = await qualifying.toArray()
+  const first = rows[0]
+  if (first) {
+    const customer: string = first._id
+    const total: number = first.total
+    void customer
+    void total
+  }
+  for await (const row of qualifying) {
+    const customer: string = row._id
+    const total: number = row.total
+    void customer
+    void total
+  }
+}
+void checkReportTypes
+// @ts-expect-error status is no longer available after grouping.
+paid.match({ status: "paid" })
+// @ts-expect-error the group reference must retain its literal field path.
+reportBound.aggregate().group({ _id: "$notAField", total: { $sum: "$amount" } })
 void optionalAddressBound.find({ shipping: { $hasValue: true } })
 void nestedBound.find({ shipping: null })
 void nestedBound.find({ shipping: { $ne: null } })
