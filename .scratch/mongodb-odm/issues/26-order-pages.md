@@ -4,7 +4,7 @@
 
 **Blocked by:** 25 (Select customer and address fields)
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 - [ ] Both `find` and `findOne` sort by one or more declared scalar paths in caller order. Check descending amount and ascending ID on tied amounts. Inspect mapped sort keys, including a nested path, and verify that no tie-breaker is added implicitly.
 - [ ] Only `find` accepts a nonnegative integer skip and positive integer limit. Verify the page after skipping, the empty page beyond the last match and the first sorted `findOne` result. Sorting remains optional.
