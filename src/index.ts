@@ -17,8 +17,8 @@ export { MongoShapeValidationError } from "./bound-collection.js"
 
 type Shape = FieldShape
 export type InferCollectionSelect<C> = C extends Collection<string, infer F> ? DocumentOf<F> : never
-type Simplify<T> = { [K in keyof T]: T[K] }
-export type InferCollectionInput<C> = C extends Collection<string, infer F> ? Simplify<InsertDocument<F>> : never
+export type InferCollectionInput<C> =
+  C extends Collection<string, infer F> ? InsertDocument<F> : never
 type ObjectDocument<S extends Shape> = DocumentOf<S>
 type BadName<N> = N extends string
   ? N extends "" | `${string}.${string}` | `$${string}` | `${string}\0${string}`
@@ -77,10 +77,18 @@ function validateFieldMap(fields: Shape): void {
 }
 export const string = constructor("string")
 export function array<const E extends FieldDefinition>(element: E): ArrayField<E>
-export function array<const N extends string, const E extends FieldDefinition>(storedName: N & ValidCollectionName<N>, element: E): ArrayField<E, N>
-export function array(first: string | FieldDefinition, second?: FieldDefinition): ArrayField<FieldDefinition, string | undefined> {
+export function array<const N extends string, const E extends FieldDefinition>(
+  storedName: N & ValidCollectionName<N>,
+  element: E,
+): ArrayField<E, N>
+export function array(
+  first: string | FieldDefinition,
+  second?: FieldDefinition,
+): ArrayField<FieldDefinition, string | undefined> {
   if (typeof first !== "string" && second !== undefined) {
-    throw new TypeError("array expects an element field or stored name followed by an element field")
+    throw new TypeError(
+      "array expects an element field or stored name followed by an element field",
+    )
   }
   if (typeof first === "string" && second === undefined) {
     throw new TypeError("array requires an element field definition")
@@ -96,7 +104,9 @@ export const date = constructor("date")
 export const decimal128 = constructor("decimal128")
 export const binary = constructor("binary")
 export const uuid = constructor("uuid")
-export function object<const S extends Shape>(fields: S & ValidFields<S>): Field<"object", undefined, ObjectDocument<S>, false, false, false, S>
+export function object<const S extends Shape>(
+  fields: S & ValidFields<S>,
+): Field<"object", undefined, ObjectDocument<S>, false, false, false, S>
 export function object<const N extends string, const S extends Shape>(
   storedName: N & ValidCollectionName<N>,
   fields: S & ValidFields<S>,
@@ -105,31 +115,31 @@ export function object(
   first: string | Shape,
   second?: Shape,
 ): Field<"object", string | undefined, Record<string, unknown>, false, false, false, Shape> {
-  if (typeof first !== "string" && second !== undefined) throw new TypeError("object expects a field map or stored name followed by a field map")
+  if (typeof first !== "string" && second !== undefined)
+    throw new TypeError("object expects a field map or stored name followed by a field map")
   const fields = (typeof first === "string" ? second : first) as Shape
   const prototype = fields && typeof fields === "object" ? Object.getPrototypeOf(fields) : undefined
-  if (!fields || typeof fields !== "object" || Array.isArray(fields) || (prototype !== Object.prototype && prototype !== null)) {
+  if (
+    !fields ||
+    typeof fields !== "object" ||
+    Array.isArray(fields) ||
+    (prototype !== Object.prototype && prototype !== null)
+  ) {
     throw new TypeError("object requires a plain field map")
   }
   validateFieldMap(fields)
   const snapshot = Object.freeze(Object.fromEntries(Object.entries(fields))) as Shape
-  return new Field("object", typeof first === "string" ? first : undefined, undefined, snapshot) as Field<
+  return new Field(
     "object",
-    string | undefined,
-    Record<string, unknown>,
-    false,
-    false,
-    false,
-    Shape
-  >
+    typeof first === "string" ? first : undefined,
+    undefined,
+    snapshot,
+  ) as Field<"object", string | undefined, Record<string, unknown>, false, false, false, Shape>
 }
 export function oneOf<const Values extends readonly [string, ...string[]]>(
   values: Values,
 ): Field<"oneOf", undefined, Values[number]>
-export function oneOf<
-  const N extends string,
-  const Values extends readonly [string, ...string[]],
->(
+export function oneOf<const N extends string, const Values extends readonly [string, ...string[]]>(
   storedName: N & ValidCollectionName<N>,
   values: Values,
 ): Field<"oneOf", N, Values[number]>
@@ -140,9 +150,10 @@ export function oneOf<const Values extends readonly [string, ...string[]]>(
   if (typeof first !== "string" && second !== undefined) {
     throw new TypeError("oneOf expects choices or a stored name followed by choices")
   }
-  const values = typeof first === "string" ? second as Values : first
+  const values = typeof first === "string" ? (second as Values) : first
   const storedName = typeof first === "string" ? first : undefined
-  if (!Array.isArray(values) || values.length === 0) throw new TypeError("oneOf requires literal strings")
+  if (!Array.isArray(values) || values.length === 0)
+    throw new TypeError("oneOf requires literal strings")
   for (let index = 0; index < values.length; index++) {
     if (typeof values[index] !== "string") throw new TypeError("oneOf requires literal strings")
   }
@@ -154,6 +165,7 @@ export function oneOf<const Values extends readonly [string, ...string[]]>(
 }
 
 class Collection<Name extends string, S extends Shape> {
+  // oxlint-disable-next-line no-unused-private-class-members -- Keeps object spreads from satisfying Collection.
   private readonly brand = true
   readonly fields: S
   constructor(

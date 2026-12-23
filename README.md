@@ -197,6 +197,8 @@ On insert, `tags` preserves omission, `null`, `[]` and values such as `[null, "s
 
 Use the pnpm version pinned in `package.json` and run `pnpm install --frozen-lockfile` in the checkout. Use `pnpm typecheck` to check the source without emitting files. `pnpm build` runs that check and bundles the ESM entry point and declarations with tsdown. MongoDB stays external so the application supplies the driver.
 
+Run `pnpm check` to lint, check formatting and typecheck without changing files. To run the checks separately, use `pnpm lint` for Oxlint and `pnpm format:check` for Oxfmt. Lint warnings fail the check. To apply automatic fixes, run `pnpm lint:fix` followed by `pnpm format`.
+
 Run the Vitest suite with `MONGODB_URI` pointing to an isolated MongoDB replica set.
 
 ```sh
