@@ -4,7 +4,7 @@
 
 **Blocked by:** 24 (Search nested fields and arrays)
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 - [ ] `updateOne` and `updateMany` require an explicit filter and return exactly `matchedCount` and `modifiedCount` as numbers on acknowledgement. Check one change, an already-paid match with zero modifications and no matches with both counts zero. A single update affects at most one matching document.
 - [ ] On separate sets of three open orders, literal and dynamically empty filters each let `updateMany` mark all three paid while preserving IDs. Reject visibly empty single-update filters in TypeScript and either empty value at runtime before any driver call.
