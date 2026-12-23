@@ -4,7 +4,7 @@
 
 **Blocked by:** 34 (Project and rename pipeline fields)
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 - [ ] Support repeatable `sort`, `skip` and `limit` on current rows. Sorting accepts 1–32 distinct current scalar paths, ordered as supplied, with directions 1 or −1. Skip needs a nonnegative safe integer and limit a positive safe integer. Paging can run without a sort and adds no implicit tie-breaker.
 - [ ] Rank totals by descending total and then by key, limit to ten, rename the key and drop `_id`. Return c1 with 110 followed by c2 with 65. Skipping one between ranking and limiting leaves only c2. A later sort on the renamed key uses literal `customerId` in the command.
