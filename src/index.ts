@@ -17,9 +17,8 @@ export { MongoShapeValidationError } from "./bound-collection.js"
 
 type Shape = FieldShape
 export type InferCollectionSelect<C> = C extends Collection<string, infer F> ? DocumentOf<F> : never
-type Simplify<T> = { [K in keyof T]: T[K] }
 export type InferCollectionInput<C> =
-  C extends Collection<string, infer F> ? Simplify<InsertDocument<F>> : never
+  C extends Collection<string, infer F> ? InsertDocument<F> : never
 type ObjectDocument<S extends Shape> = DocumentOf<S>
 type BadName<N> = N extends string
   ? N extends "" | `${string}.${string}` | `$${string}` | `${string}\0${string}`

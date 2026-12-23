@@ -181,7 +181,7 @@ export type InsertValueOf<F> = F extends { readonly kind: "object"; readonly chi
       ? (InsertValueOf<E> | (IsNullable<E> extends true ? null : never))[]
       : FieldValueOf<F>
     : FieldValueOf<F>
-type Simplify<T> = { [K in keyof T]: T[K] }
+type Simplify<T> = { [K in keyof T]: T[K] } & {}
 export type DocumentOf<S extends FieldShape> = Simplify<
   {
     -readonly [K in keyof S as IsOptional<S[K]> extends true ? never : K]: FullValue<S[K]>
