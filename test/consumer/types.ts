@@ -764,25 +764,39 @@ const insertManyIdPromise = db.shopOrders.insertMany([
 ])
 const insertManyResultExact: Equal<typeof insertManyIdPromise, Promise<ObjectId[]>> = true
 void insertManyResultExact
+type InsertedIdElement = Awaited<typeof insertManyIdPromise>[number]
+const insertedIdElementExact: Equal<InsertedIdElement, ObjectId> = true
+void insertedIdElementExact
+const savedBatch: { customerId: string; amount: number }[] = [
+  { customerId: "saved-one", amount: 1 },
+]
+const savedBatchIds = db.shopOrders.insertMany(savedBatch)
+const savedBatchResultExact: Equal<typeof savedBatchIds, Promise<ObjectId[]>> = true
+void savedBatchResultExact
 void db.shopOrders.insertMany([{ customerId: "c1", amount: 45 }], { session: readSession })
 // @ts-expect-error Ordered batches must not be empty.
 void db.shopOrders.insertMany([])
 // @ts-expect-error Insert batches reject visible extra keys.
 void db.shopOrders.insertMany([{ customerId: "c1", amount: 45, typo: true }])
-// @ts-expect-error Every batch item is checked against the insert input.
 void db.shopOrders.insertMany([
   { customerId: "c1", amount: 45 },
+  // @ts-expect-error Every batch item is checked against the insert input.
   { customerId: "c2", amount: "30" },
 ])
-// @ts-expect-error Explicit undefined is not omission in any batch item.
 void db.shopOrders.insertMany([
   { customerId: "c1", amount: 45 },
+  // @ts-expect-error Explicit undefined is not omission in any batch item.
   { customerId: "c2", amount: 30, id: undefined },
 ])
-const batchAlternatives = (choose: boolean) =>
-  choose ? [{ customerId: "c1", amount: 45 }] : [{ customerId: "c2", amount: 30, typo: true }]
+const batchAlternatives: (
+  | { customerId: string; amount: number }
+  | { customerId: string; amount: number; typo: true }
+)[] = [
+  { customerId: "c1", amount: 45 },
+  { customerId: "c2", amount: 30, typo: true },
+]
 // @ts-expect-error Every alternative in a saved batch expression is checked.
-void db.shopOrders.insertMany(batchAlternatives(true))
+void db.shopOrders.insertMany(batchAlternatives)
 type IsAny<T> = 0 extends 1 & T ? true : false
 const idIsNotAny: Equal<IsAny<typeof row.id>, false> = true
 const selectedIsNotAny: Equal<IsAny<Selected>, false> = true

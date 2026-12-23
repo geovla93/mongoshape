@@ -334,6 +334,16 @@ type Exact<T, Allowed> = T &
             : T[K]
       }
     : unknown)
+type ExactUnion<T, Allowed> = T extends unknown ? Exact<T, Allowed> : never
+type ValidInsertBatch<I extends readonly unknown[], S extends FieldShape> = [I[number]] extends [
+  never,
+]
+  ? never
+  : [I[number]] extends [InsertDocument<S>]
+    ? Exclude<KeysOfUnion<I[number]>, keyof InsertDocument<S>> extends never
+      ? readonly ExactUnion<I[number], InsertDocument<S>>[]
+      : never
+    : never
 type ExactFilterValue<T, Allowed, Logical extends boolean = false> = T extends null | undefined
   ? T
   : T extends readonly (infer Item)[]
@@ -441,20 +451,16 @@ type ExactOptions<
 export interface FindQuery<S extends FieldShape, D = DocumentOf<S>> extends AsyncIterable<D> {
   toArray(): Promise<D[]>
 }
-type NonEmptyInsertBatch<S extends FieldShape> = readonly [
-  InsertDocument<S>,
-  ...InsertDocument<S>[],
-]
-type ExactInsertBatch<I extends readonly unknown[], S extends FieldShape> = {
-  readonly [K in keyof I]: Exact<I[K], InsertDocument<S>>
-}
 export type Bound<S extends FieldShape> = {
   insertOne<const I extends InsertDocument<S>, const Args extends [] | [SessionOptions] = []>(
     input: Exact<I, InsertDocument<S>>,
     ...options: Args & NoInfer<ExactOptions<Args, SessionOptions>>
   ): Promise<ObjectId>
-  insertMany<const I extends NonEmptyInsertBatch<S>, const Args extends [] | [SessionOptions] = []>(
-    inputs: I & ExactInsertBatch<I, S>,
+  insertMany<
+    const I extends readonly InsertDocument<S>[],
+    const Args extends [] | [SessionOptions] = [],
+  >(
+    inputs: I & ValidInsertBatch<NoInfer<I>, S>,
     ...options: Args & NoInfer<ExactOptions<Args, SessionOptions>>
   ): Promise<ObjectId[]>
   findOne<const F extends Filter<S>, const Args extends [] | [FindOneOptions<S>] = []>(
@@ -575,6 +581,44 @@ const batchError = (error: unknown, rowIndex: number): unknown => {
     Object.defineProperty(error, "rowIndex", { value: rowIndex, enumerable: true })
   return error
 }
+const withBatchRowIndex = <T>(rowIndex: number, validate: () => T): T => {
+  try {
+    return validate()
+  } catch (error) {
+    throw batchError(error, rowIndex)
+  }
+}
+function assertAcknowledgedConcern(
+  concern: DriverCollection["writeConcern"],
+  session: ClientSession | undefined,
+  operation: "insertOne" | "insertMany",
+): void {
+  if (concern?.w === 0 && !session?.inTransaction()) {
+    inputError(
+      "writeConcern",
+      "unacknowledgedWrite",
+      "acknowledged write concern",
+      "unacknowledged",
+      undefined,
+      operation,
+    )
+  }
+}
+function assertAcknowledgedResult(
+  result: { acknowledged: boolean },
+  operation: "insertOne" | "insertMany",
+): void {
+  if (!result.acknowledged) {
+    throw new MongoShapeValidationError({
+      operation,
+      phase: "result",
+      path: "result",
+      reason: "unacknowledged",
+      expected: "acknowledged write",
+      actual: "unacknowledged",
+    })
+  }
+}
 const plainRecord = (value: unknown): value is Record<string, unknown> => {
   if (value === null || typeof value !== "object" || Array.isArray(value)) return false
   const prototype = Object.getPrototypeOf(value)
@@ -587,6 +631,7 @@ function arrayItems(
   phase: "input" | "default" | "result",
   path: string,
   storedPath: string,
+  visit?: (item: unknown, index: number) => void,
 ): unknown[] {
   const keys = ownKeys(value)
   const hasExtraKey = keys.some(
@@ -607,30 +652,35 @@ function arrayItems(
   }
   const items: unknown[] = []
   for (let index = 0; index < value.length; index++) {
-    if (!Object.hasOwn(value, index)) {
-      throw new MongoShapeValidationError({
-        operation,
-        phase,
-        path: `${path}.${index}`,
-        storedPath: `${storedPath}.${index}`,
-        reason: "sparseArray",
-        expected: "array element",
-        actual: "missing",
-      })
+    const readItem = (): unknown => {
+      if (!Object.hasOwn(value, index)) {
+        throw new MongoShapeValidationError({
+          operation,
+          phase,
+          path: `${path}.${index}`,
+          storedPath: `${storedPath}.${index}`,
+          reason: "sparseArray",
+          expected: "array element",
+          actual: "missing",
+        })
+      }
+      const descriptor = Object.getOwnPropertyDescriptor(value, String(index))
+      if (!descriptor || !("value" in descriptor)) {
+        throw new MongoShapeValidationError({
+          operation,
+          phase,
+          path: `${path}.${index}`,
+          storedPath: `${storedPath}.${index}`,
+          reason: "invalidArrayElement",
+          expected: "data property",
+          actual: "accessor",
+        })
+      }
+      return descriptor.value
     }
-    const descriptor = Object.getOwnPropertyDescriptor(value, String(index))
-    if (!descriptor || !("value" in descriptor)) {
-      throw new MongoShapeValidationError({
-        operation,
-        phase,
-        path: `${path}.${index}`,
-        storedPath: `${storedPath}.${index}`,
-        reason: "invalidArrayElement",
-        expected: "data property",
-        actual: "accessor",
-      })
-    }
-    items.push(descriptor.value)
+    const item = visit ? withBatchRowIndex(index, readItem) : readItem()
+    items.push(item)
+    visit?.(item, index)
   }
   return items
 }
@@ -1643,18 +1693,8 @@ export function createBoundCollection<S extends FieldShape>(
           undefined,
           "insertOne",
         )
-      const concern = native.writeConcern
       const session = validateOptions(options, "insertOne")
-      if (concern?.w === 0 && !session?.inTransaction()) {
-        inputError(
-          "writeConcern",
-          "unacknowledgedWrite",
-          "acknowledged write concern",
-          "unacknowledged",
-          undefined,
-          "insertOne",
-        )
-      }
+      assertAcknowledgedConcern(native.writeConcern, session, "insertOne")
       const supplied = preflightDocument(
         fields,
         input as Record<string, unknown>,
@@ -1676,20 +1716,11 @@ export function createBoundCollection<S extends FieldShape>(
       const result = session
         ? await native.insertOne(document, { session })
         : await native.insertOne(document)
-      if (!result.acknowledged) {
-        throw new MongoShapeValidationError({
-          operation: "insertOne",
-          phase: "result",
-          path: "result",
-          reason: "unacknowledged",
-          expected: "acknowledged write",
-          actual: "unacknowledged",
-        })
-      }
+      assertAcknowledgedResult(result, "insertOne")
       return rootId
     },
     async insertMany(
-      inputs: NonEmptyInsertBatch<S>,
+      inputs: readonly InsertDocument<S>[],
       options?: SessionOptions,
     ): Promise<ObjectId[]> {
       if (arguments.length > 2) {
@@ -1713,83 +1744,51 @@ export function createBoundCollection<S extends FieldShape>(
         )
       if (inputs.length === 0)
         inputError("inputs", "emptyBatch", "nonempty array", "empty array", undefined, "insertMany")
-      const concern = native.writeConcern
       const session = validateOptions(options, "insertMany")
-      if (concern?.w === 0 && !session?.inTransaction()) {
-        inputError(
-          "writeConcern",
-          "unacknowledgedWrite",
-          "acknowledged write concern",
-          "unacknowledged",
-          undefined,
-          "insertMany",
-        )
-      }
-      let rawInputs: unknown[]
-      try {
-        rawInputs = arrayItems(
-          inputs as unknown as unknown[],
-          "insertMany",
-          "input",
-          "inputs",
-          "inputs",
-        )
-      } catch (error) {
-        if (error instanceof MongoShapeValidationError) {
-          const match = /^inputs\.(\d+)(?:\.|$)/.exec(error.path)
-          if (match) throw batchError(error, Number(match[1]))
-        }
-        throw error
-      }
+      assertAcknowledgedConcern(native.writeConcern, session, "insertMany")
       // Validate every caller supplied value before invoking any insert default.
-      const supplied = rawInputs.map<Record<string, unknown>>((input, rowIndex) => {
-        try {
-          if (!plainRecord(input))
-            return inputError(
-              `inputs.${rowIndex}`,
-              "invalidInput",
-              "plain object",
-              actualKind(input),
-              undefined,
-              "insertMany",
-            )
-          return preflightDocument(fields, input, "insertMany", "input")
-        } catch (error) {
-          throw batchError(error, rowIndex)
-        }
-      })
+      const supplied: Record<string, unknown>[] = []
+      arrayItems(
+        inputs as unknown as unknown[],
+        "insertMany",
+        "input",
+        "inputs",
+        "inputs",
+        (input, rowIndex) =>
+          supplied.push(
+            withBatchRowIndex(rowIndex, () => {
+              if (!plainRecord(input))
+                return inputError(
+                  `inputs.${rowIndex}`,
+                  "invalidInput",
+                  "plain object",
+                  actualKind(input),
+                  undefined,
+                  "insertMany",
+                )
+              return preflightDocument(fields, input, "insertMany", "input")
+            }),
+          ),
+      )
       const idField = Object.entries(fields).find(
         ([key, field]) => (field.storedName ?? key) === "_id",
       )
       if (!idField) throw new TypeError("Collection definition has no root ID")
       const rootKey = idField[0]
-      const ids: ObjectId[] = []
-      const documents = supplied.map<Record<string, unknown>>((item, rowIndex) => {
-        try {
+      const documents = supplied.map<Record<string, unknown>>((item, rowIndex) =>
+        withBatchRowIndex(rowIndex, () => {
           const prepared = prepareDocument(fields, item, "insertMany")
           const rootId = Object.hasOwn(item, rootKey) ? (item[rootKey] as ObjectId) : new ObjectId()
           prepared._id = rootId
           validateStoredDocument(fields, prepared, "insertMany", "input")
-          ids.push(rootId)
           return prepared
-        } catch (error) {
-          throw batchError(error, rowIndex)
-        }
-      })
+        }),
+      )
       const result = session
         ? await native.insertMany(documents, { session, ordered: true })
         : await native.insertMany(documents, { ordered: true })
-      if (!result.acknowledged) {
-        throw new MongoShapeValidationError({
-          operation: "insertMany",
-          phase: "result",
-          path: "result",
-          reason: "unacknowledged",
-          expected: "acknowledged write",
-          actual: "unacknowledged",
-        })
-      }
-      return ids
+      assertAcknowledgedResult(result, "insertMany")
+      return supplied.map((_, index) => result.insertedIds[index]!)
     },
     async findOne(filter: Filter<S>, options?: FindOneOptions<S>): Promise<DocumentOf<S> | null> {
       if (arguments.length > 2)

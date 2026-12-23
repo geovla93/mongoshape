@@ -1898,6 +1898,25 @@ describe("installed application on a replica set", () => {
     }
   })
 
+  it("returns the driver's positional IDs only after acknowledgement", async () => {
+    const firstId = new api.ObjectId()
+    const secondId = new api.ObjectId()
+    const insertSpy = vi
+      .spyOn(api.Collection.prototype, "insertMany")
+      .mockResolvedValueOnce({ acknowledged: true, insertedIds: { 0: firstId, 1: secondId } })
+    try {
+      await expect(
+        bind(first).insertMany([
+          { customerId: "driver-id-one", amount: 1 },
+          { customerId: "driver-id-two", amount: 2 },
+        ]),
+      ).resolves.toStrictEqual([firstId, secondId])
+      expect(insertSpy).toHaveBeenCalledTimes(1)
+    } finally {
+      insertSpy.mockRestore()
+    }
+  })
+
   it("preflights the whole batch before defaults or driver calls and reports the failing index", async () => {
     let defaultRuns = 0
     const definition = api.collection("batch_preflight", {
@@ -1949,6 +1968,18 @@ describe("installed application on a replica set", () => {
       sparse[1] = { customerId: "sparse", amount: 2 }
       const sparseError = await validationError(bound.insertMany(sparse))
       expect(sparseError).toMatchObject({ phase: "input", rowIndex: 0, path: "inputs.0" })
+      const lateAccessor = [{ customerId: "earlier-invalid", amount: "secret" }]
+      Object.defineProperty(lateAccessor, "1", {
+        get: () => ({ customerId: "accessor", amount: 1 }),
+      })
+      lateAccessor.length = 2
+      const earlierError = await validationError(bound.insertMany(lateAccessor))
+      expect(earlierError).toMatchObject({
+        phase: "input",
+        rowIndex: 0,
+        path: "amount",
+        reason: "typeMismatch",
+      })
       expect(defaultRuns).toBe(0)
       expect(insertSpy).not.toHaveBeenCalled()
       await expect(bound.insertMany([])).rejects.toMatchObject({
@@ -2036,6 +2067,41 @@ describe("installed application on a replica set", () => {
     }
   })
 
+  it("reports mapped nested batch defaults and preserves the failing row", async () => {
+    let runs = 0
+    const definition = api.collection("batch_nested_default", {
+      id: api.objectId("_id"),
+      customerId: api.string("customer_id"),
+      billing: api
+        .object("billing_address", { postalCode: api.string("postal_code") })
+        .default(() => {
+          runs++
+          return { postalCode: runs === 1 ? "valid" : 42 }
+        }),
+    })
+    const bound = api.mongoshape(first, { schema: { batch: definition } }).batch
+    const insertSpy = vi.spyOn(api.Collection.prototype, "insertMany")
+    try {
+      const error = await validationError(
+        bound.insertMany([{ customerId: "first" }, { customerId: "bad-default" }]),
+      )
+      expect(error).toMatchObject({
+        operation: "insertMany",
+        phase: "default",
+        rowIndex: 1,
+        path: "billing.postalCode",
+        storedPath: "billing_address.postal_code",
+        reason: "typeMismatch",
+        expected: "string",
+        actual: "number",
+      })
+      expect(runs).toBe(2)
+      expect(insertSpy).not.toHaveBeenCalled()
+    } finally {
+      insertSpy.mockRestore()
+    }
+  })
+
   it("stops ordered batches on duplicate keys and propagates the driver's partial error", async () => {
     const bound = bind(first)
     const duplicateId = new api.ObjectId()
@@ -2057,6 +2123,7 @@ describe("installed application on a replica set", () => {
         }
       })
     let failure
+    let driverCallCount = 0
     try {
       await bound.insertMany([
         { id: firstNewId, customerId: "batch-new-first", amount: 1 },
@@ -2066,6 +2133,7 @@ describe("installed application on a replica set", () => {
     } catch (error) {
       failure = error
     } finally {
+      driverCallCount = driverSpy.mock.calls.length
       driverSpy.mockRestore()
     }
     expect(failure).toBeInstanceOf(api.MongoBulkWriteError)
@@ -2073,6 +2141,7 @@ describe("installed application on a replica set", () => {
     expect(failure.code).toBe(11000)
     expect(failure.writeErrors[0].index).toBe(1)
     expect(failure.result.insertedCount).toBe(1)
+    expect(driverCallCount).toBe(1)
     expect(await first.collection("orders").findOne({ _id: firstNewId })).toMatchObject({
       customer_id: "batch-new-first",
     })
@@ -2080,6 +2149,29 @@ describe("installed application on a replica set", () => {
       customer_id: "existing",
     })
     expect(await first.collection("orders").findOne({ _id: thirdId })).toBeNull()
+  })
+
+  it("does not retry or roll back after a controlled network failure", async () => {
+    const id = new api.ObjectId()
+    const networkFailure = new Error("connection closed after write")
+    const driverInsertMany = api.Collection.prototype.insertMany
+    const insertSpy = vi
+      .spyOn(api.Collection.prototype, "insertMany")
+      .mockImplementationOnce(async function (...args) {
+        await driverInsertMany.apply(this, args)
+        throw networkFailure
+      })
+    try {
+      await expect(
+        bind(first).insertMany([{ id, customerId: "network-outcome-unknown", amount: 1 }]),
+      ).rejects.toBe(networkFailure)
+      expect(insertSpy).toHaveBeenCalledTimes(1)
+      expect(await first.collection("orders").findOne({ _id: id })).toMatchObject({
+        customer_id: "network-outcome-unknown",
+      })
+    } finally {
+      insertSpy.mockRestore()
+    }
   })
 
   it("rejects an unacknowledged batch result without returning IDs", async () => {
@@ -2128,6 +2220,46 @@ describe("installed application on a replica set", () => {
       expect(insertSpy).not.toHaveBeenCalled()
     } finally {
       insertSpy.mockRestore()
+      await unacknowledgedClient.close()
+    }
+  })
+
+  it("allows an acknowledged database override and acknowledged transaction over inherited w:0", async () => {
+    const unacknowledgedClient = new api.MongoClient(process.env.MONGODB_URI, {
+      writeConcern: { w: 0 },
+    })
+    await unacknowledgedClient.connect()
+    const definition = api.collection("batch_acknowledged_override", {
+      id: api.objectId("_id"),
+      customerId: api.string("customer_id"),
+    })
+    const db = unacknowledgedClient.db(first.databaseName)
+    const bound = api.mongoshape(db, { schema: { batch: definition } }).batch
+    const acknowledgedDb = api.mongoshape(
+      unacknowledgedClient.db(first.databaseName, { writeConcern: { w: 1 } }),
+      { schema: { batch: definition } },
+    ).batch
+    try {
+      const ids = await acknowledgedDb.insertMany([{ customerId: "db-override" }])
+      expect(await bound.findOne({ id: ids[0] })).toStrictEqual({
+        id: ids[0],
+        customerId: "db-override",
+      })
+      const session = unacknowledgedClient.startSession()
+      try {
+        session.startTransaction({ writeConcern: { w: "majority" } })
+        const transactionIds = await bound.insertMany([{ customerId: "transaction-override" }], {
+          session,
+        })
+        await session.commitTransaction()
+        expect(await acknowledgedDb.findOne({ id: transactionIds[0] })).toStrictEqual({
+          id: transactionIds[0],
+          customerId: "transaction-override",
+        })
+      } finally {
+        await session.endSession()
+      }
+    } finally {
       await unacknowledgedClient.close()
     }
   })

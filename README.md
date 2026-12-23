@@ -218,7 +218,7 @@ if (
 
 ## Insert an ordered batch
 
-`insertMany` accepts a nonempty tuple or array of insert inputs. MongoShape checks every supplied field across the batch before running any insert defaults, then prepares and validates every complete document before submitting one ordered driver call. The returned `ObjectId[]` follows input order and includes both supplied and generated IDs. The input objects are not changed.
+`insertMany` accepts a nonempty tuple or a typed array of insert inputs; an ordinary array is checked for nonemptiness at runtime. MongoShape checks every supplied field across the batch before running any insert defaults, then prepares and validates every complete document before submitting one ordered driver call. After the driver acknowledges the write, its positional `insertedIds` are returned in input order. The input objects are not changed.
 
 ```ts
 const existingId = new ObjectId()
