@@ -4,7 +4,7 @@
 
 **Blocked by:** 19 (Insert and read scalar values)
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 - [ ] Exercise scalar filters through a bound collection read. Inspect mapped commands and compare matches with direct driver results. Use the same filter rules wherever a filter is accepted. Matching paid orders leaves the full declared status union on returned documents.
 - [ ] Support direct equality, `$eq`, `$ne`, `$in`, `$nin` and `$exists`. Check every membership list value against the non-null field type. For number, Decimal128, date, string and literal string choices, also support `$lt`, `$lte`, `$gt` and `$gte` with the field’s own type.
