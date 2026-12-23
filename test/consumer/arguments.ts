@@ -130,6 +130,26 @@ const summaryKey: null = summary._id
 const summarySum: number = summary.sum
 const summaryCustomers: number = summary.customers
 void [summaryKey, summarySum, summaryCustomers]
+type SummaryRowIsExact = GroupEqual<Summary, { _id: null; sum: number; customers: number }>
+const summaryRowIsExact: SummaryRowIsExact = true
+void summaryRowIsExact
+const summaryRows = await allPaid.toArray()
+type SummaryArrayRowIsExact = GroupEqual<
+  (typeof summaryRows)[number],
+  { _id: null; sum: number; customers: number }
+>
+const summaryArrayRowIsExact: SummaryArrayRowIsExact = true
+void summaryArrayRowIsExact
+for await (const summaryAsyncRow of allPaid) {
+  type SummaryAsyncRowIsExact = GroupEqual<
+    typeof summaryAsyncRow,
+    { _id: null; sum: number; customers: number }
+  >
+  const summaryAsyncRowIsExact: SummaryAsyncRowIsExact = true
+  void summaryAsyncRowIsExact
+}
+// @ts-expect-error A literal-null key accepts only null.
+allPaid.match({ _id: "not null" })
 declare const priorGroup: Awaited<ReturnType<typeof byPriorKey.toArray>>[number]
 const priorKey: null = priorGroup._id
 void priorKey
@@ -151,6 +171,26 @@ declare const postalGroup: Awaited<ReturnType<typeof postalGroups.toArray>>[numb
 const nullablePostalKey: string | null = postalGroup._id
 const rowCount: number = postalGroup.rows
 void [nullablePostalKey, rowCount]
+type GroupEqual<A, B> =
+  (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false
+type PostalGroupRowIsExact = GroupEqual<typeof postalGroup, { _id: string | null; rows: number }>
+const postalGroupRowIsExact: PostalGroupRowIsExact = true
+void postalGroupRowIsExact
+const postalRows = await postalGroups.toArray()
+type PostalArrayRowIsExact = GroupEqual<
+  (typeof postalRows)[number],
+  { _id: string | null; rows: number }
+>
+const postalArrayRowIsExact: PostalArrayRowIsExact = true
+void postalArrayRowIsExact
+for await (const postalAsyncRow of postalGroups) {
+  type PostalAsyncRowIsExact = GroupEqual<
+    typeof postalAsyncRow,
+    { _id: string | null; rows: number }
+  >
+  const postalAsyncRowIsExact: PostalAsyncRowIsExact = true
+  void postalAsyncRowIsExact
+}
 postalGroupBound.aggregate().group({ _id: null })
 const literalGroups = reportBound.aggregate().group({ _id: "$status", rows: { $count: {} } })
 declare const literalGroup: Awaited<ReturnType<typeof literalGroups.toArray>>[number]
@@ -158,6 +198,14 @@ const statusKey: "open" | "paid" = literalGroup._id
 void statusKey
 // @ts-expect-error $count accepts only an empty object.
 postalGroupBound.aggregate().group({ _id: null, rows: { $count: { extra: true } } })
+// @ts-expect-error $count accepts only an empty object.
+postalGroupBound.aggregate().group({ _id: null, rows: { $count: 1 } })
+// @ts-expect-error Every output alias must have a supported accumulator.
+postalGroupBound.aggregate().group({ _id: null, rows: undefined })
+// @ts-expect-error Output aliases cannot start with a dollar sign.
+postalGroupBound.aggregate().group({ _id: null, $bad: { $count: {} } })
+// @ts-expect-error Output aliases cannot contain dots.
+postalGroupBound.aggregate().group({ _id: null, "a.b": { $count: {} } })
 // @ts-expect-error A document cannot be used as a group key.
 postalGroupBound.aggregate().group({ _id: "$shipping", rows: { $count: {} } })
 // @ts-expect-error An array cannot be used as a group key.
@@ -172,12 +220,16 @@ const decimalBound = mongoshape(client.db(), {
       id: objectId("_id"),
       total: decimal128(),
       maybeTotal: decimal128().nullable(),
+      optionalTotal: decimal128().optional(),
     }),
   },
 }).orders
 decimalBound.aggregate().group({ _id: null, total: { $sum: "$total" } })
 // @ts-expect-error Decimal128 sum requires a non-nullable path.
 decimalBound.aggregate().group({ _id: null, total: { $sum: "$maybeTotal" } })
+const nullableDecimalGroups = decimalBound.aggregate().group({ _id: "$optionalTotal" })
+// @ts-expect-error An optional Decimal128 group key remains nullable when regrouped.
+nullableDecimalGroups.group({ _id: "$_id", total: { $sum: "$_id" } })
 const nullableDecimalParent = mongoshape(client.db(), {
   schema: {
     orders: collection("nested_decimal_group_orders", {
@@ -196,6 +248,20 @@ const returnedCustomerGroup = () =>
     total: { $sum: "$amount" },
   }) as const
 reportBound.aggregate().group(returnedCustomerGroup())
+const returnedGroupAlternatives = (customer: boolean) =>
+  customer
+    ? ({ _id: "$customerId", customerTotal: { $sum: "$amount" } } as const)
+    : ({ _id: "$status", orderCount: { $count: {} } } as const)
+const savedGroupAlternatives = returnedGroupAlternatives(true)
+const groupedAlternatives = reportBound.aggregate().group(savedGroupAlternatives)
+type GroupAlternativeRow = Awaited<ReturnType<typeof groupedAlternatives.toArray>>[number]
+type ExpectedGroupAlternatives =
+  | { _id: string; customerTotal: number }
+  | { _id: "open" | "paid"; orderCount: number }
+const groupAlternativesAreExact: GroupEqual<GroupAlternativeRow, ExpectedGroupAlternatives> = true
+void groupAlternativesAreExact
+// @ts-expect-error Each later stage must be valid for every group alternative.
+groupedAlternatives.match({ customerTotal: { $gte: 0 } })
 const widenedCustomerGroup = (reference: string) => ({
   _id: reference,
   total: { $sum: "$amount" },

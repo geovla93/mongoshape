@@ -80,9 +80,12 @@ it("offers each aggregation row shape and diagnoses a discarded field at its use
     "declare const native: Db",
     "const bound = mongoshape(native, { schema: { orders: definition } }).orders",
     'const totals = bound.aggregate().match({ status: "paid" }).group({ _id: "$customerId", total: { $sum: "$amount" } })',
+    'const summary = totals.group({ _id: null, sum: { $sum: "$total" }, customers: { $count: {} } })',
     "bound.aggregate().match({  })",
     "totals.match({  })",
+    "summary.match({  })",
     'totals.match({ status: "paid" })',
+    'summary.match({ status: "paid" })',
   ].join("\n")
   await writeFile(fileName, source)
   try {
@@ -112,6 +115,14 @@ it("offers each aggregation row shape and diagnoses a discarded field at its use
         ?.entries.map((entry) => entry.name) ?? []
     expect(completions).toEqual(expect.arrayContaining(["_id", "total"]))
     expect(completions).not.toContain("status")
+    const summaryPosition = source.indexOf("summary.match({  })") + "summary.match({  ".length
+    const summaryCompletions =
+      languageService
+        .getCompletionsAtPosition(fileName, summaryPosition, {})
+        ?.entries.map((entry) => entry.name) ?? []
+    expect(summaryCompletions).toEqual(expect.arrayContaining(["_id", "sum", "customers"]))
+    expect(summaryCompletions).not.toContain("status")
+    expect(summaryCompletions).not.toContain("total")
     const sourcePosition =
       source.indexOf("bound.aggregate().match({  })") + "bound.aggregate().match({  ".length
     const sourceCompletions =
@@ -124,8 +135,11 @@ it("offers each aggregation row shape and diagnoses a discarded field at its use
 
     const program = ts.createProgram([fileName], parsed.options)
     const diagnostics = ts.getPreEmitDiagnostics(program)
-    expect(diagnostics).toHaveLength(1)
-    expect(diagnostics[0].start).toBe(source.lastIndexOf("status"))
+    expect(diagnostics).toHaveLength(2)
+    expect(diagnostics.map(({ start }) => start)).toEqual([
+      source.indexOf('status: "paid"', source.indexOf("totals.match({ status")),
+      source.indexOf('status: "paid"', source.indexOf("summary.match({ status")),
+    ])
   } finally {
     await rm(fileName, { force: true })
   }
@@ -4879,6 +4893,18 @@ describe("installed application on a replica set", () => {
       for await (const _row of qualifying) break
       expect(cursors[5].close).toHaveBeenCalledOnce()
 
+      await expect(
+        qualifying
+          .group({ _id: null, sum: { $sum: "$total" }, customers: { $count: {} } })
+          .toArray(),
+      ).resolves.toStrictEqual([{ _id: null, sum: 110, customers: 1 }])
+      await expect(
+        totals
+          .match({ total: { $gte: 1000 } })
+          .group({ _id: null, sum: { $sum: "$total" }, customers: { $count: {} } })
+          .toArray(),
+      ).resolves.toStrictEqual([])
+
       const malformedNative = first.collection("paid_order_aggregate_legacy")
       await malformedNative.insertMany([
         { _id: new api.ObjectId(), customer_id: "c3", amount: 65, status: "paid" },
@@ -5011,6 +5037,7 @@ describe("installed application on a replica set", () => {
       reference: api.objectId("reference_id"),
       status: api.oneOf(["open", "paid"]),
       amount: api.number().nullable().optional(),
+      tags: api.array(api.string()),
       shipping: api
         .object("shipping_address", { postalCode: api.string("postal_code").nullable() })
         .nullable()
@@ -5124,9 +5151,44 @@ describe("installed application on a replica set", () => {
           { _id: null, rows: 3 },
         ]),
       )
+    } finally {
+      await native.drop()
+    }
+  })
 
-      const aggregateCallsBeforeInvalid = vi.spyOn(api.Collection.prototype, "aggregate")
-      const callsBeforeInvalid = aggregateCallsBeforeInvalid.mock.calls.length
+  it("rejects malformed group keys and accumulators before the driver call", async () => {
+    const definition = api.collection("invalid_group_inputs", {
+      id: api.objectId("_id"),
+      customerId: api.string("customer_id"),
+      amount: api.number(),
+      status: api.string(),
+      tags: api.array(api.string()),
+      shipping: api.object({ postalCode: api.string("postal_code") }),
+    })
+    const native = first.collection("invalid_group_inputs")
+    const bound = api.mongoshape(first, { schema: { orders: definition } }).orders
+    const aggregateBoundary = vi.spyOn(api.Collection.prototype, "aggregate")
+    try {
+      let returnedInvalidKey = false
+      aggregateBoundary.mockImplementationOnce(() => ({
+        async next() {
+          if (returnedInvalidKey) return null
+          returnedInvalidKey = true
+          return { _id: "not-null" }
+        },
+        async close() {},
+      }))
+      const invalidLiteralNull = await validationError(
+        bound.aggregate().group({ _id: null }).toArray(),
+      )
+      expect(invalidLiteralNull).toMatchObject({
+        operation: "aggregate",
+        phase: "result",
+        path: "_id",
+        expected: "oneOf",
+        actual: "string",
+      })
+      const callsBeforeInvalid = aggregateBoundary.mock.calls.length
       expect(() => bound.aggregate().group({ _id: "$shipping", rows: { $count: {} } })).toThrow(
         api.MongoShapeValidationError,
       )
@@ -5137,26 +5199,78 @@ describe("installed application on a replica set", () => {
         bound.aggregate().group({ _id: { $literal: "c1" }, rows: { $count: {} } }),
       ).toThrow(api.MongoShapeValidationError)
       expect(() =>
+        bound
+          .aggregate()
+          .group({ _id: { postalCode: "$shipping.postalCode" }, rows: { $count: {} } }),
+      ).toThrow(api.MongoShapeValidationError)
+      expect(() =>
         bound.aggregate().group({ _id: "$customerId", rows: { $count: { extra: true } } }),
       ).toThrow(api.MongoShapeValidationError)
+      for (const accumulator of [null, [], 5, "count"]) {
+        expect(() => bound.aggregate().group({ _id: "$customerId", rows: accumulator })).toThrow(
+          api.MongoShapeValidationError,
+        )
+      }
+      for (const count of [null, [], 5, "count", { extra: true }]) {
+        expect(() =>
+          bound.aggregate().group({ _id: "$customerId", rows: { $count: count } }),
+        ).toThrow(api.MongoShapeValidationError)
+      }
+      for (const alias of ["$bad", "a.b"]) {
+        expect(() =>
+          bound.aggregate().group({ _id: "$customerId", [alias]: { $count: {} } }),
+        ).toThrow(api.MongoShapeValidationError)
+      }
       expect(() =>
         bound.aggregate().group({ _id: "$customerId", rows: { $sum: "$status" } }),
       ).toThrow(api.MongoShapeValidationError)
-      expect(aggregateCallsBeforeInvalid).toHaveBeenCalledTimes(callsBeforeInvalid)
-      aggregateCallsBeforeInvalid.mockRestore()
+      expect(aggregateBoundary).toHaveBeenCalledTimes(callsBeforeInvalid)
+    } finally {
+      aggregateBoundary.mockRestore()
+      await native.drop().catch(() => undefined)
+    }
+  })
 
-      const decimalDefinition = api.collection("decimal_group_accumulators", {
-        id: api.objectId("_id"),
-        amount: api.decimal128(),
-        optionalAmount: api.decimal128().optional(),
-        details: api.object({ amount: api.decimal128() }).nullable().optional(),
-      })
-      const decimalNative = first.collection("decimal_group_accumulators")
-      await decimalNative.insertOne({
-        _id: new api.ObjectId(),
-        amount: api.Decimal128.fromString("1.25"),
-      })
-      const decimalBound = api.mongoshape(first, { schema: { orders: decimalDefinition } }).orders
+  it("validates Decimal128 sums and rejects inexact BSON results", async () => {
+    const decimalDefinition = api.collection("decimal_group_accumulators", {
+      id: api.objectId("_id"),
+      amount: api.decimal128(),
+      optionalAmount: api.decimal128().optional(),
+      maybeAmount: api.decimal128().nullable().optional(),
+      details: api.object({ amount: api.decimal128() }).nullable().optional(),
+    })
+    const decimalNative = first.collection("decimal_group_accumulators")
+    const oversized = first.collection("group_large_integer_sum")
+    await decimalNative.insertOne({
+      _id: new api.ObjectId(),
+      amount: api.Decimal128.fromString("1.25"),
+    })
+    await oversized.insertOne({
+      _id: new api.ObjectId(),
+      amount: api.Long.fromString("9007199254740993"),
+    })
+    const decimalBound = api.mongoshape(first, { schema: { orders: decimalDefinition } }).orders
+    const largeBound = api.mongoshape(first, {
+      schema: {
+        orders: api.collection("group_large_integer_sum", {
+          id: api.objectId("_id"),
+          amount: api.number(),
+        }),
+      },
+    }).orders
+    const cursorFor = (row) => {
+      let returned = false
+      return {
+        async next() {
+          if (returned) return null
+          returned = true
+          return row
+        },
+        async close() {},
+      }
+    }
+    const aggregateBoundary = vi.spyOn(api.Collection.prototype, "aggregate")
+    try {
       expect(
         await decimalBound
           .aggregate()
@@ -5169,20 +5283,12 @@ describe("installed application on a replica set", () => {
       expect(() =>
         decimalBound.aggregate().group({ _id: null, total: { $sum: "$details.amount" } }),
       ).toThrow(api.MongoShapeValidationError)
-
-      const oversized = first.collection("group_large_integer_sum")
-      await oversized.insertOne({
-        _id: new api.ObjectId(),
-        amount: api.Long.fromString("9007199254740993"),
-      })
-      const largeBound = api.mongoshape(first, {
-        schema: {
-          orders: api.collection("group_large_integer_sum", {
-            id: api.objectId("_id"),
-            amount: api.number(),
-          }),
-        },
-      }).orders
+      expect(() =>
+        decimalBound
+          .aggregate()
+          .group({ _id: "$maybeAmount" })
+          .group({ _id: "$_id", total: { $sum: "$_id" } }),
+      ).toThrow(api.MongoShapeValidationError)
       await expect(
         largeBound
           .aggregate()
@@ -5194,18 +5300,6 @@ describe("installed application on a replica set", () => {
         path: "total",
         actual: "Long",
       })
-      const cursorFor = (row) => {
-        let returned = false
-        return {
-          async next() {
-            if (returned) return null
-            returned = true
-            return row
-          },
-          async close() {},
-        }
-      }
-      const aggregateBoundary = vi.spyOn(api.Collection.prototype, "aggregate")
       aggregateBoundary.mockImplementationOnce(() =>
         cursorFor({ _id: null, rows: api.Long.fromString("9007199254740993") }),
       )
@@ -5222,11 +5316,10 @@ describe("installed application on a replica set", () => {
           .group({ _id: null, total: { $sum: "$amount" } })
           .toArray(),
       ).rejects.toMatchObject({ path: "total", expected: "decimal128", actual: "number" })
-      aggregateBoundary.mockRestore()
-      await decimalNative.drop()
-      await oversized.drop()
     } finally {
-      await native.drop()
+      aggregateBoundary.mockRestore()
+      await decimalNative.drop().catch(() => undefined)
+      await oversized.drop().catch(() => undefined)
     }
   })
 

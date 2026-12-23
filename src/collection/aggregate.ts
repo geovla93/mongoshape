@@ -55,7 +55,7 @@ type GroupArgument<S extends FieldShape> = {
   readonly _id: Ref<S> | null
 }
 type GroupKeyField<S extends FieldShape, A> = A extends { readonly _id: null }
-  ? Field<"string", undefined, null, false, true>
+  ? Field<"oneOf", undefined, null, false, true>
   : A extends { readonly _id: `$${infer P}` }
     ? P extends ScalarFieldPath<S>
       ? FieldAtPath<S, P> extends Field<
@@ -76,7 +76,13 @@ type GroupKeyField<S extends FieldShape, A> = A extends { readonly _id: null }
             | (N extends true ? null : never)
             | (HasNullableParent<S, P> extends true ? null : never),
             false,
-            false,
+            O extends true
+              ? true
+              : N extends true
+                ? true
+                : HasNullableParent<S, P> extends true
+                  ? true
+                  : false,
             false,
             C,
             E
@@ -92,17 +98,41 @@ type AccumulatorField<S extends FieldShape, E> = E extends { readonly $count: Re
       ? Field<"decimal128", undefined>
       : Field<"number", undefined>
     : never
-type GroupShape<S extends FieldShape, A> = Simplify<
-  { _id: GroupKeyField<S, A> } & {
-    [K in keyof A as K extends "_id" ? never : K]: AccumulatorField<S, A[K]>
-  }
->
+type GroupAccumulatorKeys<A> = {
+  [K in Exclude<keyof A, "_id">]: Exclude<A[K], undefined> extends never
+    ? {} extends Pick<A, K>
+      ? never
+      : K
+    : K
+}[Exclude<keyof A, "_id">]
+type ValidGroupAlias<K> = K extends string
+  ? K extends "" | `$${string}` | `${string}.${string}` | `${string}\0${string}`
+    ? false
+    : true
+  : false
+type GroupAccumulatorArgument<S extends FieldShape, A> = {
+  [K in GroupAccumulatorKeys<A>]: ValidGroupAlias<K> extends true
+    ? ValidAccumulator<S, Exclude<A[K & keyof A], undefined>>
+    : never
+}
+type GroupShape<S extends FieldShape, A> =
+  A extends GroupArgument<S>
+    ? Simplify<
+        { _id: GroupKeyField<S, A> } & {
+          [K in GroupAccumulatorKeys<A>]: AccumulatorField<S, Exclude<A[K], undefined>>
+        }
+      >
+    : never
 type ValidAccumulator<S extends FieldShape, E> = E extends { readonly $sum: infer P }
   ? P extends SumReference<S>
     ? Exact<E, { readonly $sum: P }>
     : never
-  : E extends { readonly $count: Record<never, never> }
-    ? Exact<E, { readonly $count: Record<never, never> }>
+  : E extends { readonly $count: infer C }
+    ? C extends object
+      ? keyof C extends never
+        ? Exact<E, { readonly $count: Record<never, never> }>
+        : never
+      : never
     : never
 
 export interface AggregateQuery<S extends FieldShape> extends AsyncIterable<DocumentOf<S>> {
@@ -112,16 +142,20 @@ export interface AggregateQuery<S extends FieldShape> extends AsyncIterable<Docu
     specification: A & NoInfer<GroupArgumentValid<S, A>>,
   ): AggregateQuery<GroupShape<S, A>>
 }
-type GroupArgumentValid<S extends FieldShape, A> = A extends { readonly _id: infer Key }
-  ? Key extends null | Ref<S>
-    ? { readonly _id: Key } & {
-        [K in Exclude<keyof A, "_id">]: ValidAccumulator<S, A[K]>
-      }
-    : never
-  : never
+type GroupArgumentValid<S extends FieldShape, A> =
+  A extends GroupArgument<S> ? (A extends unknown ? GroupAccumulatorArgument<S, A> : never) : never
 
 type DriverAggregate = Pick<DriverCollection, "aggregate">
 type Stage = Record<string, unknown>
+
+function defineOwn(target: Record<string, unknown>, key: string, value: unknown): void {
+  Object.defineProperty(target, key, {
+    value,
+    enumerable: true,
+    configurable: true,
+    writable: true,
+  })
+}
 
 export function createAggregate<S extends FieldShape>(
   initial: S,
@@ -199,7 +233,7 @@ export function createAggregate<S extends FieldShape>(
         let keyField: FieldShape[string] | undefined
         if (key === null) {
           mappedKey = null
-          keyField = new Field("string", undefined, undefined, undefined, undefined, false, true)
+          keyField = new Field("oneOf", undefined, undefined, undefined, undefined, false, true)
         } else if (typeof key === "string" && key.startsWith("$")) {
           const path = key.slice(1)
           const resolved = resolveFieldPath(
@@ -296,18 +330,8 @@ export function createAggregate<S extends FieldShape>(
                 undefined,
                 "aggregate",
               )
-            Object.defineProperty(mapped, name, {
-              value: { $count: {} },
-              enumerable: true,
-              configurable: true,
-              writable: true,
-            })
-            Object.defineProperty(output, name, {
-              value: new Field("number", undefined),
-              enumerable: true,
-              configurable: true,
-              writable: true,
-            })
+            defineOwn(mapped, name, { $count: {} })
+            defineOwn(output, name, new Field("number", undefined))
           } else if (Object.hasOwn(accumulator, "$sum")) {
             const reference = accumulator.$sum
             if (typeof reference !== "string" || !reference.startsWith("$"))
@@ -351,18 +375,8 @@ export function createAggregate<S extends FieldShape>(
                 resolved.storedPath,
                 "aggregate",
               )
-            Object.defineProperty(mapped, name, {
-              value: { $sum: `$${resolved.storedPath}` },
-              enumerable: true,
-              configurable: true,
-              writable: true,
-            })
-            Object.defineProperty(output, name, {
-              value: new Field(decimal ? "decimal128" : "number", undefined),
-              enumerable: true,
-              configurable: true,
-              writable: true,
-            })
+            defineOwn(mapped, name, { $sum: `$${resolved.storedPath}` })
+            defineOwn(output, name, new Field(decimal ? "decimal128" : "number", undefined))
           } else
             inputError(
               `group.${name}`,

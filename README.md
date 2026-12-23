@@ -221,10 +221,12 @@ You can group the result again using its earlier key or accumulator:
 ```ts
 const summary = qualifying.group({
   _id: null,
-  total: { $sum: "$total" },
+  sum: { $sum: "$total" },
   customers: { $count: {} },
 })
 ```
+
+With qualifying totals of 65 and 45, the summary is `{ _id: null, sum: 110, customers: 1 }`.
 
 ## Update selected fields
 
