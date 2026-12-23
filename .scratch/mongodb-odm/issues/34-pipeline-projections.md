@@ -4,7 +4,7 @@
 
 **Blocked by:** 25 (Select customer and address fields), 32 (Report qualifying paid customers)
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 - [ ] `project` accepts a nonempty read-style selection on the current row. Keep selected mappings and the current ID by default when present. Support repeated projections. Once dropped, the ID stays unavailable until a group creates a key. Dropping a malformed required group key avoids validating that discarded value.
 - [ ] In inclusion mode, resolve every copy against the incoming row. Sibling expressions cannot read new aliases. A reference to an existing name reads the incoming value. Retain the source only when selected or included by default.
