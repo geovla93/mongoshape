@@ -435,27 +435,10 @@ describe("installed application on a replica set", () => {
     for await (const _row of batchBound.find()) break
     expect(commands.slice(killStart).some(event => event.commandName === "killCursors" && event.command.cursors?.some(cursorId => !cursorId.isZero()))).toBe(true)
 
-    const raw = first.collection("lazy_find_empty")
-    await raw.insertMany([
-      { _id: new api.ObjectId(), customer_id: "c1", amount: 10 },
-      { _id: new api.ObjectId(), customer_id: "c1", amount: 20 },
-      { _id: new api.ObjectId(), customer_id: "c1", amount: "bad-private-value" },
-    ])
-    const arrayError = await validationError(bound.find().toArray())
-    expect(arrayError).toMatchObject({ operation: "find", phase: "result", rowIndex: 2, path: "amount", reason: "typeMismatch", expected: "number", actual: "string" })
-    expect(arrayError.message).not.toContain("bad-private-value")
-    let delivered = 0
-    let iterationError
-    try {
-      for await (const _row of bound.find()) delivered++
-    } catch (error) {
-      iterationError = error
-    }
-    expect(delivered).toBe(2)
-    expect(iterationError).toMatchObject({ operation: "find", phase: "result", rowIndex: 2, path: "amount", reason: "typeMismatch", expected: "number", actual: "string" })
-    expect(emptyCursors).toHaveLength(5)
+    expect(emptyCursors).toHaveLength(3)
     expect(emptyCursors.every(({ close }) => close.mock.calls.length === 1)).toBe(true)
 
+    const raw = first.collection("lazy_find_empty")
     const decodeId = new api.ObjectId()
     await raw.insertOne({ _id: decodeId, customer_id: "bigint-setting", amount: api.Long.fromString("45") })
     const bigintDb = api.mongoshape(client.db(first.databaseName, { useBigInt64: true }), { schema: { lazyFindEmpty: definition } }).lazyFindEmpty
@@ -470,6 +453,34 @@ describe("installed application on a replica set", () => {
     }))
     await expect(bound.find().toArray()).rejects.toBe(driverError)
     expect(close).toHaveBeenCalledTimes(1)
+
+    const closeError = new Error("cursor close failure")
+    findSpy.mockImplementationOnce(() => ({
+      next: async () => null,
+      close: async () => { throw closeError },
+    }))
+    await expect(bound.find().toArray()).rejects.toBe(closeError)
+
+    const primaryError = new Error("primary driver failure")
+    findSpy.mockImplementationOnce(() => ({
+      next: async () => { throw primaryError },
+      close: async () => { throw closeError },
+    }))
+    await expect(bound.find().toArray()).rejects.toBe(primaryError)
+  })
+
+  it("rejects an explicit undefined find filter before driver work", () => {
+    const definition = api.collection("undefined_find_filter", {
+      id: api.objectId("_id"),
+      customerId: api.string("customer_id"),
+    })
+    const bound = api.mongoshape(first, { schema: { undefinedFindFilter: definition } }).undefinedFindFilter
+    const find = vi.spyOn(api.Collection.prototype, "find")
+    expect(() => bound.find(undefined)).toThrow(api.MongoShapeValidationError)
+    expect(() => bound.find(undefined, {})).toThrow(api.MongoShapeValidationError)
+    expect(() => bound.find({}, { session: {} })).toThrow(api.MongoShapeValidationError)
+    expect(() => bound.find({}, { limit: 1 })).toThrow(api.MongoShapeValidationError)
+    expect(find).not.toHaveBeenCalled()
   })
 
   it("reports the same mapped third-row failure in array and async consumption", async () => {
@@ -493,24 +504,29 @@ describe("installed application on a replica set", () => {
     })
     try {
       const arrayError = await validationError(bound.find().toArray())
+      expect(arrayError).toBeInstanceOf(api.MongoShapeValidationError)
       expect(arrayError).toMatchObject({
         operation: "find", phase: "result", rowIndex: 2, path: "amount", storedPath: "total_amount",
         reason: "typeMismatch", expected: "number", actual: "string",
       })
       expect(arrayError.message).not.toContain("private-value")
+      expect(JSON.stringify(arrayError)).not.toContain("private-value")
       expect(orderedCursors[0].close).toHaveBeenCalledTimes(1)
-      let delivered = 0
+      const delivered = []
       let iterationError
       try {
-        for await (const _row of bound.find()) delivered++
+        for await (const row of bound.find()) delivered.push(row.amount)
       } catch (error) {
         iterationError = error
       }
-      expect(delivered).toBe(2)
+      expect(delivered).toEqual([10, 20])
+      expect(iterationError).toBeInstanceOf(api.MongoShapeValidationError)
       expect(iterationError).toMatchObject({
         operation: "find", phase: "result", rowIndex: 2, path: "amount", storedPath: "total_amount",
         reason: "typeMismatch", expected: "number", actual: "string",
       })
+      expect(iterationError.message).not.toContain("private-value")
+      expect(JSON.stringify(iterationError)).not.toContain("private-value")
       expect(orderedCursors[1].close).toHaveBeenCalledTimes(1)
     } finally {
       findSpy.mockRestore()

@@ -405,6 +405,8 @@ const lazyFind = db.shopOrders.find()
 const lazyFindRows = lazyFind.toArray()
 const lazyFindElement: Equal<Awaited<typeof lazyFindRows>[number], Expected> = true
 void lazyFindElement
+const firstLazyRow = (await lazyFindRows)[0]
+if (firstLazyRow) void firstLazyRow.amount
 for await (const lazyFindRow of lazyFind) {
   const lazyFindIterationType: Equal<typeof lazyFindRow, Expected> = true
   void lazyFindIterationType
@@ -414,5 +416,11 @@ const emptyLazyFind = db.shopOrders.find({}, { session })
 const emptyLazyFindRows = emptyLazyFind.toArray()
 const emptyLazyFindElement: Equal<Awaited<typeof emptyLazyFindRows>[number], Expected> = true
 void emptyLazyFindElement
+// @ts-expect-error An explicit undefined filter is invalid; omit the argument for an unfiltered query.
+void db.shopOrders.find(undefined)
+// @ts-expect-error An explicit undefined filter remains invalid when options are supplied.
+void db.shopOrders.find(undefined, { session })
+// @ts-expect-error Find options reject keys outside the supported session option.
+void db.shopOrders.find({}, { session, limit: 1 })
 // @ts-expect-error Lazy result indexing remains unchecked.
 void (await lazyFindRows)[0].amount

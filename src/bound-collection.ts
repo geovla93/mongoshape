@@ -317,7 +317,7 @@ function preflightValue(field: FieldShape[string], value: unknown, path: string,
       preflightValue(element, item, `${path}.${index}`, `${stored}.${index}`, operation, phase))
   }
   if (!matchesField(field.kind, value, field.choices)) throw typeMismatch(operation, phase, path, stored, field.kind, actualKind(value))
-  return phase === "default" ? cloneDefault(field, value) : value
+  return phase === "default" ? cloneScalarValue(field, value) : value
 }
 
 function preflightDocument(
@@ -367,7 +367,7 @@ function preflightDocument(
   return copy
 }
 
-function cloneDefault(field: FieldShape[string], value: unknown): unknown {
+function cloneScalarValue(field: FieldShape[string], value: unknown): unknown {
   if (value === null || typeof value !== "object") return value
   if (field.kind === "date" && value instanceof Date) return new Date(value.getTime())
   if (field.kind === "objectId" && value instanceof ObjectId) return new ObjectId(Buffer.from(value.id))
@@ -454,6 +454,30 @@ function prepareFieldValue(field: FieldShape[string], value: unknown, operation:
   return value
 }
 
+const bsonReadOptions = {
+  useBigInt64: false,
+  promoteLongs: true,
+  promoteValues: true,
+  promoteBuffers: false,
+  raw: false,
+} as const
+
+function mapFilter(fields: FieldShape, filter: Record<string, unknown>, operation: "find" | "findOne", cloneScalars: boolean): Record<string, unknown> {
+  const mappedEntries: [string, unknown][] = []
+  for (const [key, candidate] of Object.entries(filter)) {
+    const field = Object.hasOwn(fields, key) ? fields[key] : undefined
+    if (field === undefined) return inputError(key, "unknownField", "declared field", actualKind(candidate), undefined, operation)
+    if (field.kind === "object" || field.kind === "array") {
+      inputError(key, "unsupportedFilter", "scalar field", actualKind(candidate), field.storedName ?? key, operation)
+    }
+    if (!matchesField(field.kind, candidate, field.choices)) {
+      inputError(key, "typeMismatch", field.kind, actualKind(candidate), field.storedName ?? key, operation)
+    }
+    mappedEntries.push([field.storedName ?? key, cloneScalars ? cloneScalarValue(field, candidate) : candidate])
+  }
+  return Object.fromEntries(mappedEntries)
+}
+
 export function createBoundCollection<S extends FieldShape>(
   fields: S,
   native: Pick<DriverCollection, "find" | "findOne" | "insertOne" | "writeConcern">,
@@ -511,122 +535,63 @@ export function createBoundCollection<S extends FieldShape>(
       if (!plainRecord(filter))
         inputError("filter", "invalidFilter", "plain object", actualKind(filter))
       const session = validateOptions(options, "findOne")
-
-      const mappedEntries: [string, unknown][] = []
-      for (const [key, value] of Object.entries(filter)) {
-        const field = Object.hasOwn(fields, key) ? fields[key] : undefined
-        const candidate: unknown = value
-        if (field === undefined)
-          return inputError(key, "unknownField", "declared field", actualKind(candidate))
-        if (field.kind === "object" || field.kind === "array") inputError(key, "unsupportedFilter", "scalar field", actualKind(candidate), field.storedName ?? key, "findOne")
-        if (!matchesField(field.kind, candidate, field.choices))
-          inputError(
-            key,
-            "typeMismatch",
-            field.kind,
-            actualKind(candidate),
-            field.storedName !== undefined && field.storedName !== key
-              ? field.storedName
-              : undefined,
-          )
-        mappedEntries.push([field.storedName ?? key, candidate])
-      }
-
-      const raw = await native.findOne(Object.fromEntries(mappedEntries), {
+      const mappedFilter = mapFilter(fields, filter, "findOne", false)
+      const raw = await native.findOne(mappedFilter, {
         ...(session ? { session } : {}),
-        useBigInt64: false,
-        promoteLongs: true,
-        promoteValues: true,
-        promoteBuffers: false,
-        raw: false,
+        ...bsonReadOptions,
       })
       if (raw === null) return null
       return validateStoredDocument(fields, raw, "findOne", "result")
     },
-    find(filter: Filter<S> = {} as Filter<S>, options?: OperationOptions): FindQuery<S> {
+    find(filter?: Filter<S>, options?: OperationOptions): FindQuery<S> {
       if (arguments.length > 2) {
         inputError("arguments", "unsupportedArguments", "filter and options", actualKind(arguments[2]), undefined, "find")
       }
-      if (!plainRecord(filter)) inputError("filter", "invalidFilter", "plain object", actualKind(filter), undefined, "find")
+      const providedFilter: unknown = arguments.length === 0 ? {} : filter
+      if (!plainRecord(providedFilter)) return inputError("filter", "invalidFilter", "plain object", actualKind(providedFilter), undefined, "find")
       const session = validateOptions(options, "find")
-      const snapshot = ownDataSnapshot(filter, "find", "filter")
-      const mappedEntries: [string, unknown][] = []
-      for (const [key, candidate] of Object.entries(snapshot)) {
-        const field = Object.hasOwn(fields, key) ? fields[key] : undefined
-        if (field === undefined) return inputError(key, "unknownField", "declared field", actualKind(candidate), undefined, "find")
-        if (field.kind === "object" || field.kind === "array") {
-          inputError(key, "unsupportedFilter", "scalar field", actualKind(candidate), field.storedName ?? key, "find")
-        }
-        if (!matchesField(field.kind, candidate, field.choices)) {
-          inputError(key, "typeMismatch", field.kind, actualKind(candidate), field.storedName ?? key, "find")
-        }
-        mappedEntries.push([field.storedName ?? key, cloneDefault(field, candidate)])
-      }
-      const mappedFilter = Object.fromEntries(mappedEntries)
+      const snapshot = ownDataSnapshot(providedFilter, "find", "filter")
+      const mappedFilter = mapFilter(fields, snapshot, "find", true)
+      const makeCursor = (): FindCursor => native.find(mappedFilter, { ...(session ? { session } : {}), ...bsonReadOptions })
 
-      const readOptions = {
-        ...(session ? { session } : {}),
-        useBigInt64: false,
-        promoteLongs: true,
-        promoteValues: true,
-        promoteBuffers: false,
-        raw: false,
-      }
-      const makeCursor = (): FindCursor => native.find(mappedFilter, readOptions)
-      const close = async (cursor: FindCursor): Promise<void> => {
+      const validatedRows = async function* (): AsyncIterableIterator<DocumentOf<S>> {
+        const cursor = makeCursor()
+        let rowIndex = 0
+        let failed = false
         try {
-          await cursor.close()
-        } catch {
-          // Keep the iteration or driver failure as the observable error.
+          while (true) {
+            const raw = await cursor.next()
+            if (raw === null) return
+            try {
+              const row = validateStoredDocument(fields, raw, "find", "result")
+              rowIndex++
+              yield row
+            } catch (error) {
+              if (error instanceof MongoShapeValidationError && error.phase === "result") {
+                Object.assign(error, { rowIndex })
+              }
+              throw error
+            }
+          }
+        } catch (error) {
+          failed = true
+          throw error
+        } finally {
+          try {
+            await cursor.close()
+          } catch (closeError) {
+            if (!failed) throw closeError
+          }
         }
       }
 
       return {
         async toArray(): Promise<DocumentOf<S>[]> {
-          const cursor = makeCursor()
           const rows: DocumentOf<S>[] = []
-          try {
-            let rowIndex = 0
-            while (true) {
-              const raw = await cursor.next()
-              if (raw === null) return rows
-              try {
-                rows.push(validateStoredDocument(fields, raw, "find", "result"))
-              } catch (error) {
-                if (error instanceof MongoShapeValidationError && error.phase === "result") {
-                  Object.assign(error, { rowIndex })
-                }
-                throw error
-              }
-              rowIndex++
-            }
-          } finally {
-            await close(cursor)
-          }
+          for await (const row of validatedRows()) rows.push(row)
+          return rows
         },
-        async *[Symbol.asyncIterator](): AsyncIterableIterator<DocumentOf<S>> {
-          const cursor = makeCursor()
-          let rowIndex = 0
-          try {
-            while (true) {
-              const raw = await cursor.next()
-              if (raw === null) return
-              let row: DocumentOf<S>
-              try {
-                row = validateStoredDocument(fields, raw, "find", "result")
-              } catch (error) {
-                if (error instanceof MongoShapeValidationError && error.phase === "result") {
-                  Object.assign(error, { rowIndex })
-                }
-                throw error
-              }
-              rowIndex++
-              yield row
-            }
-          } finally {
-            await close(cursor)
-          }
-        },
+        [Symbol.asyncIterator]: validatedRows,
       }
     },
   }

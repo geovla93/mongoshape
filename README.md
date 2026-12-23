@@ -114,7 +114,7 @@ try {
 
 ## Save and consume a find
 
-`find()` returns a lazy query. Consume it as a validated array or stream it with `for await`. Each consumption runs the captured filter again with a fresh driver cursor, so a saved query can see documents inserted after it was created. Breaking out of iteration closes that cursor.
+`find()` returns a lazy query. Consume it as a validated array or stream it with `for await`. Each consumption runs the captured filter again with a fresh driver cursor, so a saved query can see documents inserted after it was created. Breaking out of iteration closes that cursor. If you pass a session, MongoShape forwards it to each execution. The caller owns the session lifecycle.
 
 ```ts
 const customerOrders = db.shopOrders.find({ customerId: "c1" }, { session })
@@ -125,7 +125,7 @@ for await (const order of customerOrders) {
 }
 ```
 
-The array elements and iteration variables are full reads, and each returned document is validated before it is exposed. A malformed row rejects `toArray()` as a whole; async iteration can yield earlier valid rows before it rejects.
+The array elements and iteration variables are full reads, and each returned document is validated before it is exposed. A malformed row rejects `toArray()` as a whole. Async iteration can yield earlier valid rows before it rejects.
 
 Keep database work inside the `try` block and use the client and bound database before `client.close()` runs in `finally`. MongoShape rejects an inherited unacknowledged write concern (`w: 0`) before preparing an insert. An acknowledged database override or an acknowledged transaction permits the write. Typed reads use standard driver BSON promotion for that operation. A safe BSON integer can be returned as a number even when the client uses `useBigInt64`. An integer that the driver decodes as a `Long` fails number validation. Direct driver reads keep the client's configured decoding behavior.
 
