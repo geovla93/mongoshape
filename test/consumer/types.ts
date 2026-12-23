@@ -141,10 +141,10 @@ void paymentOrdersBound.updateOne({ customerId: "c1" }, savedUpdate)
 const makeUpdate = () => ({ $set: { status: "paid", statuz: "paid" } }) as const
 // @ts-expect-error Function-returned updates reject extra keys at the consuming call.
 void paymentOrdersBound.updateOne({ customerId: "c1" }, makeUpdate())
-const savedFilter = { status: "paid", statuz: "paid" }
+const savedFilter = { status: "paid", statuz: "paid" } as const
 // @ts-expect-error Saved filters reject extra keys at the consuming call.
 void paymentOrdersBound.updateMany(savedFilter, { $set: { status: "paid" } })
-const makeFilter = () => ({ status: "paid", statuz: "paid" })
+const makeFilter = () => ({ status: "paid", statuz: "paid" }) as const
 // @ts-expect-error Function-returned filters reject extra keys at the consuming call.
 void paymentOrdersBound.updateMany(makeFilter(), { $set: { status: "paid" } })
 const updateAlternatives =

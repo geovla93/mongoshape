@@ -3827,28 +3827,100 @@ describe("installed application on a replica set", () => {
   })
 
   it.each([
-    [{ id: "bad" }, { $set: { status: "paid" } }],
-    [{ id }, {}],
-    [{ id }, { $set: { "maybeShipping.label": "x" } }],
-    [{ id }, { $set: { "optionalShipping.label": "x" } }],
-    [{ id }, { $set: { "tags.0": "x" } }],
-    [{ id }, { $set: { id: "root-id" } }],
-    [{ id }, { $unset: { customerId: 1 } }],
-    [{ id }, { $inc: { status: 1 } }],
-    [{ id }, { $set: { amount: undefined } }],
-    [{ id }, { $set: { "shipping.postalCode": 42 } }],
-    [{ id }, { $set: { shipping: { postalCode: "x", revision: 1 }, "shipping.postalCode": "y" } }],
-    [{ id }, { $set: { shipping: { postalCode: "x", revision: 1, postal_code: "hidden" } } }],
-    [{ id }, { $set: { addresses: [{ postalCode: "x", postal_code: "hidden" }] } }],
-    [{ id }, { $set: { shipping: { postalCode: "x" } } }],
-    [{ id }, { $set: { "shipping.revision": 2 }, $inc: { "shipping.revision": 1 } }],
-  ])("rejects invalid update input before the driver call: %j", async (filter, update) => {
+    {
+      name: "empty update",
+      update: () => ({}),
+      reason: "emptyUpdate",
+      path: "update",
+    },
+    {
+      name: "nullable nested parent",
+      update: () => ({ $set: { "maybeShipping.label": "x" } }),
+      reason: "unsafeNestedUpdate",
+      path: "maybeShipping.label",
+    },
+    {
+      name: "optional nested parent",
+      update: () => ({ $set: { "optionalShipping.label": "x" } }),
+      reason: "unsafeNestedUpdate",
+      path: "optionalShipping.label",
+    },
+    {
+      name: "array element path",
+      update: () => ({ $set: { "tags.0": "x" } }),
+      reason: "unsupportedUpdatePath",
+      path: "update.$set.tags.0",
+    },
+    {
+      name: "root ID",
+      update: () => ({ $set: { id: new api.ObjectId() } }),
+      reason: "immutableField",
+      path: "id",
+    },
+    {
+      name: "required unset",
+      update: () => ({ $unset: { customerId: 1 } }),
+      reason: "unsupportedUnset",
+      path: "customerId",
+    },
+    {
+      name: "nonnumeric increment",
+      update: () => ({ $inc: { status: 1 } }),
+      reason: "unsupportedIncrement",
+      path: "status",
+    },
+    {
+      name: "explicit undefined",
+      update: () => ({ $set: { amount: undefined } }),
+      reason: "typeMismatch",
+      path: "amount",
+    },
+    {
+      name: "mapped nested type mismatch",
+      update: () => ({ $set: { "shipping.postalCode": 42 } }),
+      reason: "typeMismatch",
+      path: "shipping.postalCode",
+    },
+    {
+      name: "overlapping parent and child paths",
+      update: () => ({
+        $set: { shipping: { postalCode: "x", revision: 1 }, "shipping.postalCode": "y" },
+      }),
+      reason: "overlappingPath",
+      path: "shipping.postalCode",
+    },
+    {
+      name: "hidden stored key in embedded value",
+      update: () => ({
+        $set: { shipping: { postalCode: "x", revision: 1, postal_code: "hidden" } },
+      }),
+      reason: "unknownField",
+      path: "shipping.postal_code",
+    },
+    {
+      name: "hidden stored key in array document",
+      update: () => ({ $set: { addresses: [{ postalCode: "x", postal_code: "hidden" }] } }),
+      reason: "unknownField",
+      path: "addresses.0.postal_code",
+    },
+    {
+      name: "incomplete embedded value",
+      update: () => ({ $set: { shipping: { postalCode: "x" } } }),
+      reason: "missingField",
+      path: "shipping.revision",
+    },
+    {
+      name: "repeated path across operators",
+      update: () => ({ $set: { "shipping.revision": 2 }, $inc: { "shipping.revision": 1 } }),
+      reason: "overlappingPath",
+      path: "shipping.revision",
+    },
+  ])("rejects $name before the driver call", async ({ update, reason, path }) => {
     const { bound } = await makePartialUpdateFixture("partial_update_invalid")
     const updateOneSpy = vi.spyOn(api.Collection.prototype, "updateOne")
 
-    await expect(bound.updateOne(filter, update)).rejects.toBeInstanceOf(
-      api.MongoShapeValidationError,
-    )
+    const error = await validationError(bound.updateOne({ customerId: "c1" }, update()))
+    expect(error).toMatchObject({ operation: "updateOne", phase: "input", reason, path })
     expect(updateOneSpy).not.toHaveBeenCalled()
   })
 
@@ -3871,9 +3943,16 @@ describe("installed application on a replica set", () => {
 
   it("allows literal and dynamically empty updateMany filters to update their separate sets", async () => {
     const results = []
-    for (const [name, filter] of [
-      ["partial_update_empty_literal", {}],
-      ["partial_update_empty_dynamic", Object.fromEntries([])],
+    for (const [name, makeFilter] of [
+      ["partial_update_empty_literal", () => ({})],
+      [
+        "partial_update_empty_dynamic",
+        () => {
+          const filter = { status: "open" }
+          delete filter.status
+          return filter
+        },
+      ],
     ]) {
       const definition = api.collection(name, {
         id: api.objectId("_id"),
@@ -3884,7 +3963,7 @@ describe("installed application on a replica set", () => {
       await native.insertMany(ids.map((_id) => ({ _id, status: "open" })))
       const bound = api.mongoshape(first, { schema: { orders: definition } }).orders
 
-      expect(await bound.updateMany(filter, { $set: { status: "paid" } })).toStrictEqual({
+      expect(await bound.updateMany(makeFilter(), { $set: { status: "paid" } })).toStrictEqual({
         matchedCount: 3,
         modifiedCount: 3,
       })
@@ -3899,6 +3978,35 @@ describe("installed application on a replica set", () => {
       ["paid", "paid", "paid"],
       ["paid", "paid", "paid"],
     ])
+  })
+
+  it.each([
+    ["literal", () => ({})],
+    [
+      "dynamically emptied",
+      () => {
+        const filter = { customerId: "c1" }
+        delete filter.customerId
+        return filter
+      },
+    ],
+  ])("rejects a %s empty updateOne filter before the driver call", async (_name, makeFilter) => {
+    const definition = api.collection("empty_single_update_filter", {
+      id: api.objectId("_id"),
+      customerId: api.string("customer_id"),
+      status: api.oneOf(["open", "paid"]),
+    })
+    const bound = api.mongoshape(first, { schema: { orders: definition } }).orders
+    const updateOneSpy = vi.spyOn(api.Collection.prototype, "updateOne")
+
+    const error = await validationError(bound.updateOne(makeFilter(), { $set: { status: "paid" } }))
+    expect(error).toMatchObject({
+      operation: "updateOne",
+      phase: "input",
+      path: "filter",
+      reason: "emptyFilter",
+    })
+    expect(updateOneSpy).not.toHaveBeenCalled()
   })
 
   it("rejects an updateOne filter whose only OR branch can match every document", async () => {
@@ -4099,7 +4207,7 @@ describe("installed application on a replica set", () => {
       try {
         transactionSession.startTransaction({ writeConcern: { w: 1 } })
         expect(
-          await acknowledgedBound.updateOne(
+          await bound.updateOne(
             { id: transactionalId },
             { $set: { status: "paid" } },
             { session: transactionSession },
