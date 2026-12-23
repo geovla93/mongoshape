@@ -18,6 +18,7 @@ An implementation-ready specification for the first npm release of a MongoDB lib
 
 ## Decisions so far
 
+- [Can importers submit ordered batches and distinguish preflight failures from partial writes?](issues/28-ordered-inserts.md) — All five acceptance items passed. Frozen install, check, build and 99/99 installed-consumer tests passed against MongoDB Server 8.0.40. A duplicate-key error preserved its partial result, while a controlled post-write network failure demonstrated an unknown outcome without retry or rollback.
 - [Can a bound collection count matching orders and list distinct customer IDs and postal codes?](issues/27-count-and-distinct.md) — All four acceptance items passed. Frozen install, check, build and 88/88 installed-consumer tests passed against MongoDB Server 8.0.40.
 - [Can reads sort and return a predictable order page?](issues/26-order-pages.md) — All four acceptance items passed. Frozen install, check, build and 83/83 installed-consumer tests passed against MongoDB Server 8.0.40.
 - [Can reads select customer and address fields with inferred row types?](issues/25-read-projections.md) — All six acceptance items passed. Frozen install, check, build and 78/78 installed-consumer tests passed against MongoDB Server 8.0.40.
