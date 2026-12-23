@@ -356,21 +356,55 @@ type ProjectionOptionConstraint<Option, S extends FieldShape> = Option extends u
         : never
     : unknown
   : never
-type SortOptionConstraint<Option, S extends FieldShape> = Option extends unknown
-  ? "sort" extends keyof Option
-    ? Option extends { readonly sort: infer SortArg }
-      ? SortArg extends object
-        ? keyof SortArg extends never
-          ? never
-          : Record<Exclude<KeysOfUnion<SortArg>, ScalarFieldPath<S>>, never>
-        : never
-      : Option extends { readonly sort?: infer SortArg }
-        ? [SortArg] extends [never]
-          ? unknown
+type SortOptionConstraint<Option, S extends FieldShape> = false extends (
+  Option extends unknown ? SortValueValid<ValuesAtKey<Option, "sort">, S> : never
+)
+  ? never
+  : unknown
+type SortValueValid<SortArg, S extends FieldShape> = [Exclude<SortArg, undefined>] extends [never]
+  ? true
+  : false extends (
+        Exclude<SortArg, undefined> extends infer Alternative
+          ? Alternative extends object
+            ? {} extends Alternative
+              ? false
+              : Exclude<keyof Alternative, ScalarFieldPath<S>> extends never
+                ? Exclude<Alternative[keyof Alternative], 1 | -1 | undefined> extends never
+                  ? true
+                  : false
+                : false
+            : false
           : never
-        : never
-    : unknown
-  : never
+      )
+    ? false
+    : true
+type PageSizeLiteralValid<Value, Minimum extends 0 | 1> = [Exclude<Value, undefined>] extends [
+  never,
+]
+  ? true
+  : number extends Exclude<Value, undefined>
+    ? true
+    : Exclude<Value, undefined> extends number
+      ? Extract<
+          `${Exclude<Value, undefined>}`,
+          `${number}.${number}` | `-${string}` | `${string}e-${string}` | `${string}E-${string}`
+        > extends never
+        ? Minimum extends 1
+          ? 0 extends Exclude<Value, undefined>
+            ? false
+            : true
+          : true
+        : false
+      : false
+type PageSizeOptionConstraint<Option> = false extends (
+  Option extends unknown
+    ? PageSizeLiteralValid<ValuesAtKey<Option, "skip">, 0> extends true
+      ? PageSizeLiteralValid<ValuesAtKey<Option, "limit">, 1>
+      : false
+    : never
+)
+  ? never
+  : unknown
 type ExactOptions<
   Args,
   Allowed = OperationOptions<FieldShape>,
@@ -383,7 +417,8 @@ type ExactOptions<
           Allowed &
           Record<Exclude<KeysOfUnion<Option>, keyof Allowed>, never> &
           ProjectionOptionConstraint<Option, S> &
-          SortOptionConstraint<Option, S>,
+          SortOptionConstraint<Option, S> &
+          PageSizeOptionConstraint<Option>,
       ]
     : never
 export interface FindQuery<S extends FieldShape, D = DocumentOf<S>> extends AsyncIterable<D> {
@@ -642,12 +677,11 @@ function validateReadOptions(
   options: FindOptions<FieldShape> | undefined,
   fields: FieldShape,
   operation: "find" | "findOne",
-  paging: boolean,
 ): {
   driverOptions: {
     session?: ClientSession
     projection?: Record<string, 0 | 1>
-    sort?: Record<string, 1 | -1>
+    sort?: Map<string, 1 | -1>
     skip?: number
     limit?: number
   }
@@ -657,7 +691,7 @@ function validateReadOptions(
     "session",
     "projection",
     "sort",
-    ...(paging ? ["skip", "limit"] : []),
+    ...(operation === "find" ? ["skip", "limit"] : []),
   ])
   if (values === undefined) return { driverOptions: {}, selectedFields: fields }
   const session = values.session as ClientSession | undefined
@@ -704,7 +738,7 @@ function mapSort(
   fields: FieldShape,
   value: unknown,
   operation: "find" | "findOne",
-): Record<string, 1 | -1> {
+): Map<string, 1 | -1> {
   if (!plainRecord(value))
     return inputError(
       "sort",
@@ -714,9 +748,8 @@ function mapSort(
       undefined,
       operation,
     )
-  const mapped: Record<string, 1 | -1> = {}
-  const entries = [...filterEntries(value, operation, "sort", undefined, fields)]
-  if (entries.length === 0)
+  const mapped = new Map<string, 1 | -1>()
+  if (ownKeys(value).length === 0)
     inputError(
       "sort",
       "emptySort",
@@ -725,7 +758,7 @@ function mapSort(
       undefined,
       operation,
     )
-  for (const [path, direction] of entries) {
+  for (const [path, direction] of filterEntries(value, operation, "sort", undefined, fields)) {
     const resolved = resolveFilterPath(fields, path, operation, `sort.${path}`, "string")
     if (resolved.field.kind === "object" || resolved.field.kind === "array")
       inputError(
@@ -745,7 +778,7 @@ function mapSort(
         resolved.storedPath === path ? undefined : resolved.storedPath,
         operation,
       )
-    setOwn(mapped, resolved.storedPath, direction)
+    mapped.set(resolved.storedPath, direction as 1 | -1)
   }
   return mapped
 }
@@ -1584,12 +1617,7 @@ export function createBoundCollection<S extends FieldShape>(
         )
       if (!plainRecord(filter))
         inputError("filter", "invalidFilter", "plain object", actualKind(filter))
-      const { driverOptions, selectedFields } = validateReadOptions(
-        options,
-        fields,
-        "findOne",
-        false,
-      )
+      const { driverOptions, selectedFields } = validateReadOptions(options, fields, "findOne")
       const mappedFilter = mapFilter(fields, filter, "findOne", false)
       const raw = await native.findOne(mappedFilter, {
         ...driverOptions,
@@ -1619,7 +1647,7 @@ export function createBoundCollection<S extends FieldShape>(
           undefined,
           "find",
         )
-      const { driverOptions, selectedFields } = validateReadOptions(options, fields, "find", true)
+      const { driverOptions, selectedFields } = validateReadOptions(options, fields, "find")
       const mappedFilter = mapFilter(fields, providedFilter, "find", true)
       const makeCursor = (): FindCursor =>
         native.find(mappedFilter, {

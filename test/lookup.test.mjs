@@ -243,6 +243,34 @@ describe("installed application on a replica set", () => {
     expect(findOneSort).toStrictEqual(new Map([["amount", 1]]))
   })
 
+  it("keeps caller priority for mapped numeric field names and resolves ties by ID", async () => {
+    const definition = api.collection("numeric_sort_names", {
+      id: api.objectId("_id"),
+      major: api.number("2"),
+      minor: api.number("1"),
+      label: api.string(),
+    })
+    const bound = api.mongoshape(first, {
+      schema: { numericSortNames: definition },
+    }).numericSortNames
+    await first.collection("numeric_sort_names").insertMany([
+      { _id: new api.ObjectId("000000000000000000000002"), 2: 5, 1: 9, label: "inserted-first" },
+      { _id: new api.ObjectId("000000000000000000000001"), 2: 5, 1: 9, label: "id-first" },
+      { _id: new api.ObjectId("000000000000000000000000"), 2: 4, 1: 0, label: "lower-major" },
+    ])
+
+    const rows = await bound.find({}, { sort: { major: -1, minor: 1, id: 1 } }).toArray()
+    expect(rows.map((row) => row.label)).toEqual(["id-first", "inserted-first", "lower-major"])
+    const sort = commands.find(
+      (event) => event.commandName === "find" && event.command.find === "numeric_sort_names",
+    ).command.sort
+    expect([...sort]).toEqual([
+      ["2", -1],
+      ["1", 1],
+      ["_id", 1],
+    ])
+  })
+
   it("maps nested sort paths and returns only the requested page", async () => {
     const definition = api.collection("sorted_order_pages", {
       id: api.objectId("_id"),
@@ -307,11 +335,13 @@ describe("installed application on a replica set", () => {
       { sort: { unknown: 1 } },
       { sort: { shipping: 1 } },
       { sort: { tags: 1 } },
+      { sort: { "tags.0": 1 } },
       { skip: -1 },
       { skip: 1.5 },
       { limit: 0 },
       { limit: -1 },
       { limit: 1.5 },
+      { batchSize: 1 },
     ]) {
       expect(() => bound.find({}, options)).toThrow(api.MongoShapeValidationError)
       await expect(bound.findOne({}, options)).rejects.toBeInstanceOf(api.MongoShapeValidationError)
@@ -322,6 +352,56 @@ describe("installed application on a replica set", () => {
     await expect(bound.findOne({}, { limit: 1 })).rejects.toBeInstanceOf(
       api.MongoShapeValidationError,
     )
+    expect(find).not.toHaveBeenCalled()
+    expect(findOne).not.toHaveBeenCalled()
+  })
+
+  it("reports the first sort error before reading later accessors on both methods", async () => {
+    const definition = api.collection("first_sort_error", {
+      id: api.objectId("_id"),
+      first: api.number(),
+      second: api.number(),
+      shipping: api.object("shipping_address", { postalCode: api.string("postal_code") }),
+      tags: api.array(api.string()),
+    })
+    const bound = api.mongoshape(first, { schema: { firstSortError: definition } }).firstSortError
+    const sort = { first: 0 }
+    Object.defineProperty(sort, "second", {
+      enumerable: true,
+      get() {
+        throw new Error("later accessor")
+      },
+    })
+    const find = vi.spyOn(api.Collection.prototype, "find")
+    const findOne = vi.spyOn(api.Collection.prototype, "findOne")
+
+    expect(() => bound.find({}, { sort })).toThrow(
+      expect.objectContaining({ path: "sort.first", reason: "invalidSortDirection" }),
+    )
+    const firstError = await validationError(bound.findOne({}, { sort }))
+    expect(firstError).toMatchObject({
+      operation: "findOne",
+      phase: "input",
+      path: "sort.first",
+      reason: "invalidSortDirection",
+    })
+    expect(firstError).not.toHaveProperty("storedPath")
+    const scalarError = await validationError(bound.findOne({}, { sort: { shipping: 1 } }))
+    expect(scalarError).toMatchObject({
+      operation: "findOne",
+      phase: "input",
+      path: "sort.shipping",
+      reason: "unsupportedSort",
+      expected: "scalar field path",
+      actual: "object",
+      storedPath: "shipping_address",
+    })
+    const arrayPathError = await validationError(bound.findOne({}, { sort: { "tags.0": 1 } }))
+    expect(arrayPathError).toMatchObject({
+      path: "sort.tags.0",
+      reason: "unsupportedFilter",
+      storedPath: "tags",
+    })
     expect(find).not.toHaveBeenCalled()
     expect(findOne).not.toHaveBeenCalled()
   })

@@ -50,6 +50,15 @@ const projectedSortedRowsExact: Equal<
   { customerId: string }[]
 > = true
 void projectedSortedRowsExact
+for await (const sortedRow of db.shopOrders.find(
+  {},
+  { projection: { id: 0, customerId: 1 }, sort: { amount: -1, id: 1 } },
+)) {
+  const sortedRowExact: Equal<typeof sortedRow, { customerId: string }> = true
+  void sortedRowExact
+  // @ts-expect-error Sort keys remain absent from sorted projected rows.
+  void sortedRow.amount
+}
 const sortedFirst = await db.shopOrders.findOne(
   {},
   { projection: { id: 0, amount: 1 }, sort: { id: 1 } },
@@ -84,6 +93,49 @@ void db.shopOrders.find({}, { sort: { amount: 0 } })
 void db.shopOrders.find({}, { sort: {} })
 // @ts-expect-error Sort directions are literal 1 or -1.
 void db.shopOrders.findOne({}, { sort: { amount: 0 } })
+declare const savedSortAlternatives: { amount: 1 } | { amount: -1; typo: 1 }
+// @ts-expect-error Every saved sort alternative must have only declared keys.
+void db.shopOrders.find({}, { sort: savedSortAlternatives })
+declare const returnedSortAlternatives: () => { amount: 1 } | { amount: 1; typo: -1 }
+// @ts-expect-error Every returned sort alternative must have only declared keys.
+void db.shopOrders.findOne({}, { sort: returnedSortAlternatives() })
+declare const savedOptionAlternatives: { sort: { amount: 1 } } | { sort: { amount: -1; typo: 1 } }
+// @ts-expect-error Every options alternative must retain sort key validation.
+void db.shopOrders.find({}, savedOptionAlternatives)
+declare const savedDirectionAlternatives: { amount: 1 } | { amount: 0 }
+// @ts-expect-error Every sort alternative must use a supported direction.
+void db.shopOrders.find({}, { sort: savedDirectionAlternatives })
+const validSortAlternatives: { amount: 1; id: -1 } | { amount: -1; id: 1 } =
+  Math.random() > 0.5 ? { amount: 1, id: -1 } : { amount: -1, id: 1 }
+void db.shopOrders.findOne({}, { sort: validSortAlternatives })
+const returnedDisjointSort = (field: "amount" | "id") =>
+  field === "amount" ? { amount: 1 as const } : { id: -1 as const }
+void db.shopOrders.find({}, { sort: returnedDisjointSort(Math.random() ? "amount" : "id") })
+// @ts-expect-error Negative literal skip is rejected statically.
+void db.shopOrders.find({}, { skip: -1 })
+// @ts-expect-error Fractional literal skip is rejected statically.
+void db.shopOrders.find({}, { skip: 1.5 })
+// @ts-expect-error Scientific notation can represent a fractional page size.
+void db.shopOrders.find({}, { skip: 1e-7 })
+// @ts-expect-error Zero limit is rejected statically.
+void db.shopOrders.find({}, { limit: 0 })
+// @ts-expect-error Fractional literal limit is rejected statically.
+void db.shopOrders.find({}, { limit: 1.5 })
+void db.shopOrders.find({}, { skip: 0 })
+declare const dynamicSkip: number
+void db.shopOrders.find({}, { skip: dynamicSkip })
+const optionalPageOptions: { skip?: number; limit?: number } = {}
+void db.shopOrders.find({}, optionalPageOptions)
+const optionalSortOption: { sort?: { amount: 1 } } = {}
+void db.shopOrders.find({}, optionalSortOption)
+// @ts-expect-error findOne does not support paging options.
+void db.shopOrders.findOne({}, { skip: 0 })
+declare const savedPageAlternatives: { limit: 1 } | { limit: 0 }
+// @ts-expect-error Every page option alternative must have a positive limit.
+void db.shopOrders.find({}, savedPageAlternatives)
+declare const optionalSort: { sort: { amount?: 1 } }
+// @ts-expect-error A sort with no required path may be empty.
+void db.shopOrders.find({}, optionalSort)
 const fullFindWithSession = db.shopOrders.find({}, { session: readSession }).toArray()
 const fullFindSessionExact: Equal<Awaited<typeof fullFindWithSession>, Expected[]> = true
 void fullFindSessionExact
