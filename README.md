@@ -215,7 +215,7 @@ const adjusted = await db.shopOrders.updateMany(
 )
 ```
 
-`$set` accepts complete values for declared fields. A dotted update path may cross an optional or nullable embedded document only when the filter unconditionally requires that parent to have a value. Use `$hasValue: true` for either kind of parent, or `$ne: null` for a nullable parent. Put the condition at the top level or in `$and`; a condition inside `$or` cannot protect every possible match. Update an existing address like this:
+`$set` accepts complete values for declared fields. A dotted update path may cross an optional or nullable embedded document only when the filter unconditionally requires that parent to have a value. Use `$hasValue: true` for either kind of parent, or `$ne: null` for a nullable parent. Put the condition at the top level or in `$and`. Conditions inside `$or` do not count, even if repeated in every branch. Change an existing postal code with this update.
 
 ```ts
 await db.shopOrders.updateOne(

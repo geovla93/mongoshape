@@ -79,13 +79,14 @@ it("diagnoses missing parent guards on saved and returned nested updates", async
       'import { ObjectId } from "mongodb"',
       'import { collection, mongoshape, object, objectId, string } from "mongoshape"',
       'import type { Db } from "mongodb"',
-      'const definition = collection("orders", { id: objectId("_id"), shipping: object({ postalCode: string() }).nullable().optional() })',
+      'const definition = collection("orders", { id: objectId("_id"), shipping: object({ postalCode: string(), details: object({ label: string() }).optional() }).nullable().optional() })',
       "declare const native: Db",
       "const bound = mongoshape(native, { schema: { orders: definition } }).orders",
       "const saved = { id: new ObjectId() } as const",
       'bound.updateOne(saved, { $set: { "shipping.postalCode": "11527" } })',
       "const returned = () => ({ $and: [{ id: new ObjectId() }, { $or: [{ shipping: { $hasValue: true } }, { id: new ObjectId() }] }] }) as const",
       'bound.updateMany(returned(), { $set: { "shipping.postalCode": "11527" } })',
+      'bound.updateOne({ shipping: { $hasValue: true } }, { $set: { "shipping.details.label": "x" } })',
     ].join("\n"),
   )
   try {
@@ -97,12 +98,14 @@ it("diagnoses missing parent guards on saved and returned nested updates", async
       line: diagnostic.file.getLineAndCharacterOfPosition(diagnostic.start).line,
       message: ts.flattenDiagnosticMessageText(diagnostic.messageText, "\n"),
     }))
-    expect(diagnostics).toHaveLength(2)
-    expect(diagnostics.map(({ line }) => line)).toEqual([7, 9])
-    for (const { message } of diagnostics) {
+    expect(diagnostics).toHaveLength(3)
+    expect(diagnostics.map(({ line }) => line)).toEqual([7, 9, 10])
+    for (const { message } of diagnostics.slice(0, 2)) {
       expect(message).toContain("Update path 'shipping.postalCode'")
       expect(message).toContain("condition on 'shipping'")
     }
+    expect(diagnostics[2].message).toContain("Update path 'shipping.details.label'")
+    expect(diagnostics[2].message).toContain("condition on 'shipping.details'")
   } finally {
     await rm(fileName, { force: true })
   }

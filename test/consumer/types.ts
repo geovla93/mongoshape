@@ -72,6 +72,12 @@ const partialUpdateShape = collection("partial-update-shape", {
   }),
   maybeBox: object({ label: string() }).nullable(),
   optionalBox: object({ label: string() }).optional(),
+  shipping: object({
+    postalCode: string(),
+    details: object({ label: string() }).optional(),
+  })
+    .nullable()
+    .optional(),
   guardedBox: object({
     label: string(),
     count: number(),
@@ -103,6 +109,25 @@ const savedGuardedFilter = { guardedBox: { $hasValue: true } } as const
 void partialUpdateBound.updateOne(savedGuardedFilter, { $set: { "guardedBox.label": "x" } })
 const makeGuardedFilter = () => ({ guardedBox: { $hasValue: true } }) as const
 void partialUpdateBound.updateMany(makeGuardedFilter(), { $set: { "guardedBox.label": "x" } })
+void partialUpdateBound.updateOne(
+  {
+    optionalBox: {
+      // @ts-expect-error `$ne: null` only guards a nullable parent, not an optional-only parent.
+      $ne: null,
+    },
+  },
+  { $set: { "optionalBox.label": "x" } },
+)
+void partialUpdateBound.updateOne(
+  { shipping: { $hasValue: true } },
+  // @ts-expect-error Every optional ancestor needs its own parent condition.
+  { $set: { "shipping.details.label": "x" } },
+)
+void partialUpdateBound.updateOne(
+  { shipping: { $hasValue: true } },
+  // @ts-expect-error An adequate parent guard does not change postalCode's string type.
+  { $set: { "shipping.postalCode": 11527 } },
+)
 const unionInsideGuard = {
   guardedBox: { $hasValue: true } as { $hasValue: true } | { $ne: null },
 }
