@@ -202,11 +202,16 @@ describe("installed application on a replica set", () => {
     expect(await bound.find({ status: { $in: ["open", "paid"] } }).toArray()).toHaveLength(3)
     expect(await bound.find({ status: { $nin: ["open"] } }).toArray()).toHaveLength(2)
     expect(await bound.find({ note: { $exists: true } }).toArray()).toHaveLength(3)
+    expect(await bound.find({ customerId: { $gt: "c1" } }).toArray()).toHaveLength(1)
+    expect(await bound.find({ status: { $gte: "paid" } }).toArray()).toHaveLength(2)
     expect(await bound.find({ $or: [{ customerId: "c2" }, { amount: { $lte: 10 } }] }).toArray()).toHaveLength(2)
     expect(await bound.find({}).toArray()).toHaveLength(3)
-    const findCommands = commands.filter(event => event.commandName === "find" && event.command.find === "scalar_filters")
-    expect(findCommands.some(event => event.command.filter.$and?.[0]?.customer_id === "c1")).toBe(true)
-    expect(findCommands.some(event => event.command.filter.$and?.[0]?.customerId === undefined)).toBe(true)
+    const orResult = await bound.find({ $or: [{ customerId: "c2" }, { amount: { $lte: 10 } }] }).toArray()
+    expect(orResult).toHaveLength(2)
+    const orCommand = commands.filter(event => event.commandName === "find" && event.command.find === "scalar_filters").at(-1)
+    expect(orCommand.command.filter).toStrictEqual({ $or: [{ customer_id: "c2" }, { amount: { $lte: 10 } }] })
+    const directOrResult = await first.collection("scalar_filters").find({ $or: [{ customer_id: "c2" }, { amount: { $lte: 10 } }] }).toArray()
+    expect(orResult.map(row => row.id)).toEqual(directOrResult.map(row => row._id))
 
     const reusable = { customerId: "c3" }
     const captured = bound.find(reusable)
@@ -228,10 +233,11 @@ describe("installed application on a replica set", () => {
       [{ status: "pending" }, "status", undefined],
       [{ amount: { $in: [1, "two"] } }, "amount.$in.1", undefined],
       [{ $and: [] }, "$and", undefined],
+      [{ $or: [] }, "$or", undefined],
       [{ $or: [{ amount: { $gt: 1 } }, { statuz: "paid" }] }, "$or.1.statuz", undefined],
       [{ status: { $regex: "paid" } }, "status.$regex", undefined],
-      [{ note: { $in: [null] } }, "note.$in.0", "note"],
-      [{ customerId: { $nin: ["c1", 4] } }, "customerId.$nin.1", "customer_id"],
+      [{ note: { $in: [null] } }, "note.$in.0", undefined],
+      [{ customerId: { $nin: ["c1", 4] } }, "customerId.$nin.1", "customer_id.$nin.1"],
       [{ customer_id: "c1" }, "customer_id", undefined],
     ]
     for (const [filter, path, storedPath] of invalid) {
@@ -261,6 +267,68 @@ describe("installed application on a replica set", () => {
     expect(await alternateBound.findOne({ customerId: "current", customer_id: "legacy" })).toMatchObject({
       id: alternateId, customerId: "current", customer_id: "legacy",
     })
+  })
+
+  it("validates own filter data for both reads and maps nullable equality operators", async () => {
+    const definition = api.collection("hidden_scalar_filters", {
+      id: api.objectId("_id"), customerId: api.string("customer_id"),
+      amount: api.number(), note: api.string().nullable(), details: api.object({ label: api.string() }).optional(), tags: api.array(api.string()).optional(),
+      placedAt: api.date().optional(), price: api.decimal128().optional(),
+    })
+    const bound = api.mongoshape(first, { schema: { orders: definition } }).orders
+    const rows = [
+      { _id: new api.ObjectId(), customer_id: "c1", amount: 1, note: null, placedAt: new Date("2026-01-01"), price: api.Decimal128.fromString("1.5") },
+      { _id: new api.ObjectId(), customer_id: "c2", amount: 2, note: "gift", placedAt: new Date("2026-02-01"), price: api.Decimal128.fromString("2.5") },
+    ]
+    await first.collection("hidden_scalar_filters").insertMany(rows)
+
+    expect(await bound.find({ note: null }).toArray()).toHaveLength(1)
+    expect(await bound.find({ note: { $eq: null } }).toArray()).toHaveLength(1)
+    expect(await bound.findOne({ note: { $ne: null } })).toMatchObject({ customerId: "c2" })
+    expect(await bound.findOne({ note: null })).toMatchObject({ customerId: "c1" })
+    expect(await bound.findOne({ note: { $eq: null } })).toMatchObject({ customerId: "c1" })
+    expect(await bound.findOne({ note: { $exists: false } })).toBeNull()
+    expect(await bound.find({ customerId: { $in: ["c1"] }, $and: [{ note: { $exists: true } }] }).toArray()).toHaveLength(1)
+    expect(await bound.find({ $or: [{ customerId: "c1" }, { amount: { $gte: 2 } }] }).toArray()).toHaveLength(2)
+    expect(await bound.find({ details: { $exists: false }, tags: { $exists: false } }).toArray()).toHaveLength(2)
+    expect(await bound.find({ amount: { $in: [] } }).toArray()).toHaveLength(0)
+    expect(await bound.find({ amount: { $nin: [] } }).toArray()).toHaveLength(2)
+    expect(await bound.find({ note: { $exists: false } }).toArray()).toHaveLength(0)
+    const bsonMatches = await bound.find({ placedAt: { $gte: new Date("2026-02-01") }, price: { $gt: api.Decimal128.fromString("2") } }).toArray()
+    expect(bsonMatches.map(row => row.id)).toEqual([rows[1]._id])
+    const bsonCommand = commands.filter(event => event.commandName === "find" && event.command.find === "hidden_scalar_filters").at(-1)
+    expect(bsonCommand.command.filter).toStrictEqual({
+      placedAt: { $gte: new Date("2026-02-01") }, price: { $gt: api.Decimal128.fromString("2") },
+    })
+    const bsonDirect = await first.collection("hidden_scalar_filters").find({
+      placedAt: { $gte: new Date("2026-02-01") }, price: { $gt: api.Decimal128.fromString("2") },
+    }).toArray()
+    expect(bsonMatches.map(row => row.id)).toEqual(bsonDirect.map(row => row._id))
+    findOne.mockClear()
+
+    const hiddenKey = Symbol("hidden")
+    const hiddenTop = { note: "gift" }
+    Object.defineProperty(hiddenTop, hiddenKey, { value: true })
+    const hiddenOperator = { note: { $eq: "gift" } }
+    Object.defineProperty(hiddenOperator.note, "$regex", { value: "gift" })
+    const hiddenBranch = { $or: [{ customerId: "c1" }, { amount: 2 }] }
+    Object.defineProperty(hiddenBranch.$or[1], "statuz", { value: "paid" })
+    const invalid = [
+      [hiddenTop, "filter", undefined],
+      [hiddenOperator, "note.$regex", undefined],
+      [hiddenBranch, "$or.1.statuz", undefined],
+    ]
+    const findSpy = vi.spyOn(api.Collection.prototype, "find")
+    findOne.mockClear()
+    for (const [filter, path, storedPath] of invalid) {
+      expect(() => bound.find(filter)).toThrow(expect.objectContaining({ operation: "find", phase: "input", path, ...(storedPath === undefined ? {} : { storedPath }) }))
+      await expect(bound.findOne(filter)).rejects.toMatchObject({ operation: "findOne", phase: "input", path, ...(storedPath === undefined ? {} : { storedPath }) })
+    }
+    await expect(bound.findOne({ amount: { $eq: null } })).rejects.toMatchObject({ path: "amount.$eq", phase: "input" })
+    expect(() => bound.find({ amount: { $ne: null } })).toThrow(expect.objectContaining({ path: "amount.$ne", phase: "input" }))
+    expect(() => bound.find({ details: { $eq: { label: "x" } } })).toThrow(expect.objectContaining({ path: "details", phase: "input" }))
+    expect(findSpy).not.toHaveBeenCalled()
+    expect(findOne).not.toHaveBeenCalled()
   })
 
   it("round-trips optional nullable arrays and mapped embedded document arrays", async () => {

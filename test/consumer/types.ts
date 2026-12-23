@@ -8,13 +8,13 @@ import {
   type InferCollectionSelect,
   type InferCollectionInput,
   boolean,
+  array,
   date,
   oneOf,
   decimal128,
   binary,
   uuid,
   object,
-  array,
 } from "mongoshape"
 
 const orders = collection("orders", {
@@ -55,7 +55,7 @@ const nativeIdExact: Equal<typeof nativeIdRow, NativeIdExpected | null> = true
 void nativeIdExact
 const filterOrders = collection("filter-orders", {
   id: objectId("_id"), customerId: string("customer_id"), amount: number(),
-  status: oneOf(["open", "paid"]), placedAt: date(), note: string().nullable(), price: decimal128(),
+  status: oneOf(["open", "paid"]), placedAt: date(), note: string().nullable(), price: decimal128(), enabled: boolean(),
 })
 const filterDb = mongoshape(nativeDb, { schema: { orders: filterOrders } }).orders
 const savedCustomer = (customerId: string) => ({ customerId })
@@ -69,10 +69,52 @@ void filterDb.find({ status: { $in: ["open", "paid"] }, $and: [{ customerId: "c1
 void filterDb.find({ $or: [{ customerId: "c1" }, { status: "paid" }] })
 void filterDb.find({ customerId: { $gt: "c1" }, placedAt: { $lte: new Date() }, price: { $gt: Decimal128.fromString("1") } })
 void filterDb.find({ note: null, status: { $ne: "open" } })
+void filterDb.find({ customerId: "c1" })
+// @ts-expect-error Regular expressions are not scalar filter values.
+void filterDb.find({ customerId: { $regex: "c1" } })
 void filterDb.find({ status: { $eq: "paid", $exists: true, $nin: ["open"] } })
+const readonlyLogicalFilter = { $and: [{ customerId: "c1" }, { status: "paid" }] } as const
+void filterDb.find(readonlyLogicalFilter)
+void filterDb.find({ note: null, status: "paid" })
+void filterDb.find({ enabled: { $exists: true } })
+// @ts-expect-error Boolean conditions do not support ordered operators, even beside $exists.
+void filterDb.find({ enabled: { $exists: true, $gt: true } })
+void filterDb.find({ note: { $eq: null } })
+void filterDb.find({ note: { $ne: null } })
+const presenceFilterOrders = collection("presence-filter-orders", {
+  id: objectId("_id"), details: object({ label: string() }), tags: array(string()),
+})
+const presenceFilterDb = mongoshape(nativeDb, { schema: { orders: presenceFilterOrders } }).orders
+void presenceFilterDb.find({ details: { $exists: false }, tags: { $exists: true } })
+// @ts-expect-error Non-scalar fields only support presence checks.
+void presenceFilterDb.find({ details: { $eq: { label: "x" } } })
+// @ts-expect-error Non-scalar fields require a presence operator.
+void presenceFilterDb.find({ tags: {} })
+const savedMixedOperators = () => ({ amount: { $gt: 1, $bad: true } })
+// @ts-expect-error A mixed condition checks unknown operators even when saved.
+void filterDb.find(savedMixedOperators())
+// @ts-expect-error Empty scalar condition objects are invalid.
+void filterDb.find({ amount: {} })
+// @ts-expect-error Direct null equality is only valid for nullable fields.
+void filterDb.find({ amount: null })
+// @ts-expect-error $eq null is only valid for nullable fields.
+void filterDb.find({ amount: { $eq: null } })
+// @ts-expect-error $ne null is only valid for nullable fields.
+void filterDb.find({ amount: { $ne: null } })
+// @ts-expect-error $ne null is invalid for non-nullable oneOf fields too.
+void filterDb.find({ status: { $ne: null } })
+// @ts-expect-error Null cannot be included in nullable scalar membership.
+void filterDb.find({ note: { $nin: [null] } })
+// @ts-expect-error Ordering does not accept null on nullable scalars.
+void filterDb.find({ note: { $gt: null } })
+// @ts-expect-error An invalid extra operator stays rejected beside a valid operator.
+void filterDb.find({ amount: { $exists: true, $bad: true } })
 type FilterDocument = NonNullable<Awaited<ReturnType<typeof filterDb.findOne>>>
 const paidFilterStatusUnion: Equal<FilterDocument["status"], "open" | "paid"> = true
 void paidFilterStatusUnion
+const paidRows = await filterDb.find(paidFilter()).toArray()
+const paidRowsKeepStatusUnion: Equal<typeof paidRows[number]["status"], "open" | "paid"> = true
+void paidRowsKeepStatusUnion
 // @ts-expect-error Unknown sibling must remain rejected beside a valid filter.
 void filterDb.find({ customerId: "c1", statuz: "paid" })
 // @ts-expect-error Widened oneOf equality is unsafe.
@@ -80,6 +122,10 @@ void filterDb.find({ status: "pending" })
 const widenedStatus: string = "paid"
 // @ts-expect-error A widened status no longer carries the declared literal choice.
 void filterDb.find({ status: widenedStatus })
+const computedFilterKey: string = "status"
+const computedFilter = { [computedFilterKey]: "paid" }
+// @ts-expect-error An unnarrowed computed filter key loses the field selection.
+void filterDb.find(computedFilter)
 const returnedTypo = () => ({ customerId: "c1", statuz: "paid" })
 // @ts-expect-error A typo remains rejected when returned from an ordinary function.
 void filterDb.find(returnedTypo())
@@ -91,6 +137,8 @@ void filterDb.find({ amount: { $in: [1, "two"] } })
 void filterDb.find({ note: { $in: ["memo", null] } })
 // @ts-expect-error Empty logical tuples are rejected.
 void filterDb.find({ $and: [] })
+// @ts-expect-error Empty logical tuples are rejected for OR too.
+void filterDb.find({ $or: [] })
 // @ts-expect-error Invalid field in one OR alternative is rejected.
 void filterDb.find({ $or: [{ customerId: "c1" }, { statuz: "paid" }] })
 type Selected = InferCollectionSelect<typeof orders>

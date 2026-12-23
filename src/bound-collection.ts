@@ -18,20 +18,27 @@ import {
 
 type ScalarValue<F> = FieldValueOf<F> | (F extends { readonly isNullable: true } ? null : never)
 type MembershipValue<F> = Exclude<ScalarValue<F>, null>
-type ScalarFilterValue<F> = ScalarValue<F> | {
+type ScalarOperators<F> = {
   readonly $eq?: ScalarValue<F>
   readonly $ne?: ScalarValue<F>
   readonly $in?: readonly MembershipValue<F>[]
   readonly $nin?: readonly MembershipValue<F>[]
   readonly $exists?: boolean
 } & (F extends { readonly kind: "number" | "date" | "decimal128" | "string" | "oneOf" } ? {
-  readonly $lt?: ScalarValue<F>
-  readonly $lte?: ScalarValue<F>
-  readonly $gt?: ScalarValue<F>
-  readonly $gte?: ScalarValue<F>
+  readonly $lt?: MembershipValue<F>
+  readonly $lte?: MembershipValue<F>
+  readonly $gt?: MembershipValue<F>
+  readonly $gte?: MembershipValue<F>
 } : unknown)
+type AtLeastOne<T, Keys extends keyof T = keyof T> = Keys extends keyof T
+  ? Required<Pick<T, Keys>> & Partial<Omit<T, Keys>>
+  : never
+type ScalarFilterValue<F> = ScalarValue<F> | (ScalarOperators<F> & AtLeastOne<ScalarOperators<F>>)
+type FieldFilterValue<F> = F extends { readonly kind: "object" | "array" }
+  ? { readonly $exists: boolean }
+  : ScalarFilterValue<F>
 type Filter<S extends FieldShape> = {
-  readonly [K in keyof S as S[K] extends { readonly kind: "object" | "array" } ? never : K]?: ScalarFilterValue<S[K]>
+  readonly [K in keyof S]?: FieldFilterValue<S[K]>
 } & {
   readonly $and?: readonly [Filter<S>, ...Filter<S>[]]
   readonly $or?: readonly [Filter<S>, ...Filter<S>[]]
@@ -51,6 +58,22 @@ type Exact<T, Allowed> = T &
             : T[K]
           : T[K] }
     : unknown)
+type ExactFilter<T, Allowed> = T &
+  Record<Exclude<KeysOfUnion<T>, keyof Allowed>, never> &
+  (NonNullable<T> extends Record<string, unknown>
+    ? { [K in keyof T & keyof Allowed]?: NonNullable<T[K]> extends readonly (infer Item)[]
+        ? NonNullable<Allowed[K]> extends readonly (infer AllowedItem)[]
+          ? readonly (ExactFilter<Exclude<Item, null | undefined>, Exclude<AllowedItem, null | undefined>> | Extract<Item, null | undefined>)[] | Extract<T[K], null | undefined>
+          : T[K]
+        : NonNullable<T[K]> extends Record<string, unknown>
+          ? NonNullable<Allowed[K]> extends Record<string, unknown>
+            ? ExactFilter<NonNullable<T[K]>, NonNullable<Allowed[K]>> | Extract<T[K], null | undefined>
+            : NonNullable<T[K]> & Record<
+                Exclude<keyof NonNullable<T[K]>, keyof Extract<NonNullable<Allowed[K]>, Record<string, unknown>>>,
+                never
+              > | Extract<T[K], null | undefined>
+          : T[K] }
+    : unknown)
 type ExactOptions<Args extends [] | [OperationOptions]> = Args extends []
   ? []
   : Args extends [infer Option]
@@ -65,12 +88,12 @@ export type Bound<S extends FieldShape> = {
     ...options: Args & NoInfer<ExactOptions<Args>>
   ): Promise<ObjectId>
   findOne<const F extends Filter<S>, const Args extends [] | [OperationOptions] = []>(
-    filter: Exact<F, Filter<S>>,
+    filter: ExactFilter<F, Filter<S>>,
     ...options: Args & NoInfer<ExactOptions<Args>>
   ): Promise<DocumentOf<S> | null>
   find(): FindQuery<S>
   find<const F extends Filter<S>, const Args extends [] | [OperationOptions] = []>(
-    filter: Exact<F, Filter<S>>,
+    filter: ExactFilter<F, Filter<S>>,
     ...options: Args & NoInfer<ExactOptions<Args>>
   ): FindQuery<S>
 }
@@ -478,52 +501,88 @@ const bsonReadOptions = {
   promoteBuffers: false,
   raw: false,
 } as const
+const scalarFilterOperators = new Set(["$eq", "$ne", "$in", "$nin", "$lt", "$lte", "$gt", "$gte"])
+const membershipFilterOperators = new Set(["$in", "$nin"])
+const orderedFilterOperators = new Set(["$lt", "$lte", "$gt", "$gte"])
 
-function mapFilter(fields: FieldShape, filter: Record<string, unknown>, operation: "find" | "findOne", cloneScalars: boolean, prefix = ""): Record<string, unknown> {
+function filterSnapshot(value: Record<string, unknown>, operation: "find" | "findOne", path: string, storedPath?: string, fields?: FieldShape): Record<string, unknown> {
+  const snapshot: Record<string, unknown> = Object.create(null) as Record<string, unknown>
+  for (const key of ownKeys(value)) {
+    if (typeof key !== "string") {
+      inputError(path || "filter", "unsupportedKey", "string keys", "symbol", storedPath, operation)
+      continue
+    }
+    const descriptor = Object.getOwnPropertyDescriptor(value, key)
+    if (!descriptor || !("value" in descriptor)) {
+      const field = fields && Object.hasOwn(fields, key) ? fields[key] : undefined
+      const mapped = field ? field.storedName ?? key : key
+      const appPath = path ? joinPath(path, key) : key
+      const fullStored = storedPath ? joinPath(storedPath, mapped) : mapped
+      inputError(appPath, "invalidFilter", "data property", "accessor", fields && !field ? undefined : fullStored === appPath ? undefined : fullStored, operation)
+      continue
+    }
+    snapshot[key] = descriptor.value
+  }
+  return snapshot
+}
+
+function mapFilter(fields: FieldShape, filter: Record<string, unknown>, operation: "find" | "findOne", cloneScalars: boolean, prefix = "", storedPrefix = ""): Record<string, unknown> {
+  const source = filterSnapshot(filter, operation, prefix, storedPrefix || undefined, fields)
   const mappedEntries: [string, unknown][] = []
-  for (const [key, candidate] of Object.entries(filter)) {
-    const path = prefix ? `${prefix}.${key}` : key
+  for (const [key, candidate] of Object.entries(source)) {
+    const path = joinPath(prefix, key)
+    const storedPath = joinPath(storedPrefix, key)
     if (key === "$and" || key === "$or") {
       if (!Array.isArray(candidate) || candidate.length === 0) inputError(path, "invalidFilter", "non-empty array of filters", actualKind(candidate), undefined, operation)
-      const branches = arrayItems(candidate as unknown[], operation, "input", path, path)
+      const branches = arrayItems(candidate as unknown[], operation, "input", path, storedPath)
       mappedEntries.push([key, branches.map((branch, index) => {
         if (!plainRecord(branch)) inputError(`${path}.${index}`, "invalidFilter", "plain object", actualKind(branch), undefined, operation)
-        return mapFilter(fields, branch as Record<string, unknown>, operation, cloneScalars, `${path}.${index}`)
+        return mapFilter(fields, branch as Record<string, unknown>, operation, cloneScalars, `${path}.${index}`, `${storedPath}.${index}`)
       })])
       continue
     }
     const field = Object.hasOwn(fields, key) ? fields[key] : undefined
     if (field === undefined) return inputError(path, "unknownField", "declared field", actualKind(candidate), undefined, operation)
-    if (field.kind === "object" || field.kind === "array") {
-      inputError(path, "unsupportedFilter", "scalar field", actualKind(candidate), field.storedName ?? key, operation)
-    }
     const stored = field.storedName ?? key
-    const validate = (value: unknown, operator: string): unknown => {
-      if (!matchesField(field.kind, value, field.choices)) inputError(`${path}${operator}`, "typeMismatch", field.kind, actualKind(value), stored, operation)
+    const fullStored = joinPath(storedPrefix, stored)
+    if (field.kind === "object" || field.kind === "array") {
+      if (plainRecord(candidate)) {
+        const condition = filterSnapshot(candidate, operation, path, fullStored)
+        const entries = Object.entries(condition)
+        if (entries.length === 1 && entries[0]?.[0] === "$exists" && typeof entries[0][1] === "boolean") {
+          mappedEntries.push([stored, { $exists: entries[0][1] }])
+          continue
+        }
+      }
+      inputError(path, "unsupportedFilter", "top-level field presence check", actualKind(candidate), fullStored, operation)
+    }
+    const validate = (value: unknown, operator: string, allowNull = false): unknown => {
+      if (!(allowNull && value === null && field.isNullable) && !matchesField(field.kind, value, field.choices)) inputError(`${path}${operator}`, "typeMismatch", field.kind, actualKind(value), `${fullStored}${operator}`, operation)
       return cloneScalars ? cloneScalarValue(field, value) : value
     }
     if (!plainRecord(candidate)) {
-      mappedEntries.push([stored, validate(candidate, "")])
+      mappedEntries.push([stored, validate(candidate, "", true)])
       continue
     }
     const operators: [string, unknown][] = []
-    for (const [operator, value] of Object.entries(candidate)) {
+    const condition = filterSnapshot(candidate, operation, path, fullStored)
+    for (const [operator, value] of Object.entries(condition)) {
       if (operator === "$exists") {
-        if (typeof value !== "boolean") inputError(`${path}.$exists`, "typeMismatch", "boolean", actualKind(value), stored, operation)
+        if (typeof value !== "boolean") inputError(`${path}.$exists`, "typeMismatch", "boolean", actualKind(value), `${fullStored}.$exists`, operation)
         operators.push([operator, value]); continue
       }
-      if (["$eq", "$ne", "$in", "$nin", "$lt", "$lte", "$gt", "$gte"].includes(operator)) {
-        if (["$lt", "$lte", "$gt", "$gte"].includes(operator) && !["number", "decimal128", "date", "string", "oneOf"].includes(field.kind))
-          inputError(`${path}.${operator}`, "unsupportedOperator", "ordered scalar field", actualKind(value), stored, operation)
-        if (operator === "$in" || operator === "$nin") {
-          if (!Array.isArray(value)) inputError(`${path}.${operator}`, "typeMismatch", "array", actualKind(value), stored, operation)
-          operators.push([operator, arrayItems(value as unknown[], operation, "input", `${path}.${operator}`, stored).map((item, index) => validate(item, `.${operator}.${index}`))])
-        } else operators.push([operator, validate(value, `.${operator}`)])
+      if (scalarFilterOperators.has(operator)) {
+        if (orderedFilterOperators.has(operator) && !["number", "decimal128", "date", "string", "oneOf"].includes(field.kind))
+          inputError(`${path}.${operator}`, "unsupportedOperator", "ordered scalar field", actualKind(value), `${fullStored}.${operator}`, operation)
+        if (membershipFilterOperators.has(operator)) {
+          if (!Array.isArray(value)) inputError(`${path}.${operator}`, "typeMismatch", "array", actualKind(value), `${fullStored}.${operator}`, operation)
+          operators.push([operator, arrayItems(value as unknown[], operation, "input", `${path}.${operator}`, `${fullStored}.${operator}`).map((item, index) => validate(item, `.${operator}.${index}`))])
+        } else operators.push([operator, validate(value, `.${operator}`, operator === "$eq" || operator === "$ne")])
         continue
       }
-      inputError(`${path}.${operator}`, "unsupportedOperator", "supported scalar operator", actualKind(value), stored, operation)
+      inputError(`${path}.${operator}`, "unsupportedOperator", "supported scalar operator", actualKind(value), `${fullStored}.${operator}`, operation)
     }
-    if (operators.length === 0) inputError(path, "invalidFilter", "non-empty scalar condition", "object", stored, operation)
+    if (operators.length === 0) inputError(path, "invalidFilter", "non-empty scalar condition", "object", fullStored, operation)
     mappedEntries.push([stored, Object.fromEntries(operators)])
   }
   return Object.fromEntries(mappedEntries)
@@ -601,8 +660,7 @@ export function createBoundCollection<S extends FieldShape>(
       const providedFilter: unknown = arguments.length === 0 ? {} : filter
       if (!plainRecord(providedFilter)) return inputError("filter", "invalidFilter", "plain object", actualKind(providedFilter), undefined, "find")
       const session = validateOptions(options, "find")
-      const snapshot = ownDataSnapshot(providedFilter, "find", "filter")
-      const mappedFilter = mapFilter(fields, snapshot, "find", true)
+      const mappedFilter = mapFilter(fields, providedFilter, "find", true)
       const makeCursor = (): FindCursor => native.find(mappedFilter, { ...(session ? { session } : {}), ...bsonReadOptions })
 
       const validatedRows = async function* (): AsyncIterableIterator<DocumentOf<S>> {
