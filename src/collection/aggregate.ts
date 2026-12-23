@@ -15,56 +15,108 @@ import {
 
 type Ref<S extends FieldShape> = `$${ScalarFieldPath<S>}`
 type SumPath<S extends FieldShape> = {
-  [P in ScalarFieldPath<S>]: FieldAtPath<S, P> extends { readonly kind: "number" } ? P : never
+  [P in ScalarFieldPath<S>]: FieldAtPath<S, P> extends { readonly kind: "number" | "decimal128" }
+    ? FieldAtPath<S, P> extends { readonly kind: "decimal128" }
+      ? DecimalPathAllowed<S, P> extends true
+        ? P
+        : never
+      : P
+    : never
 }[ScalarFieldPath<S>]
-type Accumulator<S extends FieldShape> = { readonly $sum: `$${Extract<SumPath<S>, string>}` }
+type ParentFields<S extends FieldShape, P extends string> = P extends `${infer H}.${infer T}`
+  ? H extends keyof S
+    ? S[H] extends { readonly kind: "object"; readonly children?: infer C }
+      ? C extends FieldShape
+        ? [S[H], ...ParentFields<C, T>]
+        : [S[H]]
+      : [S[H]]
+    : []
+  : []
+type DecimalPathAllowed<S extends FieldShape, P extends string> =
+  FieldAtPath<S, P> extends { readonly isNullable: false; readonly isOptional: false }
+    ? ParentFields<S, P> extends infer Parents extends readonly unknown[]
+      ? Extract<
+          Parents[number],
+          { readonly isNullable: true } | { readonly isOptional: true }
+        > extends never
+        ? true
+        : false
+      : false
+    : false
+type HasNullableParent<S extends FieldShape, P extends string> =
+  Extract<
+    ParentFields<S, P>[number],
+    { readonly isOptional: true } | { readonly isNullable: true }
+  > extends never
+    ? false
+    : true
+type SumReference<S extends FieldShape> = `$${Extract<SumPath<S>, string>}`
 type GroupArgument<S extends FieldShape> = {
-  readonly _id: Ref<S>
+  readonly _id: Ref<S> | null
 }
-type GroupKeyField<S extends FieldShape, A> = A extends { readonly _id: `$${infer P}` }
-  ? P extends ScalarFieldPath<S>
-    ? FieldAtPath<S, P> extends Field<
-        infer K,
-        string | undefined,
-        infer V,
-        infer O,
-        infer N,
-        boolean,
-        infer C,
-        infer E
-      >
-      ? Field<
-          K,
-          undefined,
-          V | (O extends true ? null : never) | (N extends true ? null : never),
-          false,
-          false,
-          false,
-          C,
-          E
+type GroupKeyField<S extends FieldShape, A> = A extends { readonly _id: null }
+  ? Field<"string", undefined, null, false, true>
+  : A extends { readonly _id: `$${infer P}` }
+    ? P extends ScalarFieldPath<S>
+      ? FieldAtPath<S, P> extends Field<
+          infer K,
+          string | undefined,
+          infer V,
+          infer O,
+          infer N,
+          boolean,
+          infer C,
+          infer E
         >
+        ? Field<
+            K,
+            undefined,
+            | V
+            | (O extends true ? null : never)
+            | (N extends true ? null : never)
+            | (HasNullableParent<S, P> extends true ? null : never),
+            false,
+            false,
+            false,
+            C,
+            E
+          >
+        : never
       : never
     : never
-  : never
 type Simplify<T> = { [K in keyof T]: T[K] } & {}
+type AccumulatorField<S extends FieldShape, E> = E extends { readonly $count: Record<never, never> }
+  ? Field<"number", undefined>
+  : E extends { readonly $sum: `$${infer P}` }
+    ? FieldAtPath<S, P> extends { readonly kind: "decimal128" }
+      ? Field<"decimal128", undefined>
+      : Field<"number", undefined>
+    : never
 type GroupShape<S extends FieldShape, A> = Simplify<
   { _id: GroupKeyField<S, A> } & {
-    [K in keyof A as K extends "_id" ? never : K]: Field<"number", undefined>
+    [K in keyof A as K extends "_id" ? never : K]: AccumulatorField<S, A[K]>
   }
 >
+type ValidAccumulator<S extends FieldShape, E> = E extends { readonly $sum: infer P }
+  ? P extends SumReference<S>
+    ? Exact<E, { readonly $sum: P }>
+    : never
+  : E extends { readonly $count: Record<never, never> }
+    ? Exact<E, { readonly $count: Record<never, never> }>
+    : never
 
 export interface AggregateQuery<S extends FieldShape> extends AsyncIterable<DocumentOf<S>> {
   toArray(): Promise<DocumentOf<S>[]>
   match<const F>(filter: F & Filter<S> & NoInfer<ExactFilter<F, Filter<S>>>): AggregateQuery<S>
   group<const A extends GroupArgument<S>>(
-    specification: A &
-      NoInfer<Exact<A, GroupArgument<S> & Record<string, Accumulator<S>>>> &
-      GroupArgumentValid<S, A>,
+    specification: A & NoInfer<GroupArgumentValid<S, A>>,
   ): AggregateQuery<GroupShape<S, A>>
 }
 type GroupArgumentValid<S extends FieldShape, A> = A extends { readonly _id: infer Key }
   ? Key extends null | Ref<S>
-    ? Record<Exclude<keyof A, "_id">, Accumulator<S>>
+    ? { readonly _id: Key } & {
+        [K in Exclude<keyof A, "_id">]: ValidAccumulator<S, A[K]>
+      }
     : never
   : never
 
@@ -145,7 +197,10 @@ export function createAggregate<S extends FieldShape>(
         const key = snapshot._id
         let mappedKey: unknown
         let keyField: FieldShape[string] | undefined
-        if (typeof key === "string" && key.startsWith("$")) {
+        if (key === null) {
+          mappedKey = null
+          keyField = new Field("string", undefined, undefined, undefined, undefined, false, true)
+        } else if (typeof key === "string" && key.startsWith("$")) {
           const path = key.slice(1)
           const resolved = resolveFieldPath(
             fields,
@@ -172,7 +227,9 @@ export function createAggregate<S extends FieldShape>(
             undefined,
             undefined,
             false,
-            resolved.field.isNullable || resolved.field.isOptional,
+            resolved.field.isNullable ||
+              resolved.field.isOptional ||
+              resolved.parents.some((parent) => parent.isNullable || parent.isOptional),
           )
         } else {
           inputError(
@@ -228,7 +285,30 @@ export function createAggregate<S extends FieldShape>(
               undefined,
               "aggregate",
             )
-          if (Object.hasOwn(accumulator, "$sum")) {
+          if (Object.hasOwn(accumulator, "$count")) {
+            const count = accumulator.$count
+            if (!plainRecord(count) || Reflect.ownKeys(count).length !== 0)
+              inputError(
+                `group.${name}.$count`,
+                "invalidAccumulator",
+                "empty object",
+                actualKind(count),
+                undefined,
+                "aggregate",
+              )
+            Object.defineProperty(mapped, name, {
+              value: { $count: {} },
+              enumerable: true,
+              configurable: true,
+              writable: true,
+            })
+            Object.defineProperty(output, name, {
+              value: new Field("number", undefined),
+              enumerable: true,
+              configurable: true,
+              writable: true,
+            })
+          } else if (Object.hasOwn(accumulator, "$sum")) {
             const reference = accumulator.$sum
             if (typeof reference !== "string" || !reference.startsWith("$"))
               return inputError(
@@ -247,12 +327,27 @@ export function createAggregate<S extends FieldShape>(
               "string",
               "unsupportedSum",
             )
-            if (resolved.field.kind !== "number")
+            const decimal = resolved.field.kind === "decimal128"
+            if (resolved.field.kind !== "number" && !decimal)
               inputError(
                 `group.${name}.$sum`,
                 "unsupportedSum",
-                "number field path",
+                "number or required non-nullable Decimal128 field path",
                 resolved.field.kind,
+                resolved.storedPath,
+                "aggregate",
+              )
+            if (
+              decimal &&
+              (resolved.field.isNullable ||
+                resolved.field.isOptional ||
+                resolved.parents.some((parent) => parent.isNullable || parent.isOptional))
+            )
+              inputError(
+                `group.${name}.$sum`,
+                "unsupportedSum",
+                "required non-nullable Decimal128 field path",
+                "nullable or optional Decimal128 path",
                 resolved.storedPath,
                 "aggregate",
               )
@@ -263,7 +358,7 @@ export function createAggregate<S extends FieldShape>(
               writable: true,
             })
             Object.defineProperty(output, name, {
-              value: new Field("number", undefined),
+              value: new Field(decimal ? "decimal128" : "number", undefined),
               enumerable: true,
               configurable: true,
               writable: true,

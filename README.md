@@ -214,6 +214,18 @@ const rows = await qualifying.toArray() // { _id: string, total: number }[]
 
 The saved pipeline is lazy. Each `toArray()` call or `for await` loop runs it with a fresh cursor, forwards its session and validates only the final rows before exposing them. Breaking from async iteration closes the cursor. Stage arguments are checked synchronously and captured when each method is called. A numeric `$sum` ignores missing, null and nonnumeric stored values, so a valid returned total does not prove that every source amount was valid.
 
+Groups can use a scalar field reference or `null` to combine all incoming rows. A nullable or optional key, or one under a nullable or optional embedded document, produces a required `_id` that can be `null`. `$count: {}` counts every row, including rows ignored by a sum. Decimal128 sums require a required, non-nullable Decimal128 field and required, non-nullable parents. MongoDB returns a JavaScript number for numeric sums and counts when the value fits its decoding rules; that does not make the arithmetic exact. JavaScript numbers cannot represent every integer above `Number.MAX_SAFE_INTEGER` exactly, and floating-point sums can round. MongoShape rejects a returned BSON `Long` or a numeric result where Decimal128 is expected instead of coercing it.
+
+You can group the result again using its earlier key or accumulator:
+
+```ts
+const summary = qualifying.group({
+  _id: null,
+  total: { $sum: "$total" },
+  customers: { $count: {} },
+})
+```
+
 ## Update selected fields
 
 `updateOne` and `updateMany` take an explicit typed filter and a nonempty update. Update paths and values use the collection definition's application names. MongoShape maps them to stored names and calls the driver directly without fetching the matching documents. The result contains numeric `matchedCount` and `modifiedCount` values.

@@ -1,5 +1,15 @@
 import { MongoClient, ObjectId } from "mongodb"
-import { array, collection, mongoshape, object, objectId, string, number, oneOf } from "mongoshape"
+import {
+  array,
+  collection,
+  decimal128,
+  mongoshape,
+  object,
+  objectId,
+  string,
+  number,
+  oneOf,
+} from "mongoshape"
 
 const client = new MongoClient("mongodb://127.0.0.1:27017")
 const orders = collection("orders", { id: objectId("_id"), customerId: string(), amount: number() })
@@ -112,6 +122,74 @@ const paid = reportBound
   .aggregate({ session: client.startSession() })
   .match({ status: "paid" })
   .group({ _id: "$customerId", total: { $sum: "$amount" } })
+const allPaid = paid.group({ _id: null, sum: { $sum: "$total" }, customers: { $count: {} } })
+const byPriorKey = allPaid.group({ _id: "$_id", total: { $sum: "$sum" } })
+type Summary = Awaited<ReturnType<typeof allPaid.toArray>>[number]
+declare const summary: Summary
+const summaryKey: null = summary._id
+const summarySum: number = summary.sum
+const summaryCustomers: number = summary.customers
+void [summaryKey, summarySum, summaryCustomers]
+declare const priorGroup: Awaited<ReturnType<typeof byPriorKey.toArray>>[number]
+const priorKey: null = priorGroup._id
+void priorKey
+const postalGroupBound = mongoshape(client.db(), {
+  schema: {
+    orders: collection("postal_group_orders", {
+      id: objectId("_id"),
+      shipping: object({ postalCode: string("postal_code").optional() })
+        .nullable()
+        .optional(),
+      tags: array(string()).optional(),
+    }),
+  },
+}).orders
+const postalGroups = postalGroupBound
+  .aggregate()
+  .group({ _id: "$shipping.postalCode", rows: { $count: {} } })
+declare const postalGroup: Awaited<ReturnType<typeof postalGroups.toArray>>[number]
+const nullablePostalKey: string | null = postalGroup._id
+const rowCount: number = postalGroup.rows
+void [nullablePostalKey, rowCount]
+postalGroupBound.aggregate().group({ _id: null })
+const literalGroups = reportBound.aggregate().group({ _id: "$status", rows: { $count: {} } })
+declare const literalGroup: Awaited<ReturnType<typeof literalGroups.toArray>>[number]
+const statusKey: "open" | "paid" = literalGroup._id
+void statusKey
+// @ts-expect-error $count accepts only an empty object.
+postalGroupBound.aggregate().group({ _id: null, rows: { $count: { extra: true } } })
+// @ts-expect-error A document cannot be used as a group key.
+postalGroupBound.aggregate().group({ _id: "$shipping", rows: { $count: {} } })
+// @ts-expect-error An array cannot be used as a group key.
+postalGroupBound.aggregate().group({ _id: "$tags", rows: { $count: {} } })
+// @ts-expect-error Compound keys are not supported.
+postalGroupBound.aggregate().group({ _id: { postalCode: "$shipping.postalCode" } })
+// @ts-expect-error Computed keys are not supported.
+postalGroupBound.aggregate().group({ _id: { $literal: "10558" } })
+const decimalBound = mongoshape(client.db(), {
+  schema: {
+    orders: collection("decimal_group_orders", {
+      id: objectId("_id"),
+      total: decimal128(),
+      maybeTotal: decimal128().nullable(),
+    }),
+  },
+}).orders
+decimalBound.aggregate().group({ _id: null, total: { $sum: "$total" } })
+// @ts-expect-error Decimal128 sum requires a non-nullable path.
+decimalBound.aggregate().group({ _id: null, total: { $sum: "$maybeTotal" } })
+const nullableDecimalParent = mongoshape(client.db(), {
+  schema: {
+    orders: collection("nested_decimal_group_orders", {
+      id: objectId("_id"),
+      details: object({ amount: decimal128() }).nullable(),
+    }),
+  },
+}).orders
+// @ts-expect-error Decimal128 sum requires required, non-nullable ancestors.
+nullableDecimalParent.aggregate().group({ _id: null, total: { $sum: "$details.amount" } })
+// @ts-expect-error Group keys must be a scalar field reference or null.
+reportBound.aggregate().group({ _id: "$status.length", count: { $count: {} } })
 const returnedCustomerGroup = () =>
   ({
     _id: "$customerId",
