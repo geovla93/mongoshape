@@ -441,11 +441,22 @@ type ExactOptions<
 export interface FindQuery<S extends FieldShape, D = DocumentOf<S>> extends AsyncIterable<D> {
   toArray(): Promise<D[]>
 }
+type NonEmptyInsertBatch<S extends FieldShape> = readonly [
+  InsertDocument<S>,
+  ...InsertDocument<S>[],
+]
+type ExactInsertBatch<I extends readonly unknown[], S extends FieldShape> = {
+  readonly [K in keyof I]: Exact<I[K], InsertDocument<S>>
+}
 export type Bound<S extends FieldShape> = {
   insertOne<const I extends InsertDocument<S>, const Args extends [] | [SessionOptions] = []>(
     input: Exact<I, InsertDocument<S>>,
     ...options: Args & NoInfer<ExactOptions<Args, SessionOptions>>
   ): Promise<ObjectId>
+  insertMany<const I extends NonEmptyInsertBatch<S>, const Args extends [] | [SessionOptions] = []>(
+    inputs: I & ExactInsertBatch<I, S>,
+    ...options: Args & NoInfer<ExactOptions<Args, SessionOptions>>
+  ): Promise<ObjectId[]>
   findOne<const F extends Filter<S>, const Args extends [] | [FindOneOptions<S>] = []>(
     filter: F & NoInfer<ExactFilter<F, Filter<S>>>,
     ...options: Args & NoInfer<ExactOptions<Args, FindOneOptions<S>, S>>
@@ -481,6 +492,7 @@ export class MongoShapeValidationError extends Error {
     expected: string
     actual: string
     storedPath?: string
+    rowIndex?: number
   }) {
     super(
       `${details.operation} ${details.phase} validation failed at ${details.path}: expected ${details.expected}, got ${details.actual}`,
@@ -494,6 +506,7 @@ export class MongoShapeValidationError extends Error {
     this.name = "MongoShapeValidationError"
     if (details.storedPath !== undefined && details.storedPath !== details.path)
       this.storedPath = details.storedPath
+    if (details.rowIndex !== undefined) this.rowIndex = details.rowIndex
   }
   readonly operation: string
   readonly phase: "input" | "default" | "result"
@@ -556,6 +569,11 @@ const inputError = (
     actual,
     ...(storedPath === undefined ? {} : { storedPath }),
   })
+}
+const batchError = (error: unknown, rowIndex: number): unknown => {
+  if (error instanceof MongoShapeValidationError && error.rowIndex === undefined)
+    Object.defineProperty(error, "rowIndex", { value: rowIndex, enumerable: true })
+  return error
 }
 const plainRecord = (value: unknown): value is Record<string, unknown> => {
   if (value === null || typeof value !== "object" || Array.isArray(value)) return false
@@ -1601,7 +1619,7 @@ export function createBoundCollection<S extends FieldShape>(
   fields: S,
   native: Pick<
     DriverCollection,
-    "find" | "findOne" | "countDocuments" | "distinct" | "insertOne" | "writeConcern"
+    "find" | "findOne" | "countDocuments" | "distinct" | "insertOne" | "insertMany" | "writeConcern"
   >,
 ): Bound<S> {
   return {
@@ -1669,6 +1687,109 @@ export function createBoundCollection<S extends FieldShape>(
         })
       }
       return rootId
+    },
+    async insertMany(
+      inputs: NonEmptyInsertBatch<S>,
+      options?: SessionOptions,
+    ): Promise<ObjectId[]> {
+      if (arguments.length > 2) {
+        inputError(
+          "arguments",
+          "unsupportedArguments",
+          "inputs and options",
+          actualKind(arguments[2]),
+          undefined,
+          "insertMany",
+        )
+      }
+      if (!Array.isArray(inputs))
+        inputError(
+          "inputs",
+          "invalidInput",
+          "nonempty array",
+          actualKind(inputs),
+          undefined,
+          "insertMany",
+        )
+      if (inputs.length === 0)
+        inputError("inputs", "emptyBatch", "nonempty array", "empty array", undefined, "insertMany")
+      const concern = native.writeConcern
+      const session = validateOptions(options, "insertMany")
+      if (concern?.w === 0 && !session?.inTransaction()) {
+        inputError(
+          "writeConcern",
+          "unacknowledgedWrite",
+          "acknowledged write concern",
+          "unacknowledged",
+          undefined,
+          "insertMany",
+        )
+      }
+      let rawInputs: unknown[]
+      try {
+        rawInputs = arrayItems(
+          inputs as unknown as unknown[],
+          "insertMany",
+          "input",
+          "inputs",
+          "inputs",
+        )
+      } catch (error) {
+        if (error instanceof MongoShapeValidationError) {
+          const match = /^inputs\.(\d+)(?:\.|$)/.exec(error.path)
+          if (match) throw batchError(error, Number(match[1]))
+        }
+        throw error
+      }
+      // Validate every caller supplied value before invoking any insert default.
+      const supplied = rawInputs.map<Record<string, unknown>>((input, rowIndex) => {
+        try {
+          if (!plainRecord(input))
+            return inputError(
+              `inputs.${rowIndex}`,
+              "invalidInput",
+              "plain object",
+              actualKind(input),
+              undefined,
+              "insertMany",
+            )
+          return preflightDocument(fields, input, "insertMany", "input")
+        } catch (error) {
+          throw batchError(error, rowIndex)
+        }
+      })
+      const idField = Object.entries(fields).find(
+        ([key, field]) => (field.storedName ?? key) === "_id",
+      )
+      if (!idField) throw new TypeError("Collection definition has no root ID")
+      const rootKey = idField[0]
+      const ids: ObjectId[] = []
+      const documents = supplied.map<Record<string, unknown>>((item, rowIndex) => {
+        try {
+          const prepared = prepareDocument(fields, item, "insertMany")
+          const rootId = Object.hasOwn(item, rootKey) ? (item[rootKey] as ObjectId) : new ObjectId()
+          prepared._id = rootId
+          validateStoredDocument(fields, prepared, "insertMany", "input")
+          ids.push(rootId)
+          return prepared
+        } catch (error) {
+          throw batchError(error, rowIndex)
+        }
+      })
+      const result = session
+        ? await native.insertMany(documents, { session, ordered: true })
+        : await native.insertMany(documents, { ordered: true })
+      if (!result.acknowledged) {
+        throw new MongoShapeValidationError({
+          operation: "insertMany",
+          phase: "result",
+          path: "result",
+          reason: "unacknowledged",
+          expected: "acknowledged write",
+          actual: "unacknowledged",
+        })
+      }
+      return ids
     },
     async findOne(filter: Filter<S>, options?: FindOneOptions<S>): Promise<DocumentOf<S> | null> {
       if (arguments.length > 2)

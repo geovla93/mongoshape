@@ -216,6 +216,20 @@ if (
 }
 ```
 
+## Insert an ordered batch
+
+`insertMany` accepts a nonempty tuple or array of insert inputs. MongoShape checks every supplied field across the batch before running any insert defaults, then prepares and validates every complete document before submitting one ordered driver call. The returned `ObjectId[]` follows input order and includes both supplied and generated IDs. The input objects are not changed.
+
+```ts
+const existingId = new ObjectId()
+const ids = await db.shopOrders.insertMany([
+  { customerId: "c2", amount: 45 },
+  { id: existingId, customerId: "c3", amount: 30 },
+]) // ObjectId[]; ids[1] is existingId
+```
+
+An invalid input or insert default prevents the batch from reaching MongoDB. A driver write failure is propagated unchanged. With ordered inserts, earlier documents may already have been stored when a later document fails; a network failure can leave the outcome unknown. MongoShape does not automatically retry or roll back the batch. Inspect the driver's partial result before deciding what to do next.
+
 Additional scalar constructors include `boolean`, `date`, `decimal128`, `binary`, `uuid`, and `oneOf(["open", "paid"])`. BSON constructors accept the application's values from its `mongodb` package.
 
 ## Reuse addresses and set insert defaults

@@ -1,5 +1,14 @@
 // Resolve both public entry points from the installed application.
-export { MongoClient, ObjectId, Decimal128, Binary, UUID, Long, Collection } from "mongodb"
+export {
+  MongoClient,
+  ObjectId,
+  Decimal128,
+  Binary,
+  UUID,
+  Long,
+  Collection,
+  MongoBulkWriteError,
+} from "mongodb"
 export {
   collection,
   mongoshape,

@@ -1871,6 +1871,267 @@ describe("installed application on a replica set", () => {
     })
   })
 
+  it("inserts an ordered batch and returns generated and supplied IDs in input order", async () => {
+    const bound = bind(first)
+    const suppliedId = new api.ObjectId()
+    const firstInput = { customerId: "batch-first", amount: 45 }
+    const secondInput = { id: suppliedId, customerId: "batch-second", amount: 30 }
+    const session = client.startSession()
+    try {
+      const ids = await bound.insertMany([firstInput, secondInput], { session })
+      expect(ids).toHaveLength(2)
+      expect(ids[0]).toBeInstanceOf(api.ObjectId)
+      expect(ids[1]).toBe(suppliedId)
+      expect(
+        await first
+          .collection("orders")
+          .find({ _id: { $in: ids } })
+          .toArray(),
+      ).toHaveLength(2)
+      expect(firstInput).toStrictEqual({ customerId: "batch-first", amount: 45 })
+      expect(secondInput).toStrictEqual({ id: suppliedId, customerId: "batch-second", amount: 30 })
+      const event = commands.findLast((item) => item.commandName === "insert")
+      expect(event.command.lsid).toEqual(session.id)
+      expect(event.command.ordered).toBe(true)
+    } finally {
+      await session.endSession()
+    }
+  })
+
+  it("preflights the whole batch before defaults or driver calls and reports the failing index", async () => {
+    let defaultRuns = 0
+    const definition = api.collection("batch_preflight", {
+      id: api.objectId("_id"),
+      customerId: api.string("customer_id"),
+      amount: api.number(),
+      status: api.oneOf(["open", "paid"]).default(() => {
+        defaultRuns++
+        return "open"
+      }),
+    })
+    const bound = api.mongoshape(first, { schema: { batch: definition } }).batch
+    const insertSpy = vi.spyOn(api.Collection.prototype, "insertMany")
+    try {
+      const error = await validationError(
+        bound.insertMany([
+          { customerId: "valid", amount: 1 },
+          { customerId: "invalid", amount: "secret" },
+        ]),
+      )
+      expect(error).toMatchObject({
+        operation: "insertMany",
+        phase: "input",
+        rowIndex: 1,
+        path: "amount",
+        reason: "typeMismatch",
+        expected: "number",
+        actual: "string",
+      })
+      expect(error.message).not.toContain("secret")
+      expect(defaultRuns).toBe(0)
+      expect(insertSpy).not.toHaveBeenCalled()
+      const lateExtra = await validationError(
+        bound.insertMany([
+          { customerId: "valid-again", amount: 1 },
+          { customerId: "hidden", amount: 2, extra: true },
+        ]),
+      )
+      expect(lateExtra).toMatchObject({ phase: "input", rowIndex: 1, path: "extra" })
+      const lateUndefined = await validationError(
+        bound.insertMany([
+          { customerId: "valid-again", amount: 1 },
+          { customerId: "undefined", amount: 2, status: undefined },
+        ]),
+      )
+      expect(lateUndefined).toMatchObject({ phase: "input", rowIndex: 1, path: "status" })
+      const sparse = []
+      sparse.length = 2
+      sparse[1] = { customerId: "sparse", amount: 2 }
+      const sparseError = await validationError(bound.insertMany(sparse))
+      expect(sparseError).toMatchObject({ phase: "input", rowIndex: 0, path: "inputs.0" })
+      expect(defaultRuns).toBe(0)
+      expect(insertSpy).not.toHaveBeenCalled()
+      await expect(bound.insertMany([])).rejects.toMatchObject({
+        operation: "insertMany",
+        phase: "input",
+        path: "inputs",
+      })
+      expect(defaultRuns).toBe(0)
+      expect(insertSpy).not.toHaveBeenCalled()
+    } finally {
+      insertSpy.mockRestore()
+    }
+  })
+
+  it("applies batch defaults once per omission with independent mutable values", async () => {
+    let factoryRuns = 0
+    const definition = api.collection("batch_defaults", {
+      id: api.objectId("_id"),
+      customerId: api.string("customer_id"),
+      tags: api.array(api.string()).default(() => {
+        factoryRuns++
+        return []
+      }),
+    })
+    const bound = api.mongoshape(first, { schema: { batch: definition } }).batch
+    const insertSpy = vi.spyOn(api.Collection.prototype, "insertMany")
+    try {
+      const ids = await bound.insertMany([
+        { customerId: "default-one" },
+        { customerId: "default-two", tags: ["supplied"] },
+        { customerId: "default-three" },
+      ])
+      expect(ids).toHaveLength(3)
+      expect(factoryRuns).toBe(2)
+      expect(insertSpy).toHaveBeenCalledTimes(1)
+      const [documents, options] = insertSpy.mock.calls[0]
+      expect(options.ordered).toBe(true)
+      expect(documents.map(({ tags }) => tags)).toEqual([[], ["supplied"], []])
+      expect(documents[0].tags).not.toBe(documents[2].tags)
+      documents[0].tags.push("mutated")
+      expect(documents[2].tags).toEqual([])
+      expect(await bound.findOne({ id: ids[2] })).toStrictEqual({
+        id: ids[2],
+        customerId: "default-three",
+        tags: [],
+      })
+    } finally {
+      insertSpy.mockRestore()
+    }
+  })
+
+  it("reports a bad later default before calling the driver", async () => {
+    let runs = 0
+    const definition = api.collection("batch_bad_default", {
+      id: api.objectId("_id"),
+      customerId: api.string("customer_id"),
+      amount: api.number(),
+      status: api.string().default(() => {
+        runs++
+        return runs === 1 ? "open" : 42
+      }),
+    })
+    const bound = api.mongoshape(first, { schema: { batch: definition } }).batch
+    const insertSpy = vi.spyOn(api.Collection.prototype, "insertMany")
+    try {
+      const error = await validationError(
+        bound.insertMany([
+          { customerId: "first-default", amount: 1 },
+          { customerId: "second-default", amount: 2 },
+        ]),
+      )
+      expect(error).toMatchObject({
+        operation: "insertMany",
+        phase: "default",
+        rowIndex: 1,
+        path: "status",
+        reason: "typeMismatch",
+        expected: "string",
+        actual: "number",
+      })
+      expect(runs).toBe(2)
+      expect(insertSpy).not.toHaveBeenCalled()
+    } finally {
+      insertSpy.mockRestore()
+    }
+  })
+
+  it("stops ordered batches on duplicate keys and propagates the driver's partial error", async () => {
+    const bound = bind(first)
+    const duplicateId = new api.ObjectId()
+    await first
+      .collection("orders")
+      .insertOne({ _id: duplicateId, customer_id: "existing", amount: 5 })
+    const firstNewId = new api.ObjectId()
+    const thirdId = new api.ObjectId()
+    let driverFailure
+    const driverInsertMany = api.Collection.prototype.insertMany
+    const driverSpy = vi
+      .spyOn(api.Collection.prototype, "insertMany")
+      .mockImplementation(async function (...args) {
+        try {
+          return await driverInsertMany.apply(this, args)
+        } catch (error) {
+          driverFailure = error
+          throw error
+        }
+      })
+    let failure
+    try {
+      await bound.insertMany([
+        { id: firstNewId, customerId: "batch-new-first", amount: 1 },
+        { id: duplicateId, customerId: "batch-duplicate", amount: 2 },
+        { id: thirdId, customerId: "batch-new-third", amount: 3 },
+      ])
+    } catch (error) {
+      failure = error
+    } finally {
+      driverSpy.mockRestore()
+    }
+    expect(failure).toBeInstanceOf(api.MongoBulkWriteError)
+    expect(failure).toBe(driverFailure)
+    expect(failure.code).toBe(11000)
+    expect(failure.writeErrors[0].index).toBe(1)
+    expect(failure.result.insertedCount).toBe(1)
+    expect(await first.collection("orders").findOne({ _id: firstNewId })).toMatchObject({
+      customer_id: "batch-new-first",
+    })
+    expect(await first.collection("orders").findOne({ _id: duplicateId })).toMatchObject({
+      customer_id: "existing",
+    })
+    expect(await first.collection("orders").findOne({ _id: thirdId })).toBeNull()
+  })
+
+  it("rejects an unacknowledged batch result without returning IDs", async () => {
+    const insertSpy = vi
+      .spyOn(api.Collection.prototype, "insertMany")
+      .mockResolvedValueOnce({ acknowledged: false })
+    try {
+      await expect(
+        bind(first).insertMany([{ customerId: "unacknowledged", amount: 1 }]),
+      ).rejects.toMatchObject({
+        operation: "insertMany",
+        phase: "result",
+        reason: "unacknowledged",
+      })
+    } finally {
+      insertSpy.mockRestore()
+    }
+  })
+
+  it("rejects inherited unacknowledged batch concern before defaults or driver calls", async () => {
+    let defaultRuns = 0
+    const definition = api.collection("batch_unacknowledged", {
+      id: api.objectId("_id"),
+      customerId: api.string("customer_id"),
+      status: api.string().default(() => {
+        defaultRuns++
+        return "open"
+      }),
+    })
+    const unacknowledgedClient = new api.MongoClient(process.env.MONGODB_URI, {
+      writeConcern: { w: 0 },
+    })
+    await unacknowledgedClient.connect()
+    const bound = api.mongoshape(unacknowledgedClient.db(first.databaseName), {
+      schema: { batch: definition },
+    }).batch
+    const insertSpy = vi.spyOn(api.Collection.prototype, "insertMany")
+    try {
+      await expect(bound.insertMany([{ customerId: "never" }])).rejects.toMatchObject({
+        operation: "insertMany",
+        phase: "input",
+        path: "writeConcern",
+        reason: "unacknowledgedWrite",
+      })
+      expect(defaultRuns).toBe(0)
+      expect(insertSpy).not.toHaveBeenCalled()
+    } finally {
+      insertSpy.mockRestore()
+      await unacknowledgedClient.close()
+    }
+  })
+
   it("reuses mapped address fields on insert and full read", async () => {
     const address = { postalCode: api.string("postal_code") }
     const addressOrders = api.collection("address_orders", {
