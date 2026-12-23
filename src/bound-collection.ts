@@ -76,7 +76,6 @@ type ExactFilter<T, Allowed> = T & Record<Exclude<KeysOfUnion<T>, keyof Allowed>
         ? ExactFilterValue<ValuesAtKey<T, K>, Allowed[K], true>
         : ExactFilterValue<ValuesAtKey<T, K>, Allowed[K]> }
     : unknown)
-type FilterCheck<T, S extends FieldShape> = [T] extends [ExactFilter<T, Filter<S>>] ? unknown : never
 type ExactOptions<Args extends [] | [OperationOptions]> = Args extends []
   ? []
   : Args extends [infer Option]
@@ -91,13 +90,13 @@ export type Bound<S extends FieldShape> = {
     ...options: Args & NoInfer<ExactOptions<Args>>
   ): Promise<ObjectId>
   findOne<const F extends Filter<S>, const Args extends [] | [OperationOptions] = []>(
-    filter: F,
-    ...options: Args & NoInfer<ExactOptions<Args>> & FilterCheck<F, S>
+    filter: F & NoInfer<ExactFilter<F, Filter<S>>>,
+    ...options: Args & NoInfer<ExactOptions<Args>>
   ): Promise<DocumentOf<S> | null>
   find(): FindQuery<S>
   find<const F extends Filter<S>, const Args extends [] | [OperationOptions] = []>(
-    filter: F,
-    ...options: Args & NoInfer<ExactOptions<Args>> & FilterCheck<F, S>
+    filter: F & NoInfer<ExactFilter<F, Filter<S>>>,
+    ...options: Args & NoInfer<ExactOptions<Args>>
   ): FindQuery<S>
 }
 export class MongoShapeValidationError extends Error {
@@ -509,8 +508,7 @@ const scalarFilterOperators = {
   $lt: "ordered", $lte: "ordered", $gt: "ordered", $gte: "ordered",
 } as const
 
-function filterSnapshot(value: Record<string, unknown>, operation: "find" | "findOne", path: string, storedPath?: string, fields?: FieldShape): Record<string, unknown> {
-  const snapshot: Record<string, unknown> = Object.create(null) as Record<string, unknown>
+function* filterEntries(value: Record<string, unknown>, operation: "find" | "findOne", path: string, storedPath?: string, fields?: FieldShape): IterableIterator<[string, unknown]> {
   for (const key of ownKeys(value)) {
     if (typeof key !== "string") {
       inputError(path || "filter", "unsupportedKey", "string keys", "symbol", storedPath, operation)
@@ -525,15 +523,13 @@ function filterSnapshot(value: Record<string, unknown>, operation: "find" | "fin
       inputError(appPath, "invalidFilter", "data property", "accessor", fields && !field ? undefined : fullStored === appPath ? undefined : fullStored, operation)
       continue
     }
-    snapshot[key] = descriptor.value
+    yield [key, descriptor.value]
   }
-  return snapshot
 }
 
 function mapFilter(fields: FieldShape, filter: Record<string, unknown>, operation: "find" | "findOne", cloneScalars: boolean, prefix = "", storedPrefix = ""): Record<string, unknown> {
-  const source = filterSnapshot(filter, operation, prefix, storedPrefix || undefined, fields)
   const mappedEntries: [string, unknown][] = []
-  for (const [key, candidate] of Object.entries(source)) {
+  for (const [key, candidate] of filterEntries(filter, operation, prefix, storedPrefix || undefined, fields)) {
     const path = joinPath(prefix, key)
     const storedPath = joinPath(storedPrefix, key)
     if (key === "$and" || key === "$or") {
@@ -551,11 +547,14 @@ function mapFilter(fields: FieldShape, filter: Record<string, unknown>, operatio
     const fullStored = joinPath(storedPrefix, stored)
     if (field.kind === "object" || field.kind === "array") {
       if (plainRecord(candidate)) {
-        const condition = filterSnapshot(candidate, operation, path, fullStored)
-        const entries = Object.entries(condition)
-        if (entries.length === 1 && entries[0]?.[0] === "$exists" && typeof entries[0][1] === "boolean") {
-          mappedEntries.push([stored, { $exists: entries[0][1] }])
-          continue
+        const conditionEntries = filterEntries(candidate, operation, path, fullStored)
+        const first = conditionEntries.next()
+        if (!first.done && first.value[0] === "$exists" && typeof first.value[1] === "boolean") {
+          const second = conditionEntries.next()
+          if (second.done) {
+            mappedEntries.push([stored, { $exists: first.value[1] }])
+            continue
+          }
         }
       }
       inputError(path, "unsupportedFilter", "top-level field presence check", actualKind(candidate), fullStored, operation)
@@ -569,13 +568,14 @@ function mapFilter(fields: FieldShape, filter: Record<string, unknown>, operatio
       continue
     }
     const operators: [string, unknown][] = []
-    const condition = filterSnapshot(candidate, operation, path, fullStored)
-    for (const [operator, value] of Object.entries(condition)) {
+    for (const [operator, value] of filterEntries(candidate, operation, path, fullStored)) {
       if (operator === "$exists") {
         if (typeof value !== "boolean") inputError(`${path}.$exists`, "typeMismatch", "boolean", actualKind(value), `${fullStored}.$exists`, operation)
         operators.push([operator, value]); continue
       }
-      const operatorKind = scalarFilterOperators[operator as keyof typeof scalarFilterOperators]
+      const operatorKind = Object.hasOwn(scalarFilterOperators, operator)
+        ? scalarFilterOperators[operator as keyof typeof scalarFilterOperators]
+        : undefined
       if (operatorKind !== undefined) {
         if (operatorKind === "ordered" && !["number", "decimal128", "date", "string", "oneOf"].includes(field.kind))
           inputError(`${path}.${operator}`, "unsupportedOperator", "ordered scalar field", actualKind(value), `${fullStored}.${operator}`, operation)

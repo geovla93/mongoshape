@@ -104,6 +104,9 @@ void presenceFilterDb.find({ tags: {} })
 const savedMixedOperators = () => ({ amount: { $gt: 1, $bad: true } })
 // @ts-expect-error A mixed condition checks unknown operators even when saved.
 void filterDb.find(savedMixedOperators())
+const savedCustomerTypo = { customerId: "x", statuz: "paid" }
+// @ts-expect-error The saved filter diagnostic points to its extra field.
+void filterDb.find(savedCustomerTypo)
 // @ts-expect-error A mixed condition is rejected inside a logical branch.
 void filterDb.find({ $and: [{ amount: { $gt: 1, $bad: true } }] })
 const mixedOperatorUnion = (): { amount: { $gt: number; $bad: true } } | { status: "paid" } =>

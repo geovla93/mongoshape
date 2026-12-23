@@ -235,7 +235,7 @@ describe("installed application on a replica set", () => {
   it("rejects malformed or hidden scalar conditions synchronously before driver activity", async () => {
     const definition = api.collection("invalid_scalar_filters", {
       id: api.objectId("_id"), customerId: api.string("customer_id"),
-      status: api.oneOf(["open", "paid"]), amount: api.number(), note: api.string().nullable(),
+      status: api.oneOf(["open", "paid"]), amount: api.number(), note: api.string().nullable(), enabled: api.boolean(),
     })
     const bound = api.mongoshape(first, { schema: { orders: definition } }).orders
     const findSpy = vi.spyOn(api.Collection.prototype, "find")
@@ -243,6 +243,8 @@ describe("installed application on a replica set", () => {
       [{ status: "pending" }, "status", undefined],
       [{ customerId: "c1", statuz: "paid" }, "statuz", undefined],
       [{ status: /paid/ }, "status", undefined],
+      [{ enabled: { $constructor: true } }, "enabled.$constructor", undefined],
+      [{ enabled: { $toString: true } }, "enabled.$toString", undefined],
       [{ amount: { $in: [1, "two"] } }, "amount.$in.1", undefined],
       [{ $and: [] }, "$and", undefined],
       [{ $or: [] }, "$or", undefined],
@@ -264,6 +266,24 @@ describe("installed application on a replica set", () => {
     }
     expect(findSpy).not.toHaveBeenCalled()
     findSpy.mockRestore()
+
+    const invalidBeforeAccessor = { amount: "bad" }
+    Object.defineProperty(invalidBeforeAccessor, "statuz", { get() { throw new Error("must not run") } })
+    const invalidOperatorBeforeAccessor = { amount: { $in: [1, "bad"] } }
+    Object.defineProperty(invalidOperatorBeforeAccessor.amount, "$bad", { get() { throw new Error("must not run") } })
+    const firstFailures = [
+      [invalidBeforeAccessor, "amount"],
+      [invalidOperatorBeforeAccessor, "amount.$in.1"],
+    ]
+    const bothReadFindSpy = vi.spyOn(api.Collection.prototype, "find")
+    findOne.mockClear()
+    for (const [filter, path] of firstFailures) {
+      expect(() => bound.find(filter)).toThrow(expect.objectContaining({ operation: "find", phase: "input", path }))
+      await expect(bound.findOne(filter)).rejects.toMatchObject({ operation: "findOne", phase: "input", path })
+    }
+    expect(bothReadFindSpy).not.toHaveBeenCalled()
+    expect(findOne).not.toHaveBeenCalled()
+    bothReadFindSpy.mockRestore()
 
     const literalName = api.collection("literal_filter_name", {
       id: api.objectId("_id"), customer_id: api.string(),
