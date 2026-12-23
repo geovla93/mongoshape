@@ -18,6 +18,7 @@ An implementation-ready specification for the first npm release of a MongoDB lib
 
 ## Decisions so far
 
+- [Can groups preserve key and accumulator types while counting and summing?](issues/33-group-keys-and-accumulators.md) — All five acceptance items passed. Frozen install, check, build, 154/154 installed-consumer tests and the diff check passed against MongoDB Server 8.0.40.
 - [Can a saved paid-order pipeline report qualifying customer totals?](issues/32-paid-order-totals.md) — All five acceptance items passed. Frozen install, check, build, 151/151 installed-consumer tests and the diff check passed against MongoDB Server 8.0.40.
 - [Can deletes target one or many orders and report their acknowledged count?](issues/31-deletes.md) — All four acceptance items passed. Frozen install, check, build, 149/149 installed-consumer tests and the diff check passed against MongoDB Server 8.0.40.
 - [Can nested address fields be changed only when their parent exists?](issues/30-guarded-changes.md) — All four acceptance items passed. Frozen install, check, build, 132/132 installed-consumer tests and the diff check passed against MongoDB Server 8.0.40.
