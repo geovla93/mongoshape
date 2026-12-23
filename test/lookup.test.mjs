@@ -172,15 +172,28 @@ describe("installed application on a replica set", () => {
     const definition = api.collection("array-inputs", {
       id: api.objectId("_id"),
       tags: api.array(api.string().nullable()).optional(),
+      strict: api.array(api.string()).optional(),
       fixed: api.array(api.string()).default(() => { defaults++; return ["ok"] }),
     })
     const insertOne = vi.spyOn(api.Collection.prototype, "insertOne")
     const bound = api.mongoshape(first, { schema: { arrayInputs: definition } }).arrayInputs
     const sparse = new Array(2); sparse[1] = "x"
-    for (const tags of [[undefined], sparse, Object.assign(["ok"], { hidden: true })]) {
-      await expect(bound.insertOne({ tags })).rejects.toBeInstanceOf(api.MongoShapeValidationError)
+    for (const input of [{ tags: [undefined] }, { tags: sparse }, { tags: Object.assign(["ok"], { hidden: true }) }, { tags: null }, { strict: [null] }]) {
+      await expect(bound.insertOne(input)).rejects.toBeInstanceOf(api.MongoShapeValidationError)
     }
     expect(defaults).toBe(0)
+    expect(insertOne).not.toHaveBeenCalled()
+  })
+
+  it("keeps mapped array-structure errors tied to the stored field path", async () => {
+    const definition = api.collection("mapped-array-inputs", {
+      id: api.objectId("_id"),
+      addresses: api.array("address_list", api.object({ postalCode: api.string("postal_code") })),
+    })
+    const insertOne = vi.spyOn(api.Collection.prototype, "insertOne")
+    const bound = api.mongoshape(first, { schema: { mappedArrayInputs: definition } }).mappedArrayInputs
+    const error = await bound.insertOne({ addresses: Object.assign([], { hidden: true }) }).catch(value => value)
+    expect(error).toMatchObject({ phase: "input", path: "addresses", storedPath: "address_list", reason: "invalidArray" })
     expect(insertOne).not.toHaveBeenCalled()
   })
 

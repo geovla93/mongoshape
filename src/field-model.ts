@@ -105,11 +105,11 @@ type IsOptional<F> = F extends { readonly isOptional: infer O } ? O : false
 type IsNullable<F> = F extends { readonly isNullable: infer N } ? N : false
 type HasInsertDefault<F> = F extends { readonly hasDefault: infer D } ? D : false
 type FullValue<F> = FieldValueOf<F> | (IsNullable<F> extends true ? null : never)
-type InsertValueOf<F> = F extends { readonly kind: "object"; readonly children?: infer C }
+export type InsertValueOf<F> = F extends { readonly kind: "object"; readonly children?: infer C }
   ? NonNullable<C> extends FieldShape ? InsertDocument<NonNullable<C>, false> : FieldValueOf<F>
   : F extends Field<"array", any, any, any, any, any, any, infer E>
     ? E extends Field<any, any, any, any, any, any, any, any>
-      ? (E extends Field<"object", any, any, any, any, any, infer C, any> ? NonNullable<C> extends FieldShape ? InsertDocument<NonNullable<C>, false> : FieldValueOf<E> : FieldValueOf<E> | (E extends { readonly isNullable: true } ? null : never))[]
+      ? (InsertValueOf<E> | (IsNullable<E> extends true ? null : never))[]
       : FieldValueOf<F>
   : FieldValueOf<F>
 type Simplify<T> = { [K in keyof T]: T[K] }

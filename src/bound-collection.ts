@@ -16,7 +16,7 @@ import {
 } from "./field-model.js"
 
 type Filter<S extends FieldShape> = {
-  readonly [K in keyof S as S[K] extends { readonly kind: "object" } ? never : K]?: FieldValueOf<S[K]>
+  readonly [K in keyof S as S[K] extends { readonly kind: "object" | "array" } ? never : K]?: FieldValueOf<S[K]>
 }
 type OperationOptions = { readonly session?: ClientSession }
 type KeysOfUnion<T> = T extends unknown ? keyof T : never
@@ -122,7 +122,7 @@ const ownKeys = (value: object): (string | symbol)[] => Reflect.ownKeys(value)
 function arrayItems(value: unknown[], operation: string, phase: "input" | "default" | "result", path: string, storedPath: string): unknown[] {
   const keys = ownKeys(value)
   if (keys.some(key => typeof key !== "string" || (key !== "length" && (!/^(0|[1-9]\d*)$/.test(key) || Number(key) >= value.length)))) {
-    throw new MongoShapeValidationError({ operation, phase, path, reason: "invalidArray", expected: "dense array without extra properties", actual: "array" })
+    throw new MongoShapeValidationError({ operation, phase, path, ...(storedPath === path ? {} : { storedPath }), reason: "invalidArray", expected: "dense array without extra properties", actual: "array" })
   }
   const items: unknown[] = []
   for (let index = 0; index < value.length; index++) {
@@ -252,6 +252,21 @@ function validateFieldValue(
   return value
 }
 
+function preflightValue(field: FieldShape[string], value: unknown, path: string, stored: string, operation: string, phase: "input" | "default"): unknown {
+  if (value === null && field.isNullable) return null
+  if (field.kind === "object" && field.children) {
+    if (!plainRecord(value)) throw typeMismatch(operation, phase, path, stored, "object", actualKind(value))
+    return preflightDocument(field.children, value, operation, phase, path, stored)
+  }
+  if (field.kind === "array" && field.element) {
+    if (!Array.isArray(value)) throw typeMismatch(operation, phase, path, stored, "array", actualKind(value))
+    return arrayItems(value, operation, phase, path, stored).map((item, index) =>
+      preflightValue(field.element as FieldShape[string], item, `${path}.${index}`, `${stored}.${index}`, operation, phase))
+  }
+  if (!matchesField(field.kind, value, field.choices)) throw typeMismatch(operation, phase, path, stored, field.kind, actualKind(value))
+  return phase === "default" ? cloneDefault(field, value) : value
+}
+
 function preflightDocument(
   fields: FieldShape,
   input: Record<string, unknown>,
@@ -298,28 +313,7 @@ function preflightDocument(
       copy[key] = null
       continue
     }
-    if (field.kind === "object" && field.children) {
-      if (!plainRecord(value)) throw typeMismatch(operation, phase, path, storedPath, "object", actualKind(value))
-      copy[key] = preflightDocument(field.children, value, operation, phase, path, storedPath)
-      continue
-    }
-    if (field.kind === "array" && field.element) {
-      if (!Array.isArray(value)) throw typeMismatch(operation, phase, path, storedPath, "array", actualKind(value))
-      const items = arrayItems(value, operation, phase, path, storedPath).map((item, index) => {
-        if (item === null && field.element?.isNullable) return null
-        if (field.element?.kind === "object" && field.element.children) {
-          if (!plainRecord(item)) throw typeMismatch(operation, phase, `${path}.${index}`, `${storedPath}.${index}`, "object", actualKind(item))
-          return preflightDocument(field.element.children, item, operation, phase, `${path}.${index}`, `${storedPath}.${index}`)
-        }
-        return validateFieldValue(field.element as FieldShape[string], item, `${path}.${index}`, `${storedPath}.${index}`, operation, phase === "default" ? "input" : phase)
-      })
-      copy[key] = items
-      continue
-    }
-    if (!matchesField(field.kind, value, field.choices)) {
-      throw typeMismatch(operation, phase, path, storedPath, field.kind, actualKind(value))
-    }
-    copy[key] = phase === "default" ? cloneDefault(field, value) : value
+    copy[key] = preflightValue(field, value, path, storedPath, operation, phase)
   }
   return copy
 }
@@ -388,28 +382,25 @@ function prepareDocument(
         }
         const checked = preflightDocument({ [key]: field } as FieldShape, { [key]: raw }, operation, "default", pathPrefix, storedPrefix)
         const preparedValue = checked[key]
-        output[stored] = field.kind === "object" && field.children && plainRecord(preparedValue)
-          ? prepareDocument(field.children, preparedValue, operation, path, storedPath)
-          : preparedValue
+        output[stored] = prepareFieldValue(field, preparedValue, operation, path, storedPath)
       } else if ((!pathPrefix && stored === "_id") || field.isOptional) continue
       else if (field.isNullable) output[stored] = null
       continue
     }
     const value = input[key]
     if (value === null) output[stored] = null
-    else if (field.kind === "object" && field.children && plainRecord(value)) {
-      output[stored] = prepareDocument(field.children, value, operation, path, storedPath)
-    }
-    else if (field.kind === "array" && field.element && Array.isArray(value)) {
-      output[stored] = value.map((item, index) => {
-        if (item === null) return null
-        if (field.element?.kind === "object" && field.element.children && plainRecord(item)) return prepareDocument(field.element.children, item, operation, `${path}.${index}`, `${storedPath}.${index}`)
-        return item
-      })
-    }
-    else output[stored] = value
+    else output[stored] = prepareFieldValue(field, value, operation, path, storedPath)
   }
   return output
+}
+
+function prepareFieldValue(field: FieldShape[string], value: unknown, operation: string, path: string, stored: string): unknown {
+  if (value === null) return null
+  if (field.kind === "object" && field.children && plainRecord(value))
+    return prepareDocument(field.children, value, operation, path, stored)
+  if (field.kind === "array" && field.element && Array.isArray(value))
+    return value.map((item, index) => prepareFieldValue(field.element as FieldShape[string], item, operation, `${path}.${index}`, `${stored}.${index}`))
+  return value
 }
 
 export function createBoundCollection<S extends FieldShape>(
