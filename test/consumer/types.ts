@@ -254,8 +254,10 @@ void defaultAddressSelectExact
 type DefaultAddressElementInput = NonNullable<DefaultAddressInput["addresses"]>[number]
 type DefaultAddressElementRead = DefaultAddressSelect["addresses"][number]
 const inputAddressIsNotAny: Equal<IsAny<NonNullable<DefaultAddressElementInput>["postalCode"]>, false> = true
+const inputAddressElementIsNotAny: Equal<IsAny<DefaultAddressElementInput>, false> = true
 const readAddressIsNotAny: Equal<IsAny<NonNullable<DefaultAddressElementRead>["country"]>, false> = true
 void inputAddressIsNotAny
+void inputAddressElementIsNotAny
 void readAddressIsNotAny
 const exactAddressElement = { postalCode: "10100", extra: true }
 // @ts-expect-error Saved array elements reject nested extra keys.
@@ -274,12 +276,21 @@ type NullableArraySelect = InferCollectionSelect<typeof nullableAddressValues>
 const directNullElement: NullableArraySelect["tags"] = [null]
 const directStringElement: NullableArraySelect["tags"] = ["sale"]
 const directEmpty: NullableArraySelect["tags"] = []
-const directNullList: NullableArraySelect["tags"] = null
 void directNullElement
 void directStringElement
 void directEmpty
+// @ts-expect-error Nullable elements do not make the array itself nullable.
+const directNullList: NullableArraySelect["tags"] = null
 void directNullList
 type ArrayInput = InferCollectionInput<typeof arrayOrders>
+const arrayInputExact: Equal<ArrayInput, {
+  id?: ObjectId
+  tags?: (string | null)[] | null
+  strictTags?: string[] | null
+  nonNullTags?: (string | null)[]
+  addresses?: { postalCode: string; country?: string }[] | null
+}> = true
+void arrayInputExact
 const arrayInput: ArrayInput = { addresses: [{ postalCode: "10100" }], tags: [null], strictTags: null, nonNullTags: [] }
 void arrayInput
 type ArrayInputAddress = NonNullable<ArrayInput["addresses"]>[number]
@@ -294,6 +305,8 @@ void arraySelectExact
 const nullableElement: ArrayInput = { addresses: [], tags: [null, "sale"] }
 const nullTags: ArrayInput = { addresses: [], strictTags: null, tags: null }
 void nullableElement; void nullTags
+// @ts-expect-error Array string elements reject numbers at bound insertOne.
+void mongoshape(nativeDb, { schema: { arrayOrders } }).arrayOrders.insertOne({ addresses: [], tags: [42], strictTags: null, nonNullTags: [] })
 // @ts-expect-error Elements remain non-nullable when only the array is nullable.
 const invalidElement: ArrayInput = { addresses: [], strictTags: [null] }
 void invalidElement

@@ -86,6 +86,8 @@ export function createField<K extends FieldKind, Stored extends string | undefin
 }
 export type ArrayItem<F extends FieldDefinition> = FieldValueOf<F> | (F extends { readonly isNullable: true } ? null : never)
 export type ArrayValue<E extends FieldDefinition> = ArrayItem<E>[]
+export type ArrayField<E extends FieldDefinition, Stored extends string | undefined = undefined> =
+  Field<"array", Stored, ArrayValue<E>, false, false, false, undefined, E>
 export function createArrayField<E extends FieldDefinition, Stored extends string | undefined = undefined>(element: E, storedName?: Stored): Field<"array", Stored, ArrayValue<E>, false, false, false, undefined, E> {
   return new Field("array", storedName, undefined, undefined, element) as Field<"array", Stored, ArrayValue<E>, false, false, false, undefined, E>
 }

@@ -136,6 +136,8 @@ describe("installed application on a replica set", () => {
       { tags: null, addresses: [] },
       { tags: [], addresses: null },
       { addresses: [] },
+      { tags: [null], addresses: [] },
+      { tags: ["sale"], addresses: [] },
     ]
     const ids = await Promise.all(input.map(value => bound.insertOne(value)))
     expect(input[0].addresses[0]).toEqual({ postalCode: "10100" })
@@ -144,11 +146,15 @@ describe("installed application on a replica set", () => {
     expect(rows[1]).toMatchObject({ tags: null, addresses: [] })
     expect(rows[2]).toMatchObject({ tags: [], addresses: null })
     expect(rows[3]).not.toHaveProperty("tags")
+    expect(rows[4].tags).toEqual([null])
+    expect(rows[5].tags).toEqual(["sale"])
     const directRows = await Promise.all(ids.map(id => first.collection("array-orders").findOne({ _id: id })))
     expect(directRows[0].tags).toEqual(["sale", null])
     expect(directRows[1].tags).toBeNull()
     expect(directRows[2].tags).toEqual([])
     expect(Object.hasOwn(directRows[3], "tags")).toBe(false)
+    expect(directRows[4].tags).toEqual([null])
+    expect(directRows[5].tags).toEqual(["sale"])
     const stored = await first.collection("array-orders").findOne({ _id: ids[0] })
     expect(stored.addresses).toEqual([{ postal_code: "10100", country: "US" }, null])
     const rawId = new api.ObjectId()
@@ -187,6 +193,7 @@ describe("installed application on a replica set", () => {
     })
     const error = await bound.findOne({ id }).catch(value => value)
     expect(error.message).not.toContain("42")
+    expect(JSON.stringify(error)).not.toContain("42")
   })
 
   it("rejects invalid array structures before defaults or driver calls", async () => {
@@ -194,13 +201,13 @@ describe("installed application on a replica set", () => {
     const definition = api.collection("array-inputs", {
       id: api.objectId("_id"),
       tags: api.array(api.string().nullable()).optional(),
-      strict: api.array(api.string()).optional(),
+      strict: api.array(api.string()).nullable(),
       fixed: api.array(api.string()).default(() => { defaults++; return ["ok"] }),
     })
     const insertOne = vi.spyOn(api.Collection.prototype, "insertOne")
     const bound = api.mongoshape(first, { schema: { arrayInputs: definition } }).arrayInputs
     const sparse = new Array(2); sparse[1] = "x"
-    for (const input of [{ tags: [undefined] }, { tags: sparse }, { tags: Object.assign(["ok"], { hidden: true }) }, { tags: null }, { strict: [null] }]) {
+    for (const input of [{ tags: undefined }, { tags: [undefined] }, { tags: sparse }, { tags: Object.assign(["ok"], { hidden: true }) }, { tags: null }, { strict: [null] }]) {
       await expect(bound.insertOne(input)).rejects.toBeInstanceOf(api.MongoShapeValidationError)
     }
     expect(defaults).toBe(0)
@@ -258,8 +265,8 @@ describe("installed application on a replica set", () => {
     })
     const insertOne = vi.spyOn(api.Collection.prototype, "insertOne")
     const bound = api.mongoshape(first, { schema: { hiddenArrayInput: definition } }).hiddenArrayInput
-    await expect(bound.insertOne({ addresses: [{ postalCode: "10100", deeper: { hidden: true } }] })).rejects.toMatchObject({
-      phase: "input", path: "addresses.0.deeper", reason: "unknownField",
+    await expect(bound.insertOne({ addresses: [{ postalCode: "10100" }, { postalCode: "20000", deeper: { hidden: true } }] })).rejects.toMatchObject({
+      phase: "input", path: "addresses.1.deeper", reason: "unknownField",
     })
     expect(defaults).toBe(0)
     expect(insertOne).not.toHaveBeenCalled()
