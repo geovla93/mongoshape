@@ -1478,6 +1478,34 @@ const renamedPaidRowsExact: Equal<
   { customerId: string; total: number }[]
 > = true
 void renamedPaidRowsExact
+const idOnlyAggregateRows = qualifyingPaidTotals.project({ _id: 1 }).toArray()
+const idOnlyAggregateRowsExact: Equal<Awaited<typeof idOnlyAggregateRows>, { _id: string }[]> = true
+void idOnlyAggregateRowsExact
+const idOnlyApplicationRows = projectionDb.aggregate().project({ id: 1 }).toArray()
+const idOnlyApplicationRowsExact: Equal<
+  Awaited<typeof idOnlyApplicationRows>,
+  { id: ObjectId }[]
+> = true
+void idOnlyApplicationRowsExact
+const idAndExcludedAmountRows = projectionDb.aggregate().project({ id: 1, amount: 0 }).toArray()
+const idAndExcludedAmountExact: Equal<
+  Awaited<typeof idAndExcludedAmountRows>,
+  { id: ObjectId; customerId: string; shipping?: { postalCode: string } | null; tags: string[] }[]
+> = true
+void idAndExcludedAmountExact
+// @ts-expect-error A mapped root ID must use its declared application name.
+projectionDb.aggregate().project({ _id: 1 })
+const underscoreIdOrders = collection("pipeline-underscore-id", {
+  _id: objectId(),
+  label: string(),
+  amount: number(),
+})
+const underscoreIdOnly = mongoshape(nativeDb, { schema: { underscoreIdOrders } })
+  .underscoreIdOrders.aggregate()
+  .project({ _id: 1 })
+  .toArray()
+const underscoreIdOnlyExact: Equal<Awaited<typeof underscoreIdOnly>, { _id: ObjectId }[]> = true
+void underscoreIdOnlyExact
 const savedRename = { _id: 0, customerId: "$_id", total: 1 } as const
 const savedRenameRows = qualifyingPaidTotals.project(savedRename).toArray()
 const savedRenameRowsExpected: { customerId: string; total: number }[] = await savedRenameRows
@@ -1494,12 +1522,110 @@ const selectedGroupedRowExpected: { total: number } | { customerId: string } = (
   await selectedGroupedRows
 )[0]!
 void [selectedGroupedUnionExact, selectedGroupedRowExpected]
+const renamedKeyByBranch = (useCustomerId: boolean) =>
+  useCustomerId ? ({ _id: 0, label: "$_id" } as const) : ({ _id: 0, label: "$total" } as const)
+const mixedAliasRows = qualifyingPaidTotals.project(renamedKeyByBranch(true)).toArray()
+const mixedAliasExpected: ({ label: string } | { label: number })[] = await mixedAliasRows
+void mixedAliasExpected
+// @ts-expect-error A later filter must be valid for every projected branch sharing an alias.
+qualifyingPaidTotals.project(renamedKeyByBranch(true)).match({ label: "customer" })
+const totalSelectionByBranch = (includeTotal: boolean) =>
+  includeTotal
+    ? ({ _id: 0, customerId: "$_id", total: 1 } as const)
+    : ({ _id: 0, customerId: "$_id" } as const)
+const firstCustomerProjection = qualifyingPaidTotals.project(totalSelectionByBranch(true))
+const secondCustomerProjection = firstCustomerProjection.project({ customerId: 1 })
+const secondCustomerRows = secondCustomerProjection.toArray()
+const secondCustomerRowsAsExpected: { customerId: string }[] = await secondCustomerRows
+const secondCustomerRow = secondCustomerRowsAsExpected[0]!
+const secondCustomerName: string = secondCustomerRow.customerId
+// @ts-expect-error The repeated projection removes the group total.
+void secondCustomerRow.total
+void secondCustomerName
+const totalOrKey = (numeric: boolean) =>
+  numeric ? ({ _id: 0, result: "$total" } as const) : ({ _id: 0, result: "$_id" } as const)
+const heterogeneousTotals = qualifyingPaidTotals.project(totalOrKey(true))
+const heterogeneousRepeated = heterogeneousTotals.project({ again: "$result" }).toArray()
+const heterogeneousRepeatedExact: Equal<
+  Awaited<typeof heterogeneousRepeated>,
+  ({ again: number } | { again: string })[]
+> = true
+void heterogeneousRepeatedExact
+// @ts-expect-error A shared numeric/string alias is not safe for a numeric filter.
+heterogeneousTotals.match({ result: { $gte: 1 } })
+// @ts-expect-error A shared numeric/string alias is not safe as a sum source.
+heterogeneousTotals.group({ _id: null, sum: { $sum: "$result" } })
+const nestedAlternatives = (useShipping: boolean) =>
+  useShipping ? ({ id: 0, output: "$shipping" } as const) : ({ id: 0, output: "$billing" } as const)
+const nestedProjectionOrders = collection("pipeline-nested-branches", {
+  id: objectId("_id"),
+  shipping: object("shipping_address", { postalCode: string("postal_code"), city: string() })
+    .nullable()
+    .optional(),
+  billing: object("billing_address", { zip: number("zip_code") })
+    .nullable()
+    .optional(),
+})
+const nestedPipeline = mongoshape(nativeDb, { schema: { nestedProjectionOrders } })
+  .nestedProjectionOrders.aggregate()
+  .project(nestedAlternatives(true))
+const nestedPipelineRows = nestedPipeline.toArray()
+const nestedPipelineRowsExact: Equal<
+  Awaited<typeof nestedPipelineRows>,
+  ({ output?: { postalCode: string; city: string } | null } | { output?: { zip: number } | null })[]
+> = true
+void nestedPipelineRowsExact
+// @ts-expect-error Nested output leaves are available only in the shipping alternative.
+nestedPipeline.match({ "output.postalCode": "x" })
+// @ts-expect-error Group references must exist in every nested alternative.
+nestedPipeline.group({ _id: "$output.postalCode" })
+// @ts-expect-error Copy references must exist in every nested alternative.
+nestedPipeline.project({ postal: "$output.postalCode" })
+const repeatedNestedPipeline = nestedPipeline.project({ output: 1 }).toArray()
+const repeatedNestedExact: Equal<
+  Awaited<typeof repeatedNestedPipeline>,
+  Awaited<typeof nestedPipelineRows>
+> = true
+void repeatedNestedExact
+// @ts-expect-error Logical filters cannot reference a leaf absent from one alternative.
+nestedPipeline.match({ $or: [{ "output.postalCode": "x" }] })
+// @ts-expect-error Logical filters cannot reference a leaf absent from one alternative.
+nestedPipeline.match({ $and: [{ "output.postalCode": "x" }] })
+const embeddedIdProjectionOrders = collection("pipeline-embedded-id", {
+  id: objectId("_id"),
+  embedded: object("embedded_doc", { _id: string(), label: string() }),
+})
+const embeddedIdProjectionRows = await mongoshape(nativeDb, {
+  schema: { embeddedIdProjectionOrders },
+})
+  .embeddedIdProjectionOrders.aggregate()
+  .project({ id: 0, "embedded.label": 1 })
+  .toArray()
+const embeddedIdProjectionExact: Equal<
+  typeof embeddedIdProjectionRows,
+  { embedded?: { label: string } }[]
+> = true
+// @ts-expect-error An embedded stored _id is not selected by default.
+void embeddedIdProjectionRows[0]!.embedded._id
+void embeddedIdProjectionExact
+const optionalPipelineSelection: { total?: 1 } = {}
+// @ts-expect-error Optional erased selections do not identify a complete projection branch.
+qualifyingPaidTotals.project(optionalPipelineSelection)
+const widenedPipelineFlag: { total: number } = { total: 1 }
+// @ts-expect-error Nonliteral projection flags lose the selected row shape.
+qualifyingPaidTotals.project(widenedPipelineFlag)
 // @ts-expect-error Later stages must work for every projection alternative.
 qualifyingPaidTotals.project(chooseGroupedColumns(true)).match({ total: { $gte: 0 } })
 const invalidProjectionAlternative = (includeAmount: boolean) =>
   includeAmount ? ({ _id: 0, total: 1 } as const) : ({ _id: 0, typo: 1 } as const)
 // @ts-expect-error Every projection alternative is checked for undeclared fields.
 qualifyingPaidTotals.project(invalidProjectionAlternative(true))
+const overlappingProjectionAlternative = (overlap: boolean) =>
+  overlap
+    ? ({ id: 0, shipping: 1, "shipping.postalCode": 1 } as const)
+    : ({ id: 0, shipping: 1 } as const)
+// @ts-expect-error Every returned projection alternative is checked for overlapping paths.
+projectionDb.aggregate().project(overlappingProjectionAlternative(true))
 // @ts-expect-error Pipeline projections must be nonempty.
 qualifyingPaidTotals.project({})
 // @ts-expect-error Inclusion flags on undeclared output names are not field copies.
@@ -1507,12 +1633,14 @@ qualifyingPaidTotals.project({ typo: 1 })
 // @ts-expect-error Unknown aliases cannot collide with the reserved group key.
 qualifyingPaidTotals.project({ _id: "$_id" })
 // @ts-expect-error Inclusion and exclusion modes cannot be mixed.
-reportBound.aggregate().project({ amount: 1, status: 0 })
+projectionDb.aggregate().project({ amount: 1, customerId: 0 })
 const renamedFirst = (await renamedPaidRows)[0]!
 // @ts-expect-error The order ID is dropped by the projection.
 void renamedFirst.id
 // @ts-expect-error The grouped key is renamed by the projection.
 void renamedFirst._id
+// @ts-expect-error The source ID was removed, so the stored-name spelling is unavailable.
+qualifyingPaidTotals.project({ _id: 0 }).project({ _id: 1 })
 
 const addressPipeline = projectionDb
   .aggregate()
@@ -1520,13 +1648,24 @@ const addressPipeline = projectionDb
 const copiedAddressRows = addressPipeline.toArray()
 type CopiedAddressRow = Awaited<typeof copiedAddressRows>[number]
 const copiedAddressKeys: Equal<keyof CopiedAddressRow, "destination" | "tags"> = true
+const copiedAddressRowsExact: Equal<
+  Awaited<typeof copiedAddressRows>,
+  { destination?: { postalCode: string } | null; tags: string[] }[]
+> = true
 const copiedAddressRowsExpected: { destination?: { postalCode: string } | null; tags: string[] }[] =
   await copiedAddressRows
 const copiedAddressValue: { postalCode: string } | null | undefined =
   copiedAddressRowsExpected[0]!.destination
+for await (const copiedAddressRow of addressPipeline) {
+  const copiedAddressIterationExact: Equal<
+    typeof copiedAddressRow,
+    { destination?: { postalCode: string } | null; tags: string[] }
+  > = true
+  void copiedAddressIterationExact
+}
 // @ts-expect-error The order ID is not in the projected pipeline row.
 void copiedAddressRowsExpected[0]!.id
-void [copiedAddressKeys, copiedAddressValue]
+void [copiedAddressKeys, copiedAddressValue, copiedAddressRowsExact]
 const copiedAddressPipeline = addressPipeline
   .project({ destination: 1 })
   .match({ "destination.postalCode": "10558" })

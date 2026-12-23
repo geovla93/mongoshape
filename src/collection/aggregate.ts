@@ -20,16 +20,25 @@ import {
   validateSessionOptions,
 } from "./validation.js"
 
-type Ref<S extends FieldShape> = `$${ScalarFieldPath<S>}`
+type ScalarPathEveryBranch<S extends FieldShape> = {
+  [P in ScalarFieldPath<S>]: false extends (
+    S extends unknown ? (P extends ScalarFieldPath<S> ? true : false) : never
+  )
+    ? never
+    : P
+}[ScalarFieldPath<S>]
+type Ref<S extends FieldShape> = `$${ScalarPathEveryBranch<S>}`
 type SumPath<S extends FieldShape> = {
-  [P in ScalarFieldPath<S>]: FieldAtPath<S, P> extends { readonly kind: "number" | "decimal128" }
+  [P in ScalarPathEveryBranch<S>]: FieldAtPath<S, P> extends {
+    readonly kind: "number" | "decimal128"
+  }
     ? FieldAtPath<S, P> extends { readonly kind: "decimal128" }
       ? DecimalPathAllowed<S, P> extends true
         ? P
         : never
       : P
     : never
-}[ScalarFieldPath<S>]
+}[ScalarPathEveryBranch<S>]
 type ParentFields<S extends FieldShape, P extends string> = P extends `${infer H}.${infer T}`
   ? H extends keyof S
     ? S[H] extends { readonly kind: "object"; readonly children?: infer C }
@@ -110,11 +119,18 @@ type PipelinePath<S extends FieldShape, Prefix extends string = ""> = {
           : never
         : never)
 }[keyof S & string]
-type PipelineRef<S extends FieldShape> = `$${PipelinePath<S>}`
+type PipelinePathEveryBranch<S extends FieldShape> = {
+  [P in PipelinePath<S>]: false extends (
+    S extends unknown ? (P extends PipelinePath<S> ? true : false) : never
+  )
+    ? never
+    : P
+}[PipelinePath<S>]
+type PipelineRef<S extends FieldShape> = `$${PipelinePathEveryBranch<S>}`
 type ValidProjectValue<S extends FieldShape, K, V> = V extends 0 | 1
   ? number extends V
     ? never
-    : K extends PipelinePath<S>
+    : K extends PipelinePathEveryBranch<S>
       ? V
       : never
   : V extends PipelineRef<S>
@@ -129,14 +145,27 @@ type ProjectionArg<S extends FieldShape, A> = A extends object
     ? never
     : keyof A extends never
       ? never
-      : ProjectAliasCollisions<S, A> extends never
-        ? ProjectOverlapKeys<A> extends never
-          ? ProjectHasMixedModes<S, A> extends false
-            ? { [K in keyof A]: K extends string ? ValidProjectValue<S, K, A[K]> : never }
-            : never
+      : IsUnion<A> extends true
+        ? ProjectionArgBranch<S, A>
+        : OptionalProjectKeys<A> extends never
+          ? ProjectionArgBranch<S, A>
           : never
-        : never
   : never
+type ProjectionArgBranch<S extends FieldShape, A> =
+  ProjectAliasCollisions<S, A> extends never
+    ? ProjectOverlapKeys<A> extends never
+      ? ProjectHasMixedModes<S, A> extends false
+        ? { [K in keyof A]: K extends string ? ValidProjectValue<S, K, A[K]> : never }
+        : never
+      : never
+    : never
+type OptionalProjectKeys<A> = {
+  [K in keyof A]-?: {} extends Pick<A, K>
+    ? Exclude<A[K], undefined> extends never
+      ? never
+      : K
+    : never
+}[keyof A]
 type ProjectOverlapKeys<A> = {
   [K in keyof A & string]:
     | Extract<Exclude<keyof A & string, K>, `${K}.${string}`>
@@ -162,7 +191,7 @@ type NestedRootSelected<S extends FieldShape, A> = {
 type NestedProjection<A, K extends string> = {
   [P in keyof A as P extends `${K}.${infer Child}` ? Child : never]: A[P]
 }
-type NestedProjectFields<S extends FieldShape, A> = {
+type NestedProjectFields<S extends FieldShape, A, Root extends boolean = true> = {
   [
     K in keyof S & string as Extract<keyof A & string, `${K}.${string}`> extends never ? never : K
   ]: S[K] extends Field<
@@ -179,48 +208,63 @@ type NestedProjectFields<S extends FieldShape, A> = {
       ? Field<
           "object",
           Stored,
-          DocumentOf<PipelineProjectShape<Children, NestedProjection<A, K>>>,
-          HasInclusion<S, A> extends true ? true : Optional,
-          HasInclusion<S, A> extends true ? false : Nullable,
+          DocumentOf<PipelineProjectShape<Children, NestedProjection<A, K>, false>>,
+          HasInclusion<S, A, Root> extends true ? true : Optional,
+          HasInclusion<S, A, Root> extends true ? false : Nullable,
           false,
-          PipelineProjectShape<Children, NestedProjection<A, K>>
+          PipelineProjectShape<Children, NestedProjection<A, K>, false>
         >
       : never
     : never
 }
-type HasInclusion<S extends FieldShape, A> = 1 extends A[Exclude<keyof A, RootKey<S> | "_id">]
+type RootIdKeys<S extends FieldShape, Root extends boolean> = Root extends true ? RootKey<S> : never
+type HasInclusion<S extends FieldShape, A, Root extends boolean = true> = 1 extends A[Exclude<
+  keyof A,
+  RootIdKeys<S, Root>
+>]
   ? true
   : [Extract<A[keyof A], PipelineRef<S>>] extends [never]
-    ? false
+    ? [Exclude<keyof A, RootIdKeys<S, Root>>] extends [never]
+      ? Root extends true
+        ? 1 extends A[Extract<keyof A, RootKey<S> | "_id">]
+          ? true
+          : false
+        : false
+      : false
     : true
 type AliasKeys<S extends FieldShape, A> = {
   [K in keyof A & string]: K extends "_id" ? never : A[K] extends PipelineRef<S> ? K : never
 }[keyof A & string]
-type RetainedProjectKeys<S extends FieldShape, A> =
-  HasInclusion<S, A> extends true
+type RetainedProjectKeys<S extends FieldShape, A, Root extends boolean = true> =
+  HasInclusion<S, A, Root> extends true
     ? | RootSelected<S, A>
       | NestedRootSelected<S, A>
-      | (RootKey<S> extends keyof S
-          ? RootKey<S> extends keyof A
-            ? A[RootKey<S>] extends 0
-              ? never
+      | (Root extends true
+          ? [RootKey<S>] extends [never]
+            ? never
+            : RootKey<S> extends keyof A
+              ? A[RootKey<S>] extends 0
+                ? never
+                : RootKey<S>
               : RootKey<S>
-            : RootKey<S>
           : never)
     : Exclude<keyof S, RootExcluded<S, A>>
-type RetainedStoredName<S extends FieldShape, A> = {
-  [K in Extract<RetainedProjectKeys<S, A>, keyof S>]: S[K] extends { readonly storedName: infer N }
+type RetainedStoredName<S extends FieldShape, A, Root extends boolean = true> = {
+  [K in Extract<RetainedProjectKeys<S, A, Root>, keyof S>]: S[K] extends {
+    readonly storedName: infer N
+  }
     ? N extends string
       ? N
       : K
     : K
-}[Extract<RetainedProjectKeys<S, A>, keyof S>]
-type ProjectAliasCollisions<S extends FieldShape, A> = Extract<
+}[Extract<RetainedProjectKeys<S, A, Root>, keyof S>]
+type ProjectAliasCollisions<S extends FieldShape, A, Root extends boolean = true> = Extract<
   AliasKeys<S, A>,
-  RetainedProjectKeys<S, A> | RetainedStoredName<S, A>
+  RetainedProjectKeys<S, A, Root> | RetainedStoredName<S, A, Root>
 >
-type AliasField<S extends FieldShape, V> = V extends `$${infer P}`
-  ? P extends PipelinePath<S>
+type AliasField<S extends FieldShape, V> = S extends unknown ? AliasFieldFor<S, V> : never
+type AliasFieldFor<S extends FieldShape, V> = V extends `$${infer P}`
+  ? P extends PipelinePathEveryBranch<S>
     ? FieldAtPath<S, P> extends {
         readonly kind: infer K
         readonly isOptional: infer Optional
@@ -246,32 +290,20 @@ type PipelineValueOf<F> = F extends { readonly kind: "object"; readonly children
     ? DocumentOf<C>
     : FieldValueOf<F>
   : FieldValueOf<F>
-type ProjectedTop<S extends FieldShape, A> =
-  HasInclusion<S, A> extends true
+type ProjectedTop<S extends FieldShape, A, Root extends boolean = true> =
+  HasInclusion<S, A, Root> extends true
     ? Omit<
-        Pick<
-          S,
-          Extract<
-            | RootSelected<S, A>
-            | NestedRootSelected<S, A>
-            | (RootKey<S> extends keyof S
-                ? RootKey<S> extends keyof A
-                  ? A[RootKey<S>] extends 0
-                    ? never
-                    : RootKey<S>
-                  : RootKey<S>
-                : never),
-            keyof S
-          >
-        >,
-        keyof NestedProjectFields<S, A>
+        Pick<S, Extract<RetainedProjectKeys<S, A, Root>, keyof S>>,
+        keyof NestedProjectFields<S, A, Root>
       >
-    : Omit<S, RootExcluded<S, A> | keyof NestedProjectFields<S, A>>
-type PipelineProjectShape<S extends FieldShape, A> = A extends unknown
-  ? Simplify<
-      ProjectedTop<S, A> &
-        NestedProjectFields<S, A> & { [K in AliasKeys<S, A>]: AliasField<S, A[K]> }
-    >
+    : Omit<S, RootExcluded<S, A> | keyof NestedProjectFields<S, A, Root>>
+type PipelineProjectShape<S extends FieldShape, A, Root extends boolean = true> = A extends unknown
+  ? S extends unknown
+    ? Simplify<
+        ProjectedTop<S, A, Root> &
+          NestedProjectFields<S, A, Root> & { [K in AliasKeys<S, A>]: AliasField<S, A[K]> }
+      >
+    : never
   : never
 type AccumulatorField<S extends FieldShape, E> = E extends { readonly $count: Record<never, never> }
   ? Field<"number", undefined>
@@ -297,14 +329,15 @@ type GroupAccumulatorArgument<S extends FieldShape, A> = {
     ? ValidAccumulator<S, Exclude<A[K & keyof A], undefined>>
     : never
 }
-type GroupShape<S extends FieldShape, A> =
-  A extends GroupArgument<S>
+type GroupShape<S extends FieldShape, A> = S extends unknown
+  ? A extends GroupArgument<S>
     ? Simplify<
         { _id: GroupKeyField<S, A> } & {
           [K in GroupAccumulatorKeys<A>]: AccumulatorField<S, Exclude<A[K], undefined>>
         }
       >
     : never
+  : never
 type ValidAccumulator<S extends FieldShape, E> = E extends { readonly $sum: infer P }
   ? P extends SumReference<S>
     ? Exact<E, { readonly $sum: P }>
@@ -319,9 +352,15 @@ type ValidAccumulator<S extends FieldShape, E> = E extends { readonly $sum: infe
 
 export interface AggregateQuery<S extends FieldShape> extends AsyncIterable<DocumentOf<S>> {
   toArray(): Promise<DocumentOf<S>[]>
-  match<const F>(filter: F & Filter<S> & NoInfer<ExactFilter<F, Filter<S>>>): AggregateQuery<S>
-  group<const A extends GroupArgument<S>>(
-    specification: A & NoInfer<GroupArgumentValid<S, A>>,
+  match<const F>(
+    filter: F &
+      Filter<S> &
+      AllBranchFilter<S> &
+      NoInfer<ExactFilter<F, Filter<S>>> &
+      NoInfer<FilterPathsEveryBranch<S, F>>,
+  ): AggregateQuery<S>
+  group<const A>(
+    specification: A & NoInfer<GroupArgumentValid<S, A>> & NoInfer<GroupEveryBranch<S, A>>,
   ): AggregateQuery<GroupShape<S, A>>
   project<const A>(
     specification: A & NoInfer<ProjectionArg<S, A>>,
@@ -329,6 +368,40 @@ export interface AggregateQuery<S extends FieldShape> extends AsyncIterable<Docu
 }
 type GroupArgumentValid<S extends FieldShape, A> =
   A extends GroupArgument<S> ? (A extends unknown ? GroupAccumulatorArgument<S, A> : never) : never
+type UnionToIntersection<U> = (U extends unknown ? (value: U) => void : never) extends (
+  value: infer I,
+) => void
+  ? I
+  : never
+type IsUnion<T, C = T> = T extends C ? ([C] extends [T] ? false : true) : never
+type AllBranchFilter<S extends FieldShape> =
+  IsUnion<S> extends true ? UnionToIntersection<S extends unknown ? Filter<S> : never> : Filter<S>
+type DirectFilterKeys<F> = Exclude<Extract<keyof F, string>, "$and" | "$or">
+type LogicalFilterPaths<F> =
+  | (F extends { readonly $and?: infer Branches }
+      ? NonNullable<Branches> extends readonly (infer Branch)[]
+        ? FilterPaths<Branch>
+        : never
+      : never)
+  | (F extends { readonly $or?: infer Branches }
+      ? NonNullable<Branches> extends readonly (infer Branch)[]
+        ? FilterPaths<Branch>
+        : never
+      : never)
+type FilterPaths<F> = F extends object ? DirectFilterKeys<F> | LogicalFilterPaths<F> : never
+type FilterPathsEveryBranch<S extends FieldShape, F> =
+  Exclude<FilterPaths<F>, PipelinePathEveryBranch<S>> extends never ? unknown : never
+type GroupBranchValid<S extends FieldShape, A> =
+  GroupArgumentValid<S, A> extends never ? false : true
+type GroupEveryBranch<S extends FieldShape, A> = false extends (
+  A extends unknown
+    ? false extends (S extends unknown ? GroupBranchValid<S, A> : never)
+      ? false
+      : true
+    : never
+)
+  ? never
+  : unknown
 
 type DriverAggregate = Pick<DriverCollection, "aggregate">
 type Stage = Record<string, unknown>
@@ -613,7 +686,11 @@ export function createAggregate<S extends FieldShape>(
 
         const mapped: Record<string, unknown> = {}
         const selected: Record<string, 0 | 1> = {}
-        const aliases: Array<[string, string, ReturnType<typeof resolveFieldPath>]> = []
+        const aliases: Array<{
+          outputName: string
+          expression: string
+          source: ReturnType<typeof resolveFieldPath>
+        }> = []
         const idKey = Object.entries(fields).find(
           ([key, field]) => (field.storedName ?? key) === "_id",
         )?.[0]
@@ -625,15 +702,6 @@ export function createAggregate<S extends FieldShape>(
               if (expression === 1) inclusion = true
               else exclusion = true
             }
-            const resolved = resolveFieldPath(
-              fields,
-              name,
-              "aggregate",
-              `project.${name}`,
-              "string",
-              "unsupportedProjection",
-            )
-            defineOwn(mapped, resolved.storedPath, expression)
             defineOwn(selected, name, expression)
             continue
           }
@@ -670,7 +738,11 @@ export function createAggregate<S extends FieldShape>(
             "string",
             "unsupportedProjection",
           )
-          aliases.push([name, `$${resolved.storedPath}`, resolved])
+          aliases.push({
+            outputName: name,
+            expression: `$${resolved.storedPath}`,
+            source: resolved,
+          })
           inclusion = true
         }
         if (inclusion && exclusion)
@@ -683,35 +755,37 @@ export function createAggregate<S extends FieldShape>(
             "aggregate",
           )
 
-        const hasIncluded =
-          inclusion || (!exclusion && idKey !== undefined && selected[idKey] !== 0)
+        if (Object.hasOwn(selected, "_id") && idKey !== "_id") {
+          inputError(
+            "project._id",
+            "unsupportedProjection",
+            "application field name for the root ID",
+            "stored field name",
+            undefined,
+            "aggregate",
+          )
+        }
+        const aliasesAreOnlyInclusions =
+          aliases.length > 0 && Object.keys(selected).every((name) => name === idKey)
         const effectiveSelection: Record<string, 0 | 1> = {}
-        if (inclusion) {
-          let selectedOtherField = false
-          for (const [name, flag] of Object.entries(selected))
-            if (flag === 1) {
-              defineOwn(effectiveSelection, name, 1)
-              if (name !== idKey) selectedOtherField = true
-            }
-          if (idKey && (selected[idKey] !== 0 || selectedOtherField))
-            defineOwn(effectiveSelection, idKey, selected[idKey] === 0 ? 0 : 1)
-        } else {
-          Object.assign(effectiveSelection, selected)
-        }
-        const selectedResult: FieldShape =
+        for (const [name, flag] of Object.entries(selected))
+          defineOwn(effectiveSelection, name, flag)
+        if (aliasesAreOnlyInclusions && idKey) defineOwn(effectiveSelection, idKey, 1)
+        const projection =
           Object.keys(effectiveSelection).length > 0
-            ? (() => {
-                const { selectedFields } = mapProjection(fields, effectiveSelection, "aggregate")
-                return selectedFields
-              })()
-            : Object.freeze({})
-        const output: Record<string, FieldShape[string]> = {}
-        if (hasIncluded) {
-          for (const [name, field] of Object.entries(selectedResult)) defineOwn(output, name, field)
-        } else {
-          for (const [name, field] of Object.entries(selectedResult)) defineOwn(output, name, field)
+            ? mapProjection(fields, effectiveSelection, "aggregate")
+            : { stored: {}, selectedFields: Object.freeze({}) }
+        for (const [path, flag] of Object.entries(projection.stored)) defineOwn(mapped, path, flag)
+        if (aliasesAreOnlyInclusions && idKey && selected[idKey] === 0) {
+          const idStored = fields[idKey]?.storedName ?? idKey
+          defineOwn(mapped, idStored, 0)
         }
-        for (const [name, expression, resolved] of aliases) {
+        const selectedResult = projection.selectedFields
+        const output: Record<string, FieldShape[string]> = {}
+        for (const [name, field] of Object.entries(selectedResult))
+          if (!(aliasesAreOnlyInclusions && name === idKey && selected[idKey] === 0))
+            defineOwn(output, name, field)
+        for (const { outputName: name, expression, source: resolved } of aliases) {
           const copied = resolved.field
           if (
             Object.hasOwn(output, name) ||
@@ -725,7 +799,7 @@ export function createAggregate<S extends FieldShape>(
               name,
               "aggregate",
             )
-          for (const [otherName] of aliases)
+          for (const { outputName: otherName } of aliases)
             if (
               otherName !== name &&
               (otherName.startsWith(`${name}.`) || name.startsWith(`${otherName}.`))
