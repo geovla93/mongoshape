@@ -1,0 +1,72 @@
+import { MongoClient, ObjectId } from "mongodb"
+import {
+  collection,
+  InferCollectionSelect,
+  mongoshape,
+  number,
+  object,
+  objectId,
+  oneOf,
+  string,
+} from "mongoshape"
+
+const orders = collection("orders", {
+  id: objectId("_id"),
+  customerId: string("customer_id"),
+  amount: number(),
+  status: oneOf(["open", "paid"]),
+  shipping: object("shipping_address", { postalCode: string("postal_code"), city: string() })
+    .nullable()
+    .optional(),
+})
+const bound = mongoshape(new MongoClient("mongodb://127.0.0.1:27017").db(), {
+  schema: { shopOrders: orders },
+}).shopOrders
+type Order = InferCollectionSelect<typeof orders>
+
+const inlineFilter = bound.find({ status: "paid" /*completion:inline*/ })
+const savedFilter = { status: "paid" } satisfies Partial<Order>
+const savedQuery = bound.find(savedFilter)
+bound.find(savedFilter /*completion:saved*/)
+const returnedFilter = (status: "open" | "paid") => ({ status })
+const returnedQuery = bound.find(returnedFilter("paid"))
+bound.find(returnedFilter("paid") /*completion:returned*/)
+
+bound.find({ statuz: "paid", customerId: "c1" })
+const misspelledFilter = { status: "paid", statuz: "paid" }
+bound.find(misspelledFilter)
+const widenedFilter = (status: string) => ({ status })
+bound.find(widenedFilter("paid"))
+
+const paidTotals = () =>
+  bound
+    .aggregate()
+    .match({ status: "paid" })
+    .group({ _id: "$customerId", total: { $sum: "$amount" } })
+const inlineTotals = bound
+  .aggregate()
+  .match({ status: "paid" })
+  .group({ _id: "$customerId", total: { $sum: "$amount" } })
+inlineTotals.match({/*completion:inlinePipeline*/})
+paidTotals().match({/*completion:returnedPipeline*/})
+const grouped = paidTotals()
+grouped.match({/*completion:grouped*/})
+grouped.match({ status: "paid" })
+const renamed = grouped.project({ _id: 0, customerId: "$_id", total: 1 })
+renamed.match({/*completion:renamed*/})
+renamed.match({ _id: "c1" })
+const widenedGroup = { _id: "$customerId", total: { $sum: "$amount" } }
+bound.aggregate().group(widenedGroup)
+
+const copiedAddress = bound.aggregate().project({ id: 0, destination: "$shipping" })
+copiedAddress.match({/*completion:copied*/})
+copiedAddress.match({ "destination.city": "Athens" })
+
+bound.updateOne({ id: new ObjectId() }, { $set: { "shipping.postalCode": "10558" } })
+const withAddress = () => ({ shipping: { $ne: null } })
+bound.updateOne(
+  { id: new ObjectId(), ...withAddress() },
+  { $set: { "shipping.postalCode": "10558" } },
+)
+
+void [inlineFilter, savedQuery, returnedQuery, renamed, copiedAddress]
