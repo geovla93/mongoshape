@@ -5722,6 +5722,63 @@ describe("installed application on a replica set", () => {
     await native.drop()
   })
 
+  it("projects a declared legacy _id field", async () => {
+    const definition = api.collection("pipeline_legacy_id_projection", {
+      id: api.objectId("_id"),
+      _id: api.string("legacy"),
+      amount: api.number(),
+    })
+    const native = first.collection("pipeline_legacy_id_projection")
+    const id = new api.ObjectId()
+    await native.insertOne({ _id: id, legacy: "old-id", amount: 8 })
+    const bound = api.mongoshape(first, { schema: { rows: definition } }).rows
+
+    await expect(bound.findOne({}, { projection: { id: 0, _id: 1 } })).resolves.toStrictEqual({
+      _id: "old-id",
+    })
+    const aggregate = vi.spyOn(api.Collection.prototype, "aggregate")
+    await expect(bound.aggregate().project({ id: 0, _id: 1 }).toArray()).resolves.toStrictEqual([
+      { _id: "old-id" },
+    ])
+    expect(aggregate.mock.calls.at(-1)?.[0]).toStrictEqual([{ $project: { _id: 0, legacy: 1 } }])
+    await expect(bound.aggregate().project({ _id: 1 }).toArray()).resolves.toStrictEqual([
+      { id, _id: "old-id" },
+    ])
+    expect(aggregate.mock.calls.at(-1)?.[0]).toStrictEqual([{ $project: { legacy: 1 } }])
+    await expect(bound.aggregate().project({ _id: 0 }).toArray()).resolves.toStrictEqual([
+      { id, amount: 8 },
+    ])
+    expect(aggregate.mock.calls.at(-1)?.[0]).toStrictEqual([{ $project: { legacy: 0 } }])
+
+    const projected = bound.aggregate().project({ id: 0 }).project({ _id: 1 })
+    const matched = projected.match({ _id: "old-id" })
+    await expect(matched.toArray()).resolves.toStrictEqual([{ _id: "old-id" }])
+    expect(aggregate.mock.calls.at(-1)?.[0]).toStrictEqual([
+      { $project: { _id: 0 } },
+      { $project: { legacy: 1 } },
+      { $match: { legacy: "old-id" } },
+    ])
+    await expect(matched.group({ _id: "$_id" }).toArray()).resolves.toStrictEqual([
+      { _id: "old-id" },
+    ])
+    expect(aggregate.mock.calls.at(-1)?.[0]).toStrictEqual([
+      { $project: { _id: 0 } },
+      { $project: { legacy: 1 } },
+      { $match: { legacy: "old-id" } },
+      { $group: { _id: "$legacy" } },
+    ])
+
+    aggregate.mockClear()
+    expect(() => bound.aggregate().project({ _id: "$amount" })).toThrow(
+      expect.objectContaining({ path: "project._id", reason: "invalidOutputAlias" }),
+    )
+    expect(() => bound.aggregate().project({ _id: 0, amount: 1 })).toThrow(
+      expect.objectContaining({ path: "project", reason: "mixedProjection" }),
+    )
+    expect(aggregate).not.toHaveBeenCalled()
+    await native.drop()
+  })
+
   it("projects a discarded malformed group key without validating it", async () => {
     const definition = api.collection("pipeline_discarded_key", {
       id: api.objectId("_id"),

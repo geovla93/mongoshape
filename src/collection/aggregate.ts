@@ -262,9 +262,9 @@ type ProjectOverlapKeys<A> = {
       }[Exclude<keyof A & string, K>]
 }[keyof A & string]
 type ProjectHasMixedModes<S extends FieldShape, A> =
-  Extract<A[Exclude<keyof A, RootKey<S> | "_id">], 0> extends never
+  Extract<A[Exclude<keyof A, RootKey<S>>], 0> extends never
     ? false
-    : Extract<A[Exclude<keyof A, RootKey<S> | "_id">], 1 | PipelineRef<S>> extends never
+    : Extract<A[Exclude<keyof A, RootKey<S>>], 1 | PipelineRef<S>> extends never
       ? false
       : true
 type RootSelected<S extends FieldShape, A> = {
@@ -313,10 +313,8 @@ type HasInclusion<S extends FieldShape, A, Root extends boolean = true> = 1 exte
   ? true
   : [Extract<A[keyof A], PipelineRef<S>>] extends [never]
     ? [Exclude<keyof A, RootIdKeys<S, Root>>] extends [never]
-      ? Root extends true
-        ? 1 extends A[Extract<keyof A, RootKey<S> | "_id">]
-          ? true
-          : false
+      ? 1 extends A[Extract<keyof A, RootIdKeys<S, Root>>]
+        ? true
         : false
       : false
     : true
@@ -954,7 +952,7 @@ export function createAggregate<S extends FieldShape>(
             "aggregate",
           )
 
-        if (Object.hasOwn(selected, "_id") && idKey !== "_id") {
+        if (Object.hasOwn(selected, "_id") && idKey !== "_id" && !Object.hasOwn(fields, "_id")) {
           inputError(
             "project._id",
             "unsupportedProjection",

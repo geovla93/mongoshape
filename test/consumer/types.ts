@@ -1657,6 +1657,39 @@ const underscoreIdOnly = mongoshape(nativeDb, { schema: { underscoreIdOrders } }
   .toArray()
 const underscoreIdOnlyExact: Equal<Awaited<typeof underscoreIdOnly>, { _id: ObjectId }[]> = true
 void underscoreIdOnlyExact
+const legacyIdOrders = collection("pipeline-legacy-id", {
+  id: objectId("_id"),
+  _id: string("legacy"),
+  amount: number(),
+})
+const legacyIdPipeline = mongoshape(nativeDb, {
+  schema: { legacyIdOrders },
+}).legacyIdOrders.aggregate()
+const legacyIdOnlyRows = legacyIdPipeline.project({ id: 0, _id: 1 }).toArray()
+const legacyIdOnlyRowsExact: Equal<Awaited<typeof legacyIdOnlyRows>, { _id: string }[]> = true
+void legacyIdOnlyRowsExact
+const legacyIdWithRootRows = legacyIdPipeline.project({ _id: 1 }).toArray()
+const legacyIdWithRootRowsExact: Equal<
+  Awaited<typeof legacyIdWithRootRows>,
+  { id: ObjectId; _id: string }[]
+> = true
+void legacyIdWithRootRowsExact
+const excludedLegacyIdRows = legacyIdPipeline.project({ _id: 0 }).toArray()
+const excludedLegacyIdRowsExact: Equal<
+  Awaited<typeof excludedLegacyIdRows>,
+  { id: ObjectId; amount: number }[]
+> = true
+void excludedLegacyIdRowsExact
+// @ts-expect-error Excluding the legacy field cannot be combined with including amount.
+legacyIdPipeline.project({ _id: 0, amount: 1 })
+// @ts-expect-error Including the legacy field cannot be combined with excluding amount.
+legacyIdPipeline.project({ _id: 1, amount: 0 })
+// @ts-expect-error The legacy field still participates in mixed mode checks after dropping id.
+legacyIdPipeline.project({ id: 0 }).project({ _id: 0, amount: 1 })
+// @ts-expect-error A copy alias cannot be named _id.
+legacyIdPipeline.project({ _id: "$amount" })
+// @ts-expect-error The legacy field selection must be a single flag.
+legacyIdPipeline.project({ _id: zeroOrOne })
 const savedRename = { _id: 0, customerId: "$_id", total: 1 } as const
 const savedRenameRows = qualifyingPaidTotals.project(savedRename).toArray()
 const savedRenameRowsExpected: { customerId: string; total: number }[] = await savedRenameRows
