@@ -18,6 +18,7 @@ An implementation-ready specification for the first npm release of a MongoDB lib
 
 ## Decisions so far
 
+- [Can an existing shop adopt MongoShape while orders contain missing shipping or malformed amounts?](issues/36-existing-shop.md) — All six acceptance items passed with the driver installation retained. Frozen install, check, build, 172/172 tests and diff check passed against MongoDB Server 8.0.40. Typed and direct reports agreed, while the malformed amount remained visible in source data.
 - [Can ranked and qualifying branches consume the same customer totals independently?](issues/35-ranked-branches.md) — All five acceptance items passed. Frozen install, check, build, 169/169 installed-tarball tests and the diff check passed against MongoDB Server 8.0.40. A real early exit after one of 150 groups issued `killCursors` with batches unread.
 - [Can pipeline projections rename and copy fields while preserving mapped result types?](issues/34-pipeline-projections.md) — All five acceptance items passed. Frozen install, check, build, 160/160 tests and the diff check passed using the installed package tarball and MongoDB Server 8.0.40. Verification used Node 24.21.0, pnpm 12.10.1, TypeScript 5.9.3 and Vitest 5.1.2.
 - [Can groups preserve key and accumulator types while counting and summing?](issues/33-group-keys-and-accumulators.md) — All five acceptance items passed. Frozen install, check, build, 154/154 installed-consumer tests and the diff check passed against MongoDB Server 8.0.40.
