@@ -77,6 +77,15 @@ describe("oneOf choices", () => {
   it("rejects empty and sparse choices", () => {
     expect(() => api.oneOf([])).toThrow(TypeError)
     expect(() => api.oneOf(new Array(1))).toThrow(TypeError)
+    const inherited = Object.setPrototypeOf(new Array(1), ["open"])
+    expect(() => api.oneOf(inherited)).toThrow(TypeError)
+  })
+
+  it("uses indexed values even when the iterator returns different choices", async () => {
+    const choices = ["open"]
+    choices[Symbol.iterator] = vi.fn(() => ["paid"].values())
+    await checkStatus(api.oneOf(choices), "status")
+    expect(choices[Symbol.iterator]).not.toHaveBeenCalled()
   })
 
   it("ignores later mutations", async () => {

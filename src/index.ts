@@ -162,12 +162,17 @@ export function oneOf<const Values extends readonly [string, ...string[]]>(
   }
   const values = typeof first === "string" ? (second as Values) : first
   const storedName = typeof first === "string" ? first : undefined
-  if (!Array.isArray(values) || values.length === 0)
-    throw new TypeError("oneOf requires literal strings")
-  for (let index = 0; index < values.length; index++) {
-    if (typeof values[index] !== "string") throw new TypeError("oneOf requires literal strings")
+  if (!Array.isArray(values)) throw new TypeError("oneOf requires literal strings")
+  const length = values.length
+  if (length === 0) throw new TypeError("oneOf requires literal strings")
+  const choices: string[] = []
+  for (let index = 0; index < length; index++) {
+    if (!Object.hasOwn(values, index)) throw new TypeError("oneOf requires literal strings")
+    const choice = values[index]
+    if (typeof choice !== "string") throw new TypeError("oneOf requires literal strings")
+    choices.push(choice)
   }
-  return new Field("oneOf", storedName, Object.freeze([...values])) as Field<
+  return new Field("oneOf", storedName, Object.freeze(choices)) as Field<
     "oneOf",
     string | undefined,
     Values[number]
