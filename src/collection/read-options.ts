@@ -199,8 +199,9 @@ export function mapSort(
       undefined,
       operation,
     )
+  const keys = ownKeys(value)
+  const sortWidth = keys.length
   const mapped = new Map<string, 1 | -1>()
-  const sortWidth = ownKeys(value).length
   if (sortWidth === 0)
     inputError(
       "sort",
@@ -226,6 +227,7 @@ export function mapSort(
     undefined,
     fields,
     "invalidSort",
+    keys,
   )) {
     const resolved = resolveFieldPath(
       fields,

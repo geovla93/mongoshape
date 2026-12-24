@@ -76,9 +76,11 @@ describe("oneOf choices", () => {
 
   it("rejects empty and sparse choices", () => {
     expect(() => api.oneOf([])).toThrow(TypeError)
-    expect(() => api.oneOf(new Array(1))).toThrow(TypeError)
-    const inherited = Object.setPrototypeOf(new Array(1), ["open"])
-    expect(() => api.oneOf(inherited)).toThrow(TypeError)
+    const sparse = []
+    sparse.length = 1
+    expect(() => api.oneOf(sparse)).toThrow(TypeError)
+    Object.setPrototypeOf(sparse, ["open"])
+    expect(() => api.oneOf(sparse)).toThrow(TypeError)
   })
 
   it("uses indexed values even when the iterator returns different choices", async () => {
@@ -144,6 +146,42 @@ describe("sort keys", () => {
   }
 
   for (const operation of ["find", "findOne"]) {
+    it(`${operation} rejects an empty sort`, async () => {
+      const { checkRejected } = sortFixture(operation)
+      await checkRejected({}, "emptySort")
+    })
+
+    it(`${operation} maps all 32 sort keys in order`, async () => {
+      const { sort, checkMapped } = sortFixture(operation)
+      await checkMapped(sort)
+    })
+
+    it(`${operation} rejects 33 sort keys`, async () => {
+      const { sort, checkRejected } = sortFixture(operation)
+      await checkRejected({ ...sort, id: 1 }, "invalidSortWidth")
+    })
+
+    it(`${operation} rejects a symbol key`, async () => {
+      const { checkRejected } = sortFixture(operation)
+      await checkRejected({ [Symbol("first")]: 1 }, "unsupportedKey")
+    })
+
+    it(`${operation} rejects an accessor without invoking it`, async () => {
+      const { checkRejected } = sortFixture(operation)
+      const get = vi.fn(() => 1)
+      const input = Object.defineProperty({}, "first", { get, enumerable: true })
+      await checkRejected(input, "invalidSort", "sort.first")
+      expect(get).not.toHaveBeenCalled()
+    })
+
+    it(`${operation} reports an invalid direction before a later accessor`, async () => {
+      const { checkRejected } = sortFixture(operation)
+      const get = vi.fn(() => 1)
+      const input = Object.defineProperty({ first: 0 }, "field1", { get, enumerable: true })
+      await checkRejected(input, "invalidSortDirection", "sort.first")
+      expect(get).not.toHaveBeenCalled()
+    })
+
     it(`${operation} maps only the 32 keys counted on the first enumeration`, async () => {
       const { names, sort, checkMapped } = sortFixture(operation)
       const ownKeys = vi.fn(Reflect.ownKeys).mockReturnValueOnce(names)

@@ -46,8 +46,9 @@ export function* fieldEntries(
   storedPath?: string,
   fields?: FieldShape,
   accessorReason = "invalidFilter",
+  keys: readonly (string | symbol)[] = ownKeys(value),
 ): IterableIterator<[string, unknown]> {
-  for (const key of ownKeys(value)) {
+  for (const key of keys) {
     if (typeof key !== "string") {
       inputError(path || "filter", "unsupportedKey", "string keys", "symbol", storedPath, operation)
       continue
