@@ -1854,6 +1854,8 @@ describe("installed application on a replica set", () => {
     expect(shopApp.nodeTypesVersion.split(".")[0]).toBe(nodeMajor)
     app.runPaidOrders()
     shopApp.runPaidOrders()
+    expect(app.getCompilationCount()).toBe(1)
+    expect(shopApp.getCompilationCount()).toBe(1)
     const editor = await verifyEditor(shopApp.consumerDirectory)
     expect(editor.compiler).toBe(expectedTypescript)
     if (process.env.MONGOSHAPE_RELEASE_VERSION_FILE)

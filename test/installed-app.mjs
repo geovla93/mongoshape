@@ -65,6 +65,23 @@ function compileConsumer(cwd) {
   execFileSync(tsc, ["--project", "tsconfig.json"], { cwd, env, stdio: "inherit" })
 }
 
+function createConsumerCompiler(cwd) {
+  let compiled = false
+  let compilationCount = 0
+
+  return {
+    compile() {
+      if (compiled) return
+      compileConsumer(cwd)
+      compilationCount += 1
+      compiled = true
+    },
+    getCompilationCount() {
+      return compilationCount
+    },
+  }
+}
+
 function runConsumer(cwd, fileName) {
   execFileSync(process.execPath, [`dist/${fileName}.js`], { cwd, stdio: "inherit" })
 }
@@ -104,14 +121,16 @@ export async function installConsumer(directory, tarballPath) {
   installDependencies(cwd)
 
   const consumer = await loadInstalledConsumer(cwd, manifest)
+  const { compile, getCompilationCount } = createConsumerCompiler(cwd)
   return {
     ...consumer,
+    getCompilationCount,
     runLookup() {
-      compileConsumer(cwd)
+      compile()
       runConsumer(cwd, "lookup")
     },
     runPaidOrders() {
-      compileConsumer(cwd)
+      compile()
       runConsumer(cwd, "paid-orders")
     },
   }
@@ -158,18 +177,20 @@ export async function installExistingShop(directory, databaseName, tarballPath) 
       env: { ...process.env, SHOP_DATABASE: databaseName },
       stdio: "inherit",
     })
+    const { compile, getCompilationCount } = createConsumerCompiler(cwd)
     return {
       ...consumer,
+      getCompilationCount,
       appPackage: JSON.parse(await readFile(manifest, "utf8")),
       driverBefore,
       driverAfter,
       appDriverPath,
       packageDriverPath,
       runLookup() {
-        compileConsumer(cwd)
+        compile()
       },
       runPaidOrders() {
-        compileConsumer(cwd)
+        compile()
         runConsumer(cwd, "paid-orders")
       },
     }
