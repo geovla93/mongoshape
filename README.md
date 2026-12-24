@@ -121,6 +121,8 @@ try {
 
 `shopOrders` is the application binding and targets the stored collection `orders`. Filters and returned documents use application field names. Direct driver calls use stored names such as `_id` and `customer_id`. The lookup result has required `id`, `customerId`, `amount` and `status` fields, or is `null` when no order matches.
 
+In both `collection` and `object` field maps, every own string key must be enumerable. A non-enumerable string key causes a `TypeError` when you define the collection or embedded document.
+
 ## Save and consume a find
 
 `find()` returns a lazy query. Consume it as a validated array or stream it with `for await`. Each consumption runs the captured filter again with a fresh driver cursor, so a saved query can see documents inserted after it was created. Breaking out of iteration closes that cursor. If you pass a session, MongoShape forwards it to each execution. The caller owns the session lifecycle.
@@ -167,7 +169,7 @@ With a declared optional or nullable address, selecting the whole address keeps 
 
 ## Sort and page a read
 
-Both `find` and `findOne` accept a sort over declared scalar fields. Sort keys use application names and keep the caller's order. Sort fields do not become part of the projected result. A direction of `1` sorts ascending and `-1` sorts descending. Only `find` accepts `skip` and `limit`. Skip is a nonnegative integer, and limit is a positive integer.
+Both `find` and `findOne` accept a sort with 1 to 32 declared scalar field paths. Sort keys use application names and keep the caller's order. Sort fields do not become part of the projected result. A direction of `1` sorts ascending and `-1` sorts descending. Only `find` accepts `skip` and `limit`. Skip is a nonnegative integer, and limit is a positive integer.
 
 ```ts
 const customerPage = await db.shopOrders
@@ -185,7 +187,7 @@ const firstCustomer = await db.shopOrders.findOne(
 )
 ```
 
-MongoShape maps each sort path to its stored field name and adds no implicit tie-breaker. Include a unique field such as `id` when stable order among ties matters. Invalid sort paths, directions, empty sorts and page sizes fail before the driver is called.
+MongoShape maps each sort path to its stored field name and adds no implicit tie-breaker. Include a unique field such as `id` when stable order among ties matters. Invalid sort paths, directions, sort widths and page sizes fail before the driver is called.
 
 ## Count matches and list distinct values
 
@@ -436,11 +438,58 @@ const orders = collection("orders", {
 
 On insert, `tags` preserves omission, `null`, `[]` and values such as `[null, "sale"]`. Every address requires `postalCode`. Omitted `country` defaults to `"US"` for that element. Reads map `postal_code` back to `postalCode` and discard undeclared fields recursively.
 
+## Filter missing and null values
+
+Optional fields can be missing. Nullable fields can contain `null`. These filters distinguish those states.
+
+| Filter | Matches |
+| --- | --- |
+| `{ note: null }` | A missing `note` or an explicit `null` note |
+| `{ note: { $isNull: true } }` | An explicit `null` note |
+| `{ tags: { $exists: false } }` | A missing `tags` field |
+| `{ tags: { $isNull: true } }` | A `tags` field set to `null` |
+| `{ tags: { $contains: null } }` | A `tags` array containing a `null` element |
+| `{ shipping: { $hasValue: true } }` | A present, non-null `shipping` document |
+
+An empty `tags` array matches none of the three tag filters shown here. `{ tags: { $exists: true } }` includes an explicit `null` value. The element type must be nullable to use `$contains: null`.
+
+Use an existing MongoDB driver `Db` as `nativeDb`.
+
+```ts
+import { array, collection, mongoshape, object, objectId, string } from "mongoshape"
+
+const nestedBound = mongoshape(nativeDb, {
+  schema: {
+    orders: collection("orders", {
+      id: objectId("_id"),
+      note: string().nullable().optional(),
+      shipping: object("shipping_address", { postalCode: string("postal_code") })
+        .nullable()
+        .optional(),
+      tags: array(string().nullable()).nullable().optional(),
+    }),
+  },
+}).orders
+
+void nestedBound.find({ note: null })
+void nestedBound.find({ note: { $isNull: true } })
+void nestedBound.find({ tags: { $exists: false } })
+void nestedBound.find({ tags: { $isNull: true } })
+void nestedBound.find({ tags: { $contains: null } })
+void nestedBound.find({ shipping: { $hasValue: true } })
+
+const matchingOrders = await nestedBound.find({ tags: { $contains: null } }).toArray()
+```
+
+`find` is lazy. Calling `toArray()` executes the query. These filters select stored values and do not change the inferred result shape.
+
 ## Build and test the package
 
 Use the pnpm version pinned in `package.json` and run `pnpm install --frozen-lockfile` in the checkout. Use `pnpm typecheck` to check the source without emitting files. `pnpm build` runs that check and bundles the ESM entry point and declarations with tsdown. MongoDB stays external so the application supplies the driver.
 
-Run `pnpm check` to lint, check formatting and typecheck without changing files. To run the checks separately, use `pnpm lint` for Oxlint and `pnpm format:check` for Oxfmt. Lint warnings fail the check. To apply automatic fixes, run `pnpm lint:fix` followed by `pnpm format`.
+Run `pnpm run typecheck:consumer` to compile the existing consumer fixtures against the checkout's source with NodeNext and bundler resolution. After installing dependencies, this check requires no build or database and emits no files.
+
+Run `pnpm check` to lint, check formatting and run both the source and consumer typechecks without changing files. To run the checks separately, use `pnpm lint` for Oxlint and `pnpm format:check` for Oxfmt. Lint warnings fail the check. To apply automatic fixes, run `pnpm lint:fix` followed by `pnpm format`.
 
 Run the Vitest suite with `MONGODB_URI` pointing to an isolated MongoDB replica set.
 
@@ -448,7 +497,7 @@ Run the Vitest suite with `MONGODB_URI` pointing to an isolated MongoDB replica 
 MONGODB_URI='mongodb://127.0.0.1:27017/?replicaSet=rs0' pnpm test
 ```
 
-Vitest builds one tarball and installs the same file in a fresh application and a driver-only shop. The fresh application and shop compile the strict consumer fixtures and run the paid-order report and BSON round trips with their own driver. The shop runs the same direct driver checks before and after installation, then the suite exercises typed lookups and reports against an isolated database. The suite removes its temporary databases and application after each run.
+Vitest builds one tarball and installs the same file in a fresh application and a driver-only shop to verify the bundled declarations, peer-driver identity and runtime behavior. The fresh application and shop compile the strict consumer fixtures and run the paid-order report and BSON round trips with their own driver. The shop runs the same direct driver checks before and after installation, then the suite exercises typed lookups and reports against an isolated database. The suite removes its temporary databases and application after each run.
 
 ## Release matrix
 

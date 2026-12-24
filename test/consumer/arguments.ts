@@ -332,6 +332,7 @@ void nestedBound.find({ tags: { $isNull: true } })
 void nestedBound.find({ note: { $isNull: true } })
 void nestedBound.find({ tags: { $contains: null } })
 void nestedBound.find({ note: null })
+void nestedBound.find({ tags: { $exists: false } })
 // @ts-expect-error Stored field names cannot replace application field paths.
 void nestedBound.find({ "shipping_address.postal_code": "10558" })
 // @ts-expect-error A mixed application and stored path is not a declared field path.
@@ -342,6 +343,8 @@ void nestedBound.find({ "tags.0": null })
 void nestedBound.find({ "addresses.postalCode": "10558" })
 // @ts-expect-error Non-nullable fields do not accept null comparisons.
 void nestedBound.find({ "shipping.postalCode": null })
+// @ts-expect-error Use $isNull to match a null array.
+void nestedBound.find({ tags: null })
 // @ts-expect-error Non-nullable embedded documents do not accept null comparisons.
 void optionalAddressBound.find({ shipping: null })
 // @ts-expect-error Non-nullable fields do not support $isNull.

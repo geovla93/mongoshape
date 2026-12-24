@@ -20,12 +20,13 @@
   },
   "scripts": {
     "build": "pnpm run typecheck && tsdown",
-    "check": "pnpm run lint && pnpm run format:check && pnpm run typecheck",
+    "check": "pnpm run lint && pnpm run format:check && pnpm run typecheck && pnpm run typecheck:consumer",
     "lint": "oxlint --deny-warnings",
     "lint:fix": "oxlint --deny-warnings --fix",
     "format": "oxfmt --write",
     "format:check": "oxfmt --check",
     "typecheck": "tsc --noEmit",
+    "typecheck:consumer": "tsc -p tsconfig.consumer.json && tsc -p tsconfig.consumer.json --module ESNext --moduleResolution bundler",
     "prepack": "pnpm run build",
     "test": "vitest run",
     "test:release": "node test/release-matrix.mjs"

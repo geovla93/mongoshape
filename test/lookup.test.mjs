@@ -334,6 +334,103 @@ describe("collection definitions", () => {
     ).not.toThrow()
   })
 
+  it("captures root field mappings once", async () => {
+    let reads = 0
+    const fields = {
+      id: api.objectId("_id"),
+      a: api.string("first"),
+      get b() {
+        reads++
+        return api.string(reads <= 2 ? "second" : "first")
+      },
+    }
+    const definition = api.collection("orders", fields)
+    const insertOne = vi.fn().mockResolvedValue({ acknowledged: true })
+    const bound = api.mongoshape(
+      { collection: () => ({ insertOne }) },
+      { schema: { orders: definition } },
+    ).orders
+    const id = new api.ObjectId()
+
+    const returnedId = await bound.insertOne({ id, a: "value-a", b: "value-b" })
+
+    expect(insertOne.mock.calls[0][0]).toEqual({
+      _id: id,
+      first: "value-a",
+      second: "value-b",
+    })
+    expect(returnedId).toEqual(id)
+    expect(reads).toBe(1)
+  })
+
+  it("captures embedded field mappings once", async () => {
+    let reads = 0
+    const fields = {
+      get postalCode() {
+        reads++
+        return api.string(reads === 1 ? "postal_code" : "changed")
+      },
+      country: api.string("country_code"),
+    }
+    const address = api.object(fields)
+    const definition = api.collection("orders", { id: api.objectId("_id"), address })
+    const insertOne = vi.fn().mockResolvedValue({ acknowledged: true })
+    const bound = api.mongoshape(
+      { collection: () => ({ insertOne }) },
+      { schema: { orders: definition } },
+    ).orders
+
+    await bound.insertOne({
+      id: new api.ObjectId(),
+      address: { postalCode: "known", country: "GR" },
+    })
+
+    expect(insertOne.mock.calls[0][0].address).toEqual({
+      postal_code: "known",
+      country_code: "GR",
+    })
+    expect(reads).toBe(1)
+  })
+
+  it("rejects a collision in the first field map snapshot", () => {
+    let reads = 0
+    const fields = {
+      id: api.objectId("_id"),
+      a: api.string("same"),
+      get b() {
+        reads++
+        return api.string(reads === 1 ? "same" : "unique")
+      },
+    }
+
+    expect(() => api.collection("orders", fields)).toThrow(TypeError)
+    expect(reads).toBe(1)
+  })
+
+  it("keeps the first root ID field mapping", async () => {
+    let reads = 0
+    const fields = {
+      get id() {
+        reads++
+        return reads === 1 ? api.objectId("_id") : api.string("_id")
+      },
+      label: api.string(),
+    }
+    const definition = api.collection("orders", fields)
+    const insertOne = vi.fn().mockResolvedValue({ acknowledged: true })
+    const bound = api.mongoshape(
+      { collection: () => ({ insertOne }) },
+      { schema: { orders: definition } },
+    ).orders
+    const id = new api.ObjectId()
+
+    const returnedId = await bound.insertOne({ id, label: "kept" })
+
+    expect(insertOne.mock.calls[0][0]).toEqual({ _id: id, label: "kept" })
+    expect(returnedId).toEqual(id)
+    expect(reads).toBe(1)
+  })
+
   it("rejects malformed oneOf choices and the removed choices-then-name call", () => {
     const sparseChoices = ["open"]
     sparseChoices.length = 2
@@ -774,6 +871,50 @@ describe("installed application on a replica set", () => {
       )
       .at(-1).command.sort
     expect(nestedSort).toStrictEqual(new Map([["shipping_address.postal_code", 1]]))
+  })
+
+  it("limits document sorts to 32 keys", async () => {
+    const name = "wide_document_sort"
+    const fields = Object.fromEntries(
+      Array.from({ length: 32 }, (_, index) => [`field${index}`, api.number()]),
+    )
+    const values = Object.fromEntries(
+      Array.from({ length: 32 }, (_, index) => [`field${index}`, index]),
+    )
+    const definition = api.collection(name, { id: api.objectId("_id"), ...fields })
+    const id = new api.ObjectId()
+    await first.collection(name).insertOne({ _id: id, ...values })
+    const bound = api.mongoshape(first, { schema: { values: definition } }).values
+    const wideSort = Object.fromEntries(
+      Array.from({ length: 32 }, (_, index) => [`field${index}`, index % 2 === 0 ? 1 : -1]),
+    )
+
+    await expect(bound.find({}, { sort: wideSort }).toArray()).resolves.toStrictEqual([
+      { id, ...values },
+    ])
+    await expect(bound.findOne({}, { sort: wideSort })).resolves.toStrictEqual({ id, ...values })
+
+    const find = vi.spyOn(api.Collection.prototype, "find")
+    findOne.mockClear()
+    const sort = { id: 1, ...wideSort }
+    expect(() => bound.find({}, { sort })).toThrow(
+      expect.objectContaining({
+        constructor: api.MongoShapeValidationError,
+        operation: "find",
+        phase: "input",
+        path: "sort",
+        reason: "invalidSortWidth",
+      }),
+    )
+    const error = await validationError(bound.findOne({}, { sort }))
+    expect(error).toMatchObject({
+      operation: "findOne",
+      phase: "input",
+      path: "sort",
+      reason: "invalidSortWidth",
+    })
+    expect(find).not.toHaveBeenCalled()
+    expect(findOne).not.toHaveBeenCalled()
   })
 
   it("rejects malformed sorts and page sizes before driver work", async () => {
@@ -1713,6 +1854,8 @@ describe("installed application on a replica set", () => {
     expect(shopApp.nodeTypesVersion.split(".")[0]).toBe(nodeMajor)
     app.runPaidOrders()
     shopApp.runPaidOrders()
+    expect(app.getCompilationCount()).toBe(1)
+    expect(shopApp.getCompilationCount()).toBe(1)
     const editor = await verifyEditor(shopApp.consumerDirectory)
     expect(editor.compiler).toBe(expectedTypescript)
     if (process.env.MONGOSHAPE_RELEASE_VERSION_FILE)
@@ -5576,6 +5719,63 @@ describe("installed application on a replica set", () => {
       .toArray()
     expect(prototypeAliasRows).toStrictEqual([{ ["__proto__"]: "kept" }])
     expect(Object.hasOwn(prototypeAliasRows[0], "__proto__")).toBe(true)
+    await native.drop()
+  })
+
+  it("projects a declared legacy _id field", async () => {
+    const definition = api.collection("pipeline_legacy_id_projection", {
+      id: api.objectId("_id"),
+      _id: api.string("legacy"),
+      amount: api.number(),
+    })
+    const native = first.collection("pipeline_legacy_id_projection")
+    const id = new api.ObjectId()
+    await native.insertOne({ _id: id, legacy: "old-id", amount: 8 })
+    const bound = api.mongoshape(first, { schema: { rows: definition } }).rows
+
+    await expect(bound.findOne({}, { projection: { id: 0, _id: 1 } })).resolves.toStrictEqual({
+      _id: "old-id",
+    })
+    const aggregate = vi.spyOn(api.Collection.prototype, "aggregate")
+    await expect(bound.aggregate().project({ id: 0, _id: 1 }).toArray()).resolves.toStrictEqual([
+      { _id: "old-id" },
+    ])
+    expect(aggregate.mock.calls.at(-1)?.[0]).toStrictEqual([{ $project: { _id: 0, legacy: 1 } }])
+    await expect(bound.aggregate().project({ _id: 1 }).toArray()).resolves.toStrictEqual([
+      { id, _id: "old-id" },
+    ])
+    expect(aggregate.mock.calls.at(-1)?.[0]).toStrictEqual([{ $project: { legacy: 1 } }])
+    await expect(bound.aggregate().project({ _id: 0 }).toArray()).resolves.toStrictEqual([
+      { id, amount: 8 },
+    ])
+    expect(aggregate.mock.calls.at(-1)?.[0]).toStrictEqual([{ $project: { legacy: 0 } }])
+
+    const projected = bound.aggregate().project({ id: 0 }).project({ _id: 1 })
+    const matched = projected.match({ _id: "old-id" })
+    await expect(matched.toArray()).resolves.toStrictEqual([{ _id: "old-id" }])
+    expect(aggregate.mock.calls.at(-1)?.[0]).toStrictEqual([
+      { $project: { _id: 0 } },
+      { $project: { legacy: 1 } },
+      { $match: { legacy: "old-id" } },
+    ])
+    await expect(matched.group({ _id: "$_id" }).toArray()).resolves.toStrictEqual([
+      { _id: "old-id" },
+    ])
+    expect(aggregate.mock.calls.at(-1)?.[0]).toStrictEqual([
+      { $project: { _id: 0 } },
+      { $project: { legacy: 1 } },
+      { $match: { legacy: "old-id" } },
+      { $group: { _id: "$legacy" } },
+    ])
+
+    aggregate.mockClear()
+    expect(() => bound.aggregate().project({ _id: "$amount" })).toThrow(
+      expect.objectContaining({ path: "project._id", reason: "invalidOutputAlias" }),
+    )
+    expect(() => bound.aggregate().project({ _id: 0, amount: 1 })).toThrow(
+      expect.objectContaining({ path: "project", reason: "mixedProjection" }),
+    )
+    expect(aggregate).not.toHaveBeenCalled()
     await native.drop()
   })
 

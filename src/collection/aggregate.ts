@@ -2,16 +2,18 @@ import type { ClientSession, Collection as DriverCollection, Document } from "mo
 import {
   Field,
   type DocumentOf,
+  type FieldDefinition,
+  type FieldKind,
   type FieldShape,
   type FieldValueOf,
   type RootKey,
 } from "../field-model.js"
-import type { Exact, InvalidExactAlternative } from "./constraints.js"
+import type { InvalidExactAlternative, KeysOfUnion } from "./constraints.js"
 import { bsonReadOptions, validateStoredDocument } from "./document.js"
-import { resolveFieldPath, type FieldAtPath, type ScalarFieldPath } from "./field-path.js"
-import { mapFilter, type ExactFilter, type Filter } from "./filter.js"
+import { resolveFieldPath } from "./field-path.js"
+import { mapFilter, type ExactFilter, type FieldFilterValue, type Filter } from "./filter.js"
 import { mapProjection } from "./projection.js"
-import { mapSort } from "./read-options.js"
+import { mapSort, type SortWidthValid } from "./read-options.js"
 import { validatedCursorRows } from "./cursor.js"
 import {
   actualKind,
@@ -23,33 +25,43 @@ import {
 
 declare const invalidSortArgument: unique symbol
 
+// Resolve each object choice separately so a missing parent only affects its own leaf.
+// An undeclared path returns undefined instead of disappearing from a union as never.
+type PipelineField<
+  S extends FieldShape,
+  P extends string,
+  Missing extends boolean = false,
+> = S extends unknown
+  ? P extends `${infer H}.${infer T}`
+    ? H extends keyof S
+      ? ChildField<S[H], T, Missing>
+      : undefined
+    : P extends keyof S
+      ? Missing extends true
+        ? ReturnType<S[P]["optional"]>
+        : S[P]
+      : undefined
+  : never
+type ChildField<F extends FieldDefinition, P extends string, Missing extends boolean> = F extends {
+  readonly kind: "object"
+}
+  ? PipelineField<
+      NonNullable<F["children"]>,
+      P,
+      true extends Missing | F["isOptional"] | F["isNullable"] ? true : false
+    >
+  : undefined
 type ScalarPathEveryBranch<S extends FieldShape> = {
-  [P in ScalarFieldPath<S>]: false extends (
-    S extends unknown ? (P extends ScalarFieldPath<S> ? true : false) : never
-  )
-    ? never
-    : P
-}[ScalarFieldPath<S>]
+  [P in PipelinePath<S>]: PipelineField<S, P> extends {
+    readonly kind: Exclude<FieldKind, "object" | "array">
+  }
+    ? P
+    : never
+}[PipelinePath<S>]
 type Ref<S extends FieldShape> = `$${ScalarPathEveryBranch<S>}`
 type SortArgument<S extends FieldShape> = {
   readonly [P in ScalarPathEveryBranch<S>]?: 1 | -1
 }
-type SortKeys<A> = A extends unknown
-  ? A extends object
-    ? {
-        [K in keyof A]-?: Exclude<A[K], undefined> extends never ? never : K
-      }[keyof A]
-    : never
-  : never
-type LastOfUnion<U> =
-  UnionToIntersection<U extends unknown ? () => U : never> extends () => infer Last ? Last : never
-type AtMostThirtyTwoSortKeys<Keys, Count extends unknown[] = []> = [Keys] extends [never]
-  ? true
-  : string extends Keys
-    ? false
-    : Count["length"] extends 32
-      ? false
-      : AtMostThirtyTwoSortKeys<Exclude<Keys, LastOfUnion<Keys>>, [...Count, unknown]>
 type RequiredSortKeys<A> = A extends object
   ? {
       [K in keyof A]-?: {} extends Pick<A, K> ? never : K
@@ -58,7 +70,7 @@ type RequiredSortKeys<A> = A extends object
 type SortAlternativeValid<S extends FieldShape, A> = A extends object
   ? [RequiredSortKeys<A>] extends [never]
     ? false
-    : AtMostThirtyTwoSortKeys<SortKeys<A>> extends false
+    : SortWidthValid<A> extends false
       ? false
       : true extends InvalidExactAlternative<A, SortArgument<S>>
         ? false
@@ -120,43 +132,12 @@ type PageCountValid<N extends number, Positive extends boolean = false> = N exte
           : false
   : never
 type SumPath<S extends FieldShape> = {
-  [P in ScalarPathEveryBranch<S>]: FieldAtPath<S, P> extends {
-    readonly kind: "number" | "decimal128"
-  }
-    ? FieldAtPath<S, P> extends { readonly kind: "decimal128" }
-      ? DecimalPathAllowed<S, P> extends true
-        ? P
-        : never
-      : P
+  [P in ScalarPathEveryBranch<S>]: PipelineField<S, P> extends
+    | { readonly kind: "number" }
+    | { readonly kind: "decimal128"; readonly isOptional: false; readonly isNullable: false }
+    ? P
     : never
 }[ScalarPathEveryBranch<S>]
-type ParentFields<S extends FieldShape, P extends string> = P extends `${infer H}.${infer T}`
-  ? H extends keyof S
-    ? S[H] extends { readonly kind: "object"; readonly children?: infer C }
-      ? C extends FieldShape
-        ? [S[H], ...ParentFields<C, T>]
-        : [S[H]]
-      : [S[H]]
-    : []
-  : []
-type DecimalPathAllowed<S extends FieldShape, P extends string> =
-  FieldAtPath<S, P> extends { readonly isNullable: false; readonly isOptional: false }
-    ? ParentFields<S, P> extends infer Parents extends readonly unknown[]
-      ? Extract<
-          Parents[number],
-          { readonly isNullable: true } | { readonly isOptional: true }
-        > extends never
-        ? true
-        : false
-      : false
-    : false
-type HasNullableParent<S extends FieldShape, P extends string> =
-  Extract<
-    ParentFields<S, P>[number],
-    { readonly isOptional: true } | { readonly isNullable: true }
-  > extends never
-    ? false
-    : true
 type SumReference<S extends FieldShape> = `$${Extract<SumPath<S>, string>}`
 type GroupArgument<S extends FieldShape> = {
   readonly _id: Ref<S> | null
@@ -167,39 +148,17 @@ type GroupKeyField<S extends FieldShape, A> = A extends { readonly _id: infer Ke
 type GroupKeyFieldValue<S extends FieldShape, Key> = Key extends null
   ? Field<"oneOf", undefined, null, false, true>
   : Key extends `$${infer P}`
-    ? P extends ScalarFieldPath<S>
-      ? FieldAtPath<S, P> extends Field<
-          infer K,
-          string | undefined,
-          infer V,
-          infer O,
-          infer N,
-          boolean,
-          infer C,
-          infer E
-        >
-        ? Field<
-            K,
-            undefined,
-            | V
-            | (O extends true ? null : never)
-            | (N extends true ? null : never)
-            | (HasNullableParent<S, P> extends true ? null : never),
-            false,
-            O extends true
-              ? true
-              : N extends true
-                ? true
-                : HasNullableParent<S, P> extends true
-                  ? true
-                  : false,
-            false,
-            C,
-            E
-          >
-        : never
-      : never
+    ? GroupKeySource<PipelineField<S, P>>
     : never
+type GroupKeySource<F> = F extends FieldDefinition
+  ? Field<
+      F["kind"],
+      undefined,
+      FieldValueOf<F>,
+      false,
+      true extends F["isOptional"] | F["isNullable"] ? true : false
+    >
+  : never
 type Simplify<T> = { [K in keyof T]: T[K] } & {}
 type PipelinePath<S extends FieldShape, Prefix extends string = ""> = {
   [K in keyof S & string]:
@@ -211,13 +170,11 @@ type PipelinePath<S extends FieldShape, Prefix extends string = ""> = {
         : never)
 }[keyof S & string]
 type PipelinePathEveryBranch<S extends FieldShape> = {
-  [P in PipelinePath<S>]: false extends (
-    S extends unknown ? (P extends PipelinePath<S> ? true : false) : never
-  )
-    ? never
-    : P
+  [P in PipelinePath<S>]: PipelineField<S, P> extends FieldDefinition ? P : never
 }[PipelinePath<S>]
 type PipelineRef<S extends FieldShape> = `$${PipelinePathEveryBranch<S>}`
+type HasAmbiguousProjectFlag<V> =
+  Extract<V, 0 | 1> extends never ? false : [V] extends [0] ? false : [V] extends [1] ? false : true
 type ValidProjectValue<S extends FieldShape, K, V> = V extends 0 | 1
   ? number extends V
     ? never
@@ -231,32 +188,45 @@ type ValidProjectValue<S extends FieldShape, K, V> = V extends 0 | 1
         ? never
         : V
     : never
-type ProjectionArg<S extends FieldShape, A> = A extends object
+type ProjectionArg<S extends FieldShape, A> = false extends (
+  S extends unknown ? ProjectionAlternativeValid<S, A> : never
+)
+  ? never
+  : unknown
+type ProjectionAlternativeValid<S extends FieldShape, A> = A extends object
   ? string extends keyof A
-    ? never
-    : keyof A extends never
-      ? never
-      : IsUnion<A> extends true
-        ? ProjectionArgBranch<S, A>
-        : OptionalProjectKeys<A> extends never
-          ? ProjectionArgBranch<S, A>
-          : never
-  : never
+    ? false
+    : OptionalProjectKeys<A> extends never
+      ? keyof ActiveProjection<A> extends never
+        ? false
+        : A extends ProjectionArgBranch<S, ActiveProjection<A>>
+          ? true
+          : false
+      : false
+  : false
+// An inferred alternative can have optional never keys from another branch.
+// Required preserves the distinction between those placeholders and explicit undefined.
+type PresentKeys<A> = {
+  [K in keyof A]-?: {} extends Pick<A, K> ? (Required<A>[K] extends never ? never : K) : K
+}[keyof A]
+type ActiveProjection<A> = Pick<A, PresentKeys<A>>
 type ProjectionArgBranch<S extends FieldShape, A> =
   ProjectAliasCollisions<S, A> extends never
     ? ProjectOverlapKeys<A> extends never
       ? ProjectHasMixedModes<S, A> extends false
-        ? { [K in keyof A]: K extends string ? ValidProjectValue<S, K, A[K]> : never }
+        ? {
+            [K in keyof A]: K extends string
+              ? HasAmbiguousProjectFlag<A[K]> extends true
+                ? never
+                : ValidProjectValue<S, K, A[K]>
+              : never
+          }
         : never
       : never
     : never
 type OptionalProjectKeys<A> = {
-  [K in keyof A]-?: {} extends Pick<A, K>
-    ? Exclude<A[K], undefined> extends never
-      ? never
-      : K
-    : never
-}[keyof A]
+  [K in PresentKeys<A>]: {} extends Pick<A, K> ? K : never
+}[PresentKeys<A>]
 type ProjectOverlapKeys<A> = {
   [K in keyof A & string]:
     | Extract<Exclude<keyof A & string, K>, `${K}.${string}`>
@@ -265,9 +235,9 @@ type ProjectOverlapKeys<A> = {
       }[Exclude<keyof A & string, K>]
 }[keyof A & string]
 type ProjectHasMixedModes<S extends FieldShape, A> =
-  Extract<A[Exclude<keyof A, RootKey<S> | "_id">], 0> extends never
+  Extract<A[Exclude<keyof A, RootKey<S>>], 0> extends never
     ? false
-    : Extract<A[Exclude<keyof A, RootKey<S> | "_id">], 1 | PipelineRef<S>> extends never
+    : Extract<A[Exclude<keyof A, RootKey<S>>], 1 | PipelineRef<S>> extends never
       ? false
       : true
 type RootSelected<S extends FieldShape, A> = {
@@ -285,7 +255,10 @@ type NestedProjection<A, K extends string> = {
 type NestedProjectFields<S extends FieldShape, A, Root extends boolean = true> = {
   [
     K in keyof S & string as Extract<keyof A & string, `${K}.${string}`> extends never ? never : K
-  ]: S[K] extends Field<
+  ]: NestedProjectField<S[K], NestedProjection<A, K>, HasInclusion<S, A, Root>>
+}
+type NestedProjectField<F, A, Include extends boolean> =
+  F extends Field<
     "object",
     infer Stored,
     unknown,
@@ -299,29 +272,22 @@ type NestedProjectFields<S extends FieldShape, A, Root extends boolean = true> =
       ? Field<
           "object",
           Stored,
-          DocumentOf<PipelineProjectShape<Children, NestedProjection<A, K>, false>>,
-          HasInclusion<S, A, Root> extends true ? true : Optional,
-          HasInclusion<S, A, Root> extends true ? false : Nullable,
+          AggregateRow<PipelineProjectShape<Children, A, false>>,
+          Include extends true ? true : Optional,
+          Include extends true ? false : Nullable,
           false,
-          PipelineProjectShape<Children, NestedProjection<A, K>, false>
+          PipelineProjectShape<Children, A, false>
         >
       : never
     : never
-}
 type RootIdKeys<S extends FieldShape, Root extends boolean> = Root extends true ? RootKey<S> : never
-type HasInclusion<S extends FieldShape, A, Root extends boolean = true> = 1 extends A[Exclude<
+type HasInclusion<S extends FieldShape, A, Root extends boolean = true> = 0 extends A[Exclude<
   keyof A,
   RootIdKeys<S, Root>
 >]
-  ? true
-  : [Extract<A[keyof A], PipelineRef<S>>] extends [never]
-    ? [Exclude<keyof A, RootIdKeys<S, Root>>] extends [never]
-      ? Root extends true
-        ? 1 extends A[Extract<keyof A, RootKey<S> | "_id">]
-          ? true
-          : false
-        : false
-      : false
+  ? false
+  : Extract<A[keyof A], 1 | PipelineRef<S>> extends never
+    ? false
     : true
 type AliasKeys<S extends FieldShape, A> = {
   [K in keyof A & string]: K extends "_id" ? never : A[K] extends PipelineRef<S> ? K : never
@@ -353,34 +319,22 @@ type ProjectAliasCollisions<S extends FieldShape, A, Root extends boolean = true
   AliasKeys<S, A>,
   RetainedProjectKeys<S, A, Root> | RetainedStoredName<S, A, Root>
 >
-type AliasField<S extends FieldShape, V> = S extends unknown ? AliasFieldFor<S, V> : never
-type AliasFieldFor<S extends FieldShape, V> = V extends `$${infer P}`
-  ? P extends PipelinePathEveryBranch<S>
-    ? FieldAtPath<S, P> extends {
-        readonly kind: infer K
-        readonly isOptional: infer Optional
-        readonly isNullable: infer Nullable
-        readonly children?: infer Children
-        readonly element?: infer Element
-      }
-      ? Field<
-          Extract<K, FieldShape[string]["kind"]>,
-          undefined,
-          PipelineValueOf<FieldAtPath<S, P>>,
-          Optional extends true ? true : HasNullableParent<S, P>,
-          Nullable extends true ? true : false,
-          false,
-          Extract<Children, FieldShape | undefined>,
-          Extract<Element, FieldShape[string]["element"]>
-        >
-      : never
-    : never
+type AliasField<S extends FieldShape, V> = V extends `$${infer P}`
+  ? CopiedField<PipelineField<S, P>>
   : never
-type PipelineValueOf<F> = F extends { readonly kind: "object"; readonly children?: infer C }
-  ? C extends FieldShape
-    ? DocumentOf<C>
-    : FieldValueOf<F>
-  : FieldValueOf<F>
+type CopiedField<F> =
+  F extends Field<
+    infer K,
+    string | undefined,
+    infer V,
+    infer Optional,
+    infer Nullable,
+    boolean,
+    infer Children,
+    infer Element
+  >
+    ? Field<K, undefined, V, Optional, Nullable, false, Children, Element>
+    : never
 type ProjectedTop<S extends FieldShape, A, Root extends boolean = true> =
   HasInclusion<S, A, Root> extends true
     ? Omit<
@@ -388,70 +342,82 @@ type ProjectedTop<S extends FieldShape, A, Root extends boolean = true> =
         keyof NestedProjectFields<S, A, Root>
       >
     : Omit<S, RootExcluded<S, A> | keyof NestedProjectFields<S, A, Root>>
+// Complete specifications stay correlated. Independent choices stay inside each field.
+type PipelineProjectFields<S extends FieldShape, A, Root extends boolean> = Simplify<
+  ProjectedTop<S, A, Root> &
+    NestedProjectFields<S, A, Root> & { [K in AliasKeys<S, A>]: AliasField<S, A[K]> }
+>
 type PipelineProjectShape<S extends FieldShape, A, Root extends boolean = true> = A extends unknown
   ? S extends unknown
-    ? Simplify<
-        ProjectedTop<S, A, Root> &
-          NestedProjectFields<S, A, Root> & { [K in AliasKeys<S, A>]: AliasField<S, A[K]> }
-      >
+    ? PipelineProjectFields<S, ActiveProjection<A>, Root>
     : never
   : never
+type SumField<F> = F extends { readonly kind: "decimal128" }
+  ? Field<"decimal128", undefined>
+  : Field<"number", undefined>
 type AccumulatorField<S extends FieldShape, E> = E extends { readonly $count: Record<never, never> }
   ? Field<"number", undefined>
   : E extends { readonly $sum: `$${infer P}` }
-    ? FieldAtPath<S, P> extends { readonly kind: "decimal128" }
-      ? Field<"decimal128", undefined>
-      : Field<"number", undefined>
+    ? SumField<PipelineField<S, P>>
     : never
-type GroupAccumulatorKeys<A> = {
-  [K in Exclude<keyof A, "_id">]: Exclude<A[K], undefined> extends never
-    ? {} extends Pick<A, K>
-      ? never
-      : K
-    : K
-}[Exclude<keyof A, "_id">]
+type GroupAccumulatorKeys<A> = Exclude<PresentKeys<A>, "_id">
 type ValidGroupAlias<K> = K extends string
   ? K extends "" | `$${string}` | `${string}.${string}` | `${string}\0${string}`
     ? false
     : true
   : false
-type GroupAccumulatorArgument<S extends FieldShape, A> = {
-  [K in GroupAccumulatorKeys<A>]: ValidGroupAlias<K> extends true
-    ? ValidAccumulator<S, Exclude<A[K & keyof A], undefined>>
-    : never
-}
 type GroupShape<S extends FieldShape, A> = S extends unknown
   ? A extends GroupArgument<S>
     ? Simplify<
         { _id: GroupKeyField<S, A> } & {
-          [K in GroupAccumulatorKeys<A>]: AccumulatorField<S, Exclude<A[K], undefined>>
+          [K in GroupAccumulatorKeys<A>]: AccumulatorField<S, A[K]>
         }
       >
     : never
   : never
-type ValidAccumulator<S extends FieldShape, E> = E extends { readonly $sum: infer P }
-  ? P extends SumReference<S>
-    ? Exact<E, { readonly $sum: P }>
-    : never
-  : E extends { readonly $count: infer C }
-    ? C extends object
-      ? keyof C extends never
-        ? Exact<E, { readonly $count: Record<never, never> }>
-        : never
-      : never
-    : never
+type AccumulatorValid<S extends FieldShape, E> = [E] extends [never]
+  ? false
+  : E extends { readonly $sum: SumReference<S> }
+    ? PresentKeys<E> extends "$sum"
+      ? [E["$sum"]] extends [never]
+        ? false
+        : true
+      : false
+    : E extends { readonly $count: infer C extends object }
+      ? PresentKeys<E> extends "$count"
+        ? [C] extends [never]
+          ? false
+          : KeysOfUnion<C> extends never
+            ? true
+            : false
+        : false
+      : false
 
-export interface AggregateQuery<S extends FieldShape> extends AsyncIterable<DocumentOf<S>> {
-  toArray(): Promise<DocumentOf<S>[]>
+type AggregateValue<F> = FieldValueOf<F> | (F extends { readonly isNullable: true } ? null : never)
+type AggregateRow<S extends FieldShape> = S extends unknown
+  ? Simplify<
+      {
+        -readonly [K in keyof S as true extends S[K]["isOptional"] ? never : K]: AggregateValue<
+          S[K]
+        >
+      } & {
+        -readonly [K in keyof S as true extends S[K]["isOptional"] ? K : never]?: AggregateValue<
+          S[K]
+        >
+      }
+    >
+  : never
+
+export interface AggregateQuery<S extends FieldShape> extends AsyncIterable<AggregateRow<S>> {
+  toArray(): Promise<AggregateRow<S>[]>
   match<const F>(
     filter: F &
       Filter<S> &
-      AllBranchFilter<S> &
       NoInfer<ExactFilter<F, Filter<S>>> &
-      NoInfer<FilterPathsEveryBranch<S, F>>,
+      NoInfer<Record<InvalidFilterKeys<S, F>, never>>,
   ): AggregateQuery<S>
   group<const A>(
-    specification: A & NoInfer<GroupArgumentValid<S, A>> & NoInfer<GroupEveryBranch<S, A>>,
+    specification: A & NoInfer<GroupEveryBranch<S, A>>,
   ): AggregateQuery<GroupShape<S, A>>
   sort<const A extends SortArgument<S>>(
     specification: A &
@@ -470,43 +436,35 @@ export interface AggregateQuery<S extends FieldShape> extends AsyncIterable<Docu
     specification: A & NoInfer<ProjectionArg<S, A>>,
   ): AggregateQuery<PipelineProjectShape<S, A>>
 }
-type GroupArgumentValid<S extends FieldShape, A> =
-  A extends GroupArgument<S> ? (A extends unknown ? GroupAccumulatorArgument<S, A> : never) : never
-type UnionToIntersection<U> = (U extends unknown ? (value: U) => void : never) extends (
-  value: infer I,
-) => void
-  ? I
+type FieldConditionValid<F, V> = F extends FieldDefinition
+  ? [V] extends [FieldFilterValue<F>]
+    ? true
+    : false
+  : false
+// Keep the diagnostic on the supplied key and leave empty filters contextually typed.
+type InvalidFilterKeys<S extends FieldShape, F> = F extends object
+  ? {
+      [K in keyof F & string]: K extends "$and" | "$or"
+        ? NonNullable<F[K]> extends readonly (infer Branch)[]
+          ? InvalidFilterKeys<S, Branch> extends never
+            ? never
+            : K
+          : K
+        : false extends FieldConditionValid<PipelineField<S, K>, Exclude<F[K], undefined>>
+          ? K
+          : never
+    }[keyof F & string]
   : never
-type IsUnion<T, C = T> = T extends C ? ([C] extends [T] ? false : true) : never
-type AllBranchFilter<S extends FieldShape> =
-  IsUnion<S> extends true ? UnionToIntersection<S extends unknown ? Filter<S> : never> : Filter<S>
-type DirectFilterKeys<F> = Exclude<Extract<keyof F, string>, "$and" | "$or">
-type LogicalFilterPaths<F> =
-  | (F extends { readonly $and?: infer Branches }
-      ? NonNullable<Branches> extends readonly (infer Branch)[]
-        ? FilterPaths<Branch>
-        : never
-      : never)
-  | (F extends { readonly $or?: infer Branches }
-      ? NonNullable<Branches> extends readonly (infer Branch)[]
-        ? FilterPaths<Branch>
-        : never
-      : never)
-type FilterPaths<F> = F extends object ? DirectFilterKeys<F> | LogicalFilterPaths<F> : never
-type FilterPathsEveryBranch<S extends FieldShape, F> =
-  IsUnion<S> extends true
-    ? Exclude<FilterPaths<F>, PipelinePathEveryBranch<S>> extends never
-      ? unknown
-      : never
-    : unknown
 type GroupBranchValid<S extends FieldShape, A> =
-  GroupArgumentValid<S, A> extends never ? false : true
+  A extends GroupArgument<S>
+    ? {
+        [K in GroupAccumulatorKeys<A>]: ValidGroupAlias<K> extends true
+          ? AccumulatorValid<S, A[K]>
+          : false
+      }[GroupAccumulatorKeys<A>]
+    : false
 type GroupEveryBranch<S extends FieldShape, A> = false extends (
-  A extends unknown
-    ? false extends (S extends unknown ? GroupBranchValid<S, A> : never)
-      ? false
-      : true
-    : never
+  S extends unknown ? GroupBranchValid<S, A> : never
 )
   ? never
   : unknown
@@ -934,7 +892,7 @@ export function createAggregate<S extends FieldShape>(
             "aggregate",
           )
 
-        if (Object.hasOwn(selected, "_id") && idKey !== "_id") {
+        if (Object.hasOwn(selected, "_id") && idKey !== "_id" && !Object.hasOwn(fields, "_id")) {
           inputError(
             "project._id",
             "unsupportedProjection",

@@ -76,6 +76,16 @@ function validateFieldMap(fields: Shape): void {
     if (value.kind === "object" && value.children) validateFieldMap(value.children)
   }
 }
+function snapshotFieldMap<const S extends Shape>(fields: S): S {
+  const entries = Object.getOwnPropertyNames(fields).map((name) => {
+    const descriptor = Object.getOwnPropertyDescriptor(fields, name)
+    if (!descriptor?.enumerable) throw new TypeError("Fields must be enumerable own properties")
+    return [name, fields[name]] as const
+  })
+  const snapshot = Object.freeze(Object.fromEntries(entries)) as S
+  validateFieldMap(snapshot)
+  return snapshot
+}
 export const string = constructor("string")
 export function array<const E extends FieldDefinition>(element: E): ArrayField<E>
 export function array<const N extends string, const E extends FieldDefinition>(
@@ -128,8 +138,7 @@ export function object(
   ) {
     throw new TypeError("object requires a plain field map")
   }
-  validateFieldMap(fields)
-  const snapshot = Object.freeze(Object.fromEntries(Object.entries(fields))) as Shape
+  const snapshot = snapshotFieldMap(fields)
   return new Field(
     "object",
     typeof first === "string" ? first : undefined,
@@ -153,12 +162,17 @@ export function oneOf<const Values extends readonly [string, ...string[]]>(
   }
   const values = typeof first === "string" ? (second as Values) : first
   const storedName = typeof first === "string" ? first : undefined
-  if (!Array.isArray(values) || values.length === 0)
-    throw new TypeError("oneOf requires literal strings")
-  for (let index = 0; index < values.length; index++) {
-    if (typeof values[index] !== "string") throw new TypeError("oneOf requires literal strings")
+  if (!Array.isArray(values)) throw new TypeError("oneOf requires literal strings")
+  const length = values.length
+  if (length === 0) throw new TypeError("oneOf requires literal strings")
+  const choices: string[] = []
+  for (let index = 0; index < length; index++) {
+    if (!Object.hasOwn(values, index)) throw new TypeError("oneOf requires literal strings")
+    const choice = values[index]
+    if (typeof choice !== "string") throw new TypeError("oneOf requires literal strings")
+    choices.push(choice)
   }
-  return new Field("oneOf", storedName, Object.freeze([...values])) as Field<
+  return new Field("oneOf", storedName, Object.freeze(choices)) as Field<
     "oneOf",
     string | undefined,
     Values[number]
@@ -175,8 +189,8 @@ class CollectionDefinition<Name extends string, S extends Shape> {
   ) {
     validateName(name)
     let roots = 0
-    validateFieldMap(fields)
-    for (const [key, value] of Object.entries(fields)) {
+    const snapshot = snapshotFieldMap(fields)
+    for (const [key, value] of Object.entries(snapshot)) {
       const field = value
       const target = field.storedName ?? key
       if (target === "_id") {
@@ -186,7 +200,7 @@ class CollectionDefinition<Name extends string, S extends Shape> {
       }
     }
     if (roots !== 1) throw new TypeError("Collection definition requires one root ObjectId")
-    this.fields = Object.freeze(Object.fromEntries(Object.entries(fields))) as S
+    this.fields = snapshot
     Object.freeze(this)
   }
 }
