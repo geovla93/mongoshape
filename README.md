@@ -436,6 +436,51 @@ const orders = collection("orders", {
 
 On insert, `tags` preserves omission, `null`, `[]` and values such as `[null, "sale"]`. Every address requires `postalCode`. Omitted `country` defaults to `"US"` for that element. Reads map `postal_code` back to `postalCode` and discard undeclared fields recursively.
 
+## Filter missing and null values
+
+Optional fields can be missing. Nullable fields can contain `null`. These filters distinguish those states.
+
+| Filter | Matches |
+| --- | --- |
+| `{ note: null }` | A missing `note` or an explicit `null` note |
+| `{ note: { $isNull: true } }` | An explicit `null` note |
+| `{ tags: { $exists: false } }` | A missing `tags` field |
+| `{ tags: { $isNull: true } }` | A `tags` field set to `null` |
+| `{ tags: { $contains: null } }` | A `tags` array containing a `null` element |
+| `{ shipping: { $hasValue: true } }` | A present, non-null `shipping` document |
+
+An empty `tags` array matches none of the three tag filters shown here. `{ tags: { $exists: true } }` includes an explicit `null` value. The element type must be nullable to use `$contains: null`.
+
+Use an existing MongoDB driver `Db` as `nativeDb`.
+
+```ts
+import { array, collection, mongoshape, object, objectId, string } from "mongoshape"
+
+const nestedBound = mongoshape(nativeDb, {
+  schema: {
+    orders: collection("orders", {
+      id: objectId("_id"),
+      note: string().nullable().optional(),
+      shipping: object("shipping_address", { postalCode: string("postal_code") })
+        .nullable()
+        .optional(),
+      tags: array(string().nullable()).nullable().optional(),
+    }),
+  },
+}).orders
+
+void nestedBound.find({ note: null })
+void nestedBound.find({ note: { $isNull: true } })
+void nestedBound.find({ tags: { $exists: false } })
+void nestedBound.find({ tags: { $isNull: true } })
+void nestedBound.find({ tags: { $contains: null } })
+void nestedBound.find({ shipping: { $hasValue: true } })
+
+const matchingOrders = await nestedBound.find({ tags: { $contains: null } }).toArray()
+```
+
+`find` is lazy. Calling `toArray()` executes the query. These filters select stored values and do not change the inferred result shape.
+
 ## Build and test the package
 
 Use the pnpm version pinned in `package.json` and run `pnpm install --frozen-lockfile` in the checkout. Use `pnpm typecheck` to check the source without emitting files. `pnpm build` runs that check and bundles the ESM entry point and declarations with tsdown. MongoDB stays external so the application supplies the driver.
