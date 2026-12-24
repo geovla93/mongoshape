@@ -448,4 +448,25 @@ Run the Vitest suite with `MONGODB_URI` pointing to an isolated MongoDB replica 
 MONGODB_URI='mongodb://127.0.0.1:27017/?replicaSet=rs0' pnpm test
 ```
 
-Vitest builds one tarball and installs the same file in a fresh application and a driver-only shop. The fresh application checks imports and a lookup. The shop runs the same direct driver checks before and after installation, compiles its TypeScript fixtures with Node types, and exercises typed lookups and reports against an isolated database. The suite removes its temporary databases and application after each run.
+Vitest builds one tarball and installs the same file in a fresh application and a driver-only shop. The fresh application and shop compile the strict consumer fixtures and run the paid-order report and BSON round trips with their own driver. The shop runs the same direct driver checks before and after installation, then the suite exercises typed lookups and reports against an isolated database. The suite removes its temporary databases and application after each run.
+
+## Release matrix
+
+`node test/release-matrix.mjs --all` builds one tarball, records its SHA-256, installs those bytes in both applications for every row, and writes a JSON ledger to `.scratch/mongodb-odm/release-37-results.json`. The command exits nonzero when a row is missing or fails. Keep the results file with the release review and retain the tarball for reruns.
+
+The type rows use Node 26.15.1, TypeScript 5.9.3, 6.0.3, 7.0.2 and 7.1.2, NodeNext and bundler resolution, and drivers 7.10.1 and 8.0.0. Each row compiles all consumer fixtures with the strict options above and runs the paid-order and BSON round-trip example in both applications. The runtime rows use Node 22.24.0, 24.24.0 and 26.15.1, both drivers, and MongoDB Server 8.0.40, 8.3.18 and 9.0.9. Two minimum rows use Node 22.24.0, TypeScript 5.9.2, MongoDB Server 8.0.0 and drivers 7.6.0 and 8.0.0.
+
+Point each Node variable at an executable with the exact listed version. Point each server variable at a running replica set of the exact listed version. The runner probes both before a row starts.
+
+```sh
+export MONGOSHAPE_NODE_22_BIN=/path/to/node-22
+export MONGOSHAPE_NODE_24_BIN=/path/to/node-24
+export MONGOSHAPE_NODE_26_BIN=/path/to/node-26
+export MONGOSHAPE_MONGO_8_0_URI='mongodb://127.0.0.1:27017/?replicaSet=rs0'
+export MONGOSHAPE_MONGO_8_3_URI='mongodb://127.0.0.1:27018/?replicaSet=rs0'
+export MONGOSHAPE_MONGO_9_0_URI='mongodb://127.0.0.1:27019/?replicaSet=rs0'
+export MONGOSHAPE_MONGO_8_0_MIN_URI='mongodb://127.0.0.1:27020/?replicaSet=rs0'
+node test/release-matrix.mjs --all
+```
+
+Run only `--types`, `--runtime` or `--minimum` while preparing the environment. To reuse an already-reviewed tarball, set `MONGOSHAPE_RELEASE_TARBALL` to its path. Set `MONGOSHAPE_RELEASE_RESULTS` to retain each attempt in a separate ledger.

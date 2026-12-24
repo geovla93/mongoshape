@@ -1,0 +1,1750 @@
+{
+  "artifact": {
+    "name": "mongoshape.tgz",
+    "sha256": "41c34492e135aa6433d1e138d4f70d4e1399fee14230f5d07d58009ad601bef6"
+  },
+  "startedAt": "2026-12-24T08:31:39.829Z",
+  "rows": [
+    {
+      "suite": "consumer",
+      "node": "26.15.1",
+      "typescript": "5.9.3",
+      "module": "nodenext",
+      "driver": "7.10.1",
+      "server": "8.0.40",
+      "replicaSet": "rs80latest",
+      "status": "passed",
+      "command": [
+        "node",
+        "node_modules/vitest/vitest.mjs",
+        "run",
+        "-t",
+        "runs the compiled paid-order example in both installed applications"
+      ],
+      "execution": [
+        " Test Files  1 passed (1)",
+        "      Tests  1 passed | 172 skipped (173)",
+        "   Duration  13.08s (tests 99%)"
+      ],
+      "versions": {
+        "node": "26.15.1",
+        "typescript": "5.9.3",
+        "nodeTypes": "26.6.12",
+        "module": "nodenext",
+        "packageVersion": "0.1.0",
+        "peerRange": "^7.6.0 || ^8.0.0",
+        "engineRange": "^22.24.0 || ^24.0.0 || ^26.0.0",
+        "freshDriver": "7.10.1",
+        "shopDriverBefore": "7.10.1",
+        "shopDriverAfter": "7.10.1",
+        "editor": {
+          "elapsedMs": 615,
+          "diagnostics": 7,
+          "completionContexts": [
+            "inline",
+            "inlinePipeline",
+            "returnedPipeline",
+            "grouped",
+            "renamed",
+            "copied"
+          ],
+          "manualReview": "pending human review"
+        }
+      }
+    },
+    {
+      "suite": "consumer",
+      "node": "26.15.1",
+      "typescript": "5.9.3",
+      "module": "nodenext",
+      "driver": "8.0.0",
+      "server": "8.0.40",
+      "replicaSet": "rs80latest",
+      "status": "passed",
+      "command": [
+        "node",
+        "node_modules/vitest/vitest.mjs",
+        "run",
+        "-t",
+        "runs the compiled paid-order example in both installed applications"
+      ],
+      "execution": [
+        " Test Files  1 passed (1)",
+        "      Tests  1 passed | 172 skipped (173)",
+        "   Duration  12.89s (tests 100%)"
+      ],
+      "versions": {
+        "node": "26.15.1",
+        "typescript": "5.9.3",
+        "nodeTypes": "26.6.12",
+        "module": "nodenext",
+        "packageVersion": "0.1.0",
+        "peerRange": "^7.6.0 || ^8.0.0",
+        "engineRange": "^22.24.0 || ^24.0.0 || ^26.0.0",
+        "freshDriver": "8.0.0",
+        "shopDriverBefore": "8.0.0",
+        "shopDriverAfter": "8.0.0",
+        "editor": {
+          "elapsedMs": 632,
+          "diagnostics": 7,
+          "completionContexts": [
+            "inline",
+            "inlinePipeline",
+            "returnedPipeline",
+            "grouped",
+            "renamed",
+            "copied"
+          ],
+          "manualReview": "pending human review"
+        }
+      }
+    },
+    {
+      "suite": "consumer",
+      "node": "26.15.1",
+      "typescript": "5.9.3",
+      "module": "bundler",
+      "driver": "7.10.1",
+      "server": "8.0.40",
+      "replicaSet": "rs80latest",
+      "status": "passed",
+      "command": [
+        "node",
+        "node_modules/vitest/vitest.mjs",
+        "run",
+        "-t",
+        "runs the compiled paid-order example in both installed applications"
+      ],
+      "execution": [
+        " Test Files  1 passed (1)",
+        "      Tests  1 passed | 172 skipped (173)",
+        "   Duration  13.57s (tests 100%)"
+      ],
+      "versions": {
+        "node": "26.15.1",
+        "typescript": "5.9.3",
+        "nodeTypes": "26.6.12",
+        "module": "bundler",
+        "packageVersion": "0.1.0",
+        "peerRange": "^7.6.0 || ^8.0.0",
+        "engineRange": "^22.24.0 || ^24.0.0 || ^26.0.0",
+        "freshDriver": "7.10.1",
+        "shopDriverBefore": "7.10.1",
+        "shopDriverAfter": "7.10.1",
+        "editor": {
+          "elapsedMs": 627,
+          "diagnostics": 7,
+          "completionContexts": [
+            "inline",
+            "inlinePipeline",
+            "returnedPipeline",
+            "grouped",
+            "renamed",
+            "copied"
+          ],
+          "manualReview": "pending human review"
+        }
+      }
+    },
+    {
+      "suite": "consumer",
+      "node": "26.15.1",
+      "typescript": "5.9.3",
+      "module": "bundler",
+      "driver": "8.0.0",
+      "server": "8.0.40",
+      "replicaSet": "rs80latest",
+      "status": "passed",
+      "command": [
+        "node",
+        "node_modules/vitest/vitest.mjs",
+        "run",
+        "-t",
+        "runs the compiled paid-order example in both installed applications"
+      ],
+      "execution": [
+        " Test Files  1 passed (1)",
+        "      Tests  1 passed | 172 skipped (173)",
+        "   Duration  13.06s (tests 100%)"
+      ],
+      "versions": {
+        "node": "26.15.1",
+        "typescript": "5.9.3",
+        "nodeTypes": "26.6.12",
+        "module": "bundler",
+        "packageVersion": "0.1.0",
+        "peerRange": "^7.6.0 || ^8.0.0",
+        "engineRange": "^22.24.0 || ^24.0.0 || ^26.0.0",
+        "freshDriver": "8.0.0",
+        "shopDriverBefore": "8.0.0",
+        "shopDriverAfter": "8.0.0",
+        "editor": {
+          "elapsedMs": 609,
+          "diagnostics": 7,
+          "completionContexts": [
+            "inline",
+            "inlinePipeline",
+            "returnedPipeline",
+            "grouped",
+            "renamed",
+            "copied"
+          ],
+          "manualReview": "pending human review"
+        }
+      }
+    },
+    {
+      "suite": "consumer",
+      "node": "26.15.1",
+      "typescript": "6.0.3",
+      "module": "nodenext",
+      "driver": "7.10.1",
+      "server": "8.0.40",
+      "replicaSet": "rs80latest",
+      "status": "passed",
+      "command": [
+        "node",
+        "node_modules/vitest/vitest.mjs",
+        "run",
+        "-t",
+        "runs the compiled paid-order example in both installed applications"
+      ],
+      "execution": [
+        " Test Files  1 passed (1)",
+        "      Tests  1 passed | 172 skipped (173)",
+        "   Duration  12.79s (tests 100%)"
+      ],
+      "versions": {
+        "node": "26.15.1",
+        "typescript": "6.0.3",
+        "nodeTypes": "26.6.12",
+        "module": "nodenext",
+        "packageVersion": "0.1.0",
+        "peerRange": "^7.6.0 || ^8.0.0",
+        "engineRange": "^22.24.0 || ^24.0.0 || ^26.0.0",
+        "freshDriver": "7.10.1",
+        "shopDriverBefore": "7.10.1",
+        "shopDriverAfter": "7.10.1",
+        "editor": {
+          "elapsedMs": 616,
+          "diagnostics": 7,
+          "completionContexts": [
+            "inline",
+            "inlinePipeline",
+            "returnedPipeline",
+            "grouped",
+            "renamed",
+            "copied"
+          ],
+          "manualReview": "pending human review"
+        }
+      }
+    },
+    {
+      "suite": "consumer",
+      "node": "26.15.1",
+      "typescript": "6.0.3",
+      "module": "nodenext",
+      "driver": "8.0.0",
+      "server": "8.0.40",
+      "replicaSet": "rs80latest",
+      "status": "passed",
+      "command": [
+        "node",
+        "node_modules/vitest/vitest.mjs",
+        "run",
+        "-t",
+        "runs the compiled paid-order example in both installed applications"
+      ],
+      "execution": [
+        " Test Files  1 passed (1)",
+        "      Tests  1 passed | 172 skipped (173)",
+        "   Duration  12.57s (tests 100%)"
+      ],
+      "versions": {
+        "node": "26.15.1",
+        "typescript": "6.0.3",
+        "nodeTypes": "26.6.12",
+        "module": "nodenext",
+        "packageVersion": "0.1.0",
+        "peerRange": "^7.6.0 || ^8.0.0",
+        "engineRange": "^22.24.0 || ^24.0.0 || ^26.0.0",
+        "freshDriver": "8.0.0",
+        "shopDriverBefore": "8.0.0",
+        "shopDriverAfter": "8.0.0",
+        "editor": {
+          "elapsedMs": 595,
+          "diagnostics": 7,
+          "completionContexts": [
+            "inline",
+            "inlinePipeline",
+            "returnedPipeline",
+            "grouped",
+            "renamed",
+            "copied"
+          ],
+          "manualReview": "pending human review"
+        }
+      }
+    },
+    {
+      "suite": "consumer",
+      "node": "26.15.1",
+      "typescript": "6.0.3",
+      "module": "bundler",
+      "driver": "7.10.1",
+      "server": "8.0.40",
+      "replicaSet": "rs80latest",
+      "status": "passed",
+      "command": [
+        "node",
+        "node_modules/vitest/vitest.mjs",
+        "run",
+        "-t",
+        "runs the compiled paid-order example in both installed applications"
+      ],
+      "execution": [
+        " Test Files  1 passed (1)",
+        "      Tests  1 passed | 172 skipped (173)",
+        "   Duration  12.69s (tests 100%)"
+      ],
+      "versions": {
+        "node": "26.15.1",
+        "typescript": "6.0.3",
+        "nodeTypes": "26.6.12",
+        "module": "bundler",
+        "packageVersion": "0.1.0",
+        "peerRange": "^7.6.0 || ^8.0.0",
+        "engineRange": "^22.24.0 || ^24.0.0 || ^26.0.0",
+        "freshDriver": "7.10.1",
+        "shopDriverBefore": "7.10.1",
+        "shopDriverAfter": "7.10.1",
+        "editor": {
+          "elapsedMs": 616,
+          "diagnostics": 7,
+          "completionContexts": [
+            "inline",
+            "inlinePipeline",
+            "returnedPipeline",
+            "grouped",
+            "renamed",
+            "copied"
+          ],
+          "manualReview": "pending human review"
+        }
+      }
+    },
+    {
+      "suite": "consumer",
+      "node": "26.15.1",
+      "typescript": "6.0.3",
+      "module": "bundler",
+      "driver": "8.0.0",
+      "server": "8.0.40",
+      "replicaSet": "rs80latest",
+      "status": "passed",
+      "command": [
+        "node",
+        "node_modules/vitest/vitest.mjs",
+        "run",
+        "-t",
+        "runs the compiled paid-order example in both installed applications"
+      ],
+      "execution": [
+        " Test Files  1 passed (1)",
+        "      Tests  1 passed | 172 skipped (173)",
+        "   Duration  12.93s (tests 100%)"
+      ],
+      "versions": {
+        "node": "26.15.1",
+        "typescript": "6.0.3",
+        "nodeTypes": "26.6.12",
+        "module": "bundler",
+        "packageVersion": "0.1.0",
+        "peerRange": "^7.6.0 || ^8.0.0",
+        "engineRange": "^22.24.0 || ^24.0.0 || ^26.0.0",
+        "freshDriver": "8.0.0",
+        "shopDriverBefore": "8.0.0",
+        "shopDriverAfter": "8.0.0",
+        "editor": {
+          "elapsedMs": 616,
+          "diagnostics": 7,
+          "completionContexts": [
+            "inline",
+            "inlinePipeline",
+            "returnedPipeline",
+            "grouped",
+            "renamed",
+            "copied"
+          ],
+          "manualReview": "pending human review"
+        }
+      }
+    },
+    {
+      "suite": "consumer",
+      "node": "26.15.1",
+      "typescript": "7.0.2",
+      "module": "nodenext",
+      "driver": "7.10.1",
+      "server": "8.0.40",
+      "replicaSet": "rs80latest",
+      "status": "passed",
+      "command": [
+        "node",
+        "node_modules/vitest/vitest.mjs",
+        "run",
+        "-t",
+        "runs the compiled paid-order example in both installed applications"
+      ],
+      "execution": [
+        " Test Files  1 passed (1)",
+        "      Tests  1 passed | 172 skipped (173)",
+        "   Duration  7.03s (tests 100%)"
+      ],
+      "versions": {
+        "node": "26.15.1",
+        "typescript": "7.0.2",
+        "nodeTypes": "26.6.12",
+        "module": "nodenext",
+        "packageVersion": "0.1.0",
+        "peerRange": "^7.6.0 || ^8.0.0",
+        "engineRange": "^22.24.0 || ^24.0.0 || ^26.0.0",
+        "freshDriver": "7.10.1",
+        "shopDriverBefore": "7.10.1",
+        "shopDriverAfter": "7.10.1",
+        "editor": {
+          "elapsedMs": 137,
+          "diagnostics": 7,
+          "completionContexts": [
+            "inline",
+            "inlinePipeline",
+            "returnedPipeline",
+            "grouped",
+            "renamed",
+            "copied"
+          ],
+          "manualReview": "pending human review"
+        }
+      }
+    },
+    {
+      "suite": "consumer",
+      "node": "26.15.1",
+      "typescript": "7.0.2",
+      "module": "nodenext",
+      "driver": "8.0.0",
+      "server": "8.0.40",
+      "replicaSet": "rs80latest",
+      "status": "passed",
+      "command": [
+        "node",
+        "node_modules/vitest/vitest.mjs",
+        "run",
+        "-t",
+        "runs the compiled paid-order example in both installed applications"
+      ],
+      "execution": [
+        " Test Files  1 passed (1)",
+        "      Tests  1 passed | 172 skipped (173)",
+        "   Duration  6.38s (tests 100%)"
+      ],
+      "versions": {
+        "node": "26.15.1",
+        "typescript": "7.0.2",
+        "nodeTypes": "26.6.12",
+        "module": "nodenext",
+        "packageVersion": "0.1.0",
+        "peerRange": "^7.6.0 || ^8.0.0",
+        "engineRange": "^22.24.0 || ^24.0.0 || ^26.0.0",
+        "freshDriver": "8.0.0",
+        "shopDriverBefore": "8.0.0",
+        "shopDriverAfter": "8.0.0",
+        "editor": {
+          "elapsedMs": 139,
+          "diagnostics": 7,
+          "completionContexts": [
+            "inline",
+            "inlinePipeline",
+            "returnedPipeline",
+            "grouped",
+            "renamed",
+            "copied"
+          ],
+          "manualReview": "pending human review"
+        }
+      }
+    },
+    {
+      "suite": "consumer",
+      "node": "26.15.1",
+      "typescript": "7.0.2",
+      "module": "bundler",
+      "driver": "7.10.1",
+      "server": "8.0.40",
+      "replicaSet": "rs80latest",
+      "status": "passed",
+      "command": [
+        "node",
+        "node_modules/vitest/vitest.mjs",
+        "run",
+        "-t",
+        "runs the compiled paid-order example in both installed applications"
+      ],
+      "execution": [
+        " Test Files  1 passed (1)",
+        "      Tests  1 passed | 172 skipped (173)",
+        "   Duration  6.44s (tests 100%)"
+      ],
+      "versions": {
+        "node": "26.15.1",
+        "typescript": "7.0.2",
+        "nodeTypes": "26.6.12",
+        "module": "bundler",
+        "packageVersion": "0.1.0",
+        "peerRange": "^7.6.0 || ^8.0.0",
+        "engineRange": "^22.24.0 || ^24.0.0 || ^26.0.0",
+        "freshDriver": "7.10.1",
+        "shopDriverBefore": "7.10.1",
+        "shopDriverAfter": "7.10.1",
+        "editor": {
+          "elapsedMs": 128,
+          "diagnostics": 7,
+          "completionContexts": [
+            "inline",
+            "inlinePipeline",
+            "returnedPipeline",
+            "grouped",
+            "renamed",
+            "copied"
+          ],
+          "manualReview": "pending human review"
+        }
+      }
+    },
+    {
+      "suite": "consumer",
+      "node": "26.15.1",
+      "typescript": "7.0.2",
+      "module": "bundler",
+      "driver": "8.0.0",
+      "server": "8.0.40",
+      "replicaSet": "rs80latest",
+      "status": "passed",
+      "command": [
+        "node",
+        "node_modules/vitest/vitest.mjs",
+        "run",
+        "-t",
+        "runs the compiled paid-order example in both installed applications"
+      ],
+      "execution": [
+        " Test Files  1 passed (1)",
+        "      Tests  1 passed | 172 skipped (173)",
+        "   Duration  6.37s (tests 100%)"
+      ],
+      "versions": {
+        "node": "26.15.1",
+        "typescript": "7.0.2",
+        "nodeTypes": "26.6.12",
+        "module": "bundler",
+        "packageVersion": "0.1.0",
+        "peerRange": "^7.6.0 || ^8.0.0",
+        "engineRange": "^22.24.0 || ^24.0.0 || ^26.0.0",
+        "freshDriver": "8.0.0",
+        "shopDriverBefore": "8.0.0",
+        "shopDriverAfter": "8.0.0",
+        "editor": {
+          "elapsedMs": 136,
+          "diagnostics": 7,
+          "completionContexts": [
+            "inline",
+            "inlinePipeline",
+            "returnedPipeline",
+            "grouped",
+            "renamed",
+            "copied"
+          ],
+          "manualReview": "pending human review"
+        }
+      }
+    },
+    {
+      "suite": "consumer",
+      "node": "26.15.1",
+      "typescript": "7.1.2",
+      "module": "nodenext",
+      "driver": "7.10.1",
+      "server": "8.0.40",
+      "replicaSet": "rs80latest",
+      "status": "passed",
+      "command": [
+        "node",
+        "node_modules/vitest/vitest.mjs",
+        "run",
+        "-t",
+        "runs the compiled paid-order example in both installed applications"
+      ],
+      "execution": [
+        " Test Files  1 passed (1)",
+        "      Tests  1 passed | 172 skipped (173)",
+        "   Duration  5.92s (tests 100%)"
+      ],
+      "versions": {
+        "node": "26.15.1",
+        "typescript": "7.1.2",
+        "nodeTypes": "26.6.12",
+        "module": "nodenext",
+        "packageVersion": "0.1.0",
+        "peerRange": "^7.6.0 || ^8.0.0",
+        "engineRange": "^22.24.0 || ^24.0.0 || ^26.0.0",
+        "freshDriver": "7.10.1",
+        "shopDriverBefore": "7.10.1",
+        "shopDriverAfter": "7.10.1",
+        "editor": {
+          "elapsedMs": 118,
+          "diagnostics": 7,
+          "completionContexts": [
+            "inline",
+            "inlinePipeline",
+            "returnedPipeline",
+            "grouped",
+            "renamed",
+            "copied"
+          ],
+          "manualReview": "pending human review"
+        }
+      }
+    },
+    {
+      "suite": "consumer",
+      "node": "26.15.1",
+      "typescript": "7.1.2",
+      "module": "nodenext",
+      "driver": "8.0.0",
+      "server": "8.0.40",
+      "replicaSet": "rs80latest",
+      "status": "passed",
+      "command": [
+        "node",
+        "node_modules/vitest/vitest.mjs",
+        "run",
+        "-t",
+        "runs the compiled paid-order example in both installed applications"
+      ],
+      "execution": [
+        " Test Files  1 passed (1)",
+        "      Tests  1 passed | 172 skipped (173)",
+        "   Duration  4.34s (tests 99%)"
+      ],
+      "versions": {
+        "node": "26.15.1",
+        "typescript": "7.1.2",
+        "nodeTypes": "26.6.12",
+        "module": "nodenext",
+        "packageVersion": "0.1.0",
+        "peerRange": "^7.6.0 || ^8.0.0",
+        "engineRange": "^22.24.0 || ^24.0.0 || ^26.0.0",
+        "freshDriver": "8.0.0",
+        "shopDriverBefore": "8.0.0",
+        "shopDriverAfter": "8.0.0",
+        "editor": {
+          "elapsedMs": 118,
+          "diagnostics": 7,
+          "completionContexts": [
+            "inline",
+            "inlinePipeline",
+            "returnedPipeline",
+            "grouped",
+            "renamed",
+            "copied"
+          ],
+          "manualReview": "pending human review"
+        }
+      }
+    },
+    {
+      "suite": "consumer",
+      "node": "26.15.1",
+      "typescript": "7.1.2",
+      "module": "bundler",
+      "driver": "7.10.1",
+      "server": "8.0.40",
+      "replicaSet": "rs80latest",
+      "status": "passed",
+      "command": [
+        "node",
+        "node_modules/vitest/vitest.mjs",
+        "run",
+        "-t",
+        "runs the compiled paid-order example in both installed applications"
+      ],
+      "execution": [
+        " Test Files  1 passed (1)",
+        "      Tests  1 passed | 172 skipped (173)",
+        "   Duration  4.60s (tests 100%)"
+      ],
+      "versions": {
+        "node": "26.15.1",
+        "typescript": "7.1.2",
+        "nodeTypes": "26.6.12",
+        "module": "bundler",
+        "packageVersion": "0.1.0",
+        "peerRange": "^7.6.0 || ^8.0.0",
+        "engineRange": "^22.24.0 || ^24.0.0 || ^26.0.0",
+        "freshDriver": "7.10.1",
+        "shopDriverBefore": "7.10.1",
+        "shopDriverAfter": "7.10.1",
+        "editor": {
+          "elapsedMs": 117,
+          "diagnostics": 7,
+          "completionContexts": [
+            "inline",
+            "inlinePipeline",
+            "returnedPipeline",
+            "grouped",
+            "renamed",
+            "copied"
+          ],
+          "manualReview": "pending human review"
+        }
+      }
+    },
+    {
+      "suite": "consumer",
+      "node": "26.15.1",
+      "typescript": "7.1.2",
+      "module": "bundler",
+      "driver": "8.0.0",
+      "server": "8.0.40",
+      "replicaSet": "rs80latest",
+      "status": "passed",
+      "command": [
+        "node",
+        "node_modules/vitest/vitest.mjs",
+        "run",
+        "-t",
+        "runs the compiled paid-order example in both installed applications"
+      ],
+      "execution": [
+        " Test Files  1 passed (1)",
+        "      Tests  1 passed | 172 skipped (173)",
+        "   Duration  4.37s (tests 99%)"
+      ],
+      "versions": {
+        "node": "26.15.1",
+        "typescript": "7.1.2",
+        "nodeTypes": "26.6.12",
+        "module": "bundler",
+        "packageVersion": "0.1.0",
+        "peerRange": "^7.6.0 || ^8.0.0",
+        "engineRange": "^22.24.0 || ^24.0.0 || ^26.0.0",
+        "freshDriver": "8.0.0",
+        "shopDriverBefore": "8.0.0",
+        "shopDriverAfter": "8.0.0",
+        "editor": {
+          "elapsedMs": 121,
+          "diagnostics": 7,
+          "completionContexts": [
+            "inline",
+            "inlinePipeline",
+            "returnedPipeline",
+            "grouped",
+            "renamed",
+            "copied"
+          ],
+          "manualReview": "pending human review"
+        }
+      }
+    },
+    {
+      "suite": "runtime",
+      "node": "22.24.0",
+      "typescript": "5.9.3",
+      "module": "nodenext",
+      "driver": "7.10.1",
+      "server": "8.0.40",
+      "replicaSet": "rs80latest",
+      "status": "passed",
+      "command": [
+        "node",
+        "node_modules/vitest/vitest.mjs",
+        "run"
+      ],
+      "execution": [
+        " Test Files  1 passed (1)",
+        "      Tests  173 passed (173)",
+        "   Duration  31.38s (tests 100%)"
+      ],
+      "versions": {
+        "node": "22.24.0",
+        "typescript": "5.9.3",
+        "nodeTypes": "22.20.8",
+        "module": "nodenext",
+        "packageVersion": "0.1.0",
+        "peerRange": "^7.6.0 || ^8.0.0",
+        "engineRange": "^22.24.0 || ^24.0.0 || ^26.0.0",
+        "freshDriver": "7.10.1",
+        "shopDriverBefore": "7.10.1",
+        "shopDriverAfter": "7.10.1",
+        "editor": {
+          "elapsedMs": 529,
+          "diagnostics": 7,
+          "completionContexts": [
+            "inline",
+            "inlinePipeline",
+            "returnedPipeline",
+            "grouped",
+            "renamed",
+            "copied"
+          ],
+          "manualReview": "pending human review"
+        }
+      }
+    },
+    {
+      "suite": "runtime",
+      "node": "22.24.0",
+      "typescript": "5.9.3",
+      "module": "nodenext",
+      "driver": "7.10.1",
+      "server": "8.3.18",
+      "replicaSet": "rs83latest",
+      "status": "passed",
+      "command": [
+        "node",
+        "node_modules/vitest/vitest.mjs",
+        "run"
+      ],
+      "execution": [
+        " Test Files  1 passed (1)",
+        "      Tests  173 passed (173)",
+        "   Duration  26.26s (tests 100%)"
+      ],
+      "versions": {
+        "node": "22.24.0",
+        "typescript": "5.9.3",
+        "nodeTypes": "22.20.8",
+        "module": "nodenext",
+        "packageVersion": "0.1.0",
+        "peerRange": "^7.6.0 || ^8.0.0",
+        "engineRange": "^22.24.0 || ^24.0.0 || ^26.0.0",
+        "freshDriver": "7.10.1",
+        "shopDriverBefore": "7.10.1",
+        "shopDriverAfter": "7.10.1",
+        "editor": {
+          "elapsedMs": 496,
+          "diagnostics": 7,
+          "completionContexts": [
+            "inline",
+            "inlinePipeline",
+            "returnedPipeline",
+            "grouped",
+            "renamed",
+            "copied"
+          ],
+          "manualReview": "pending human review"
+        }
+      },
+      "nodeLine": "22",
+      "serverLine": "8_3",
+      "attempts": [
+        {
+          "status": "failed",
+          "failure": "exit 1",
+          "diagnostics": [
+            "MongoServerSelectionError: connect ECONNREFUSED 127.0.0.1:27212",
+            "        error: MongoNetworkError: connect ECONNREFUSED 127.0.0.1:27212",
+            "          [cause]: Error: connect ECONNREFUSED 127.0.0.1:27212",
+            "  [cause]: MongoNetworkError: connect ECONNREFUSED 127.0.0.1:27212",
+            "    [cause]: Error: connect ECONNREFUSED 127.0.0.1:27212",
+            "MongoServerSelectionError: connect ECONNREFUSED 127.0.0.1:27212",
+            "        error: MongoNetworkError: connect ECONNREFUSED 127.0.0.1:27212",
+            "          [cause]: Error: connect ECONNREFUSED 127.0.0.1:27212",
+            "  [cause]: MongoNetworkError: connect ECONNREFUSED 127.0.0.1:27212",
+            "    [cause]: Error: connect ECONNREFUSED 127.0.0.1:27212"
+          ]
+        },
+        {
+          "status": "passed",
+          "at": "2026-12-24T08:44:50.545Z"
+        }
+      ]
+    },
+    {
+      "suite": "runtime",
+      "node": "22.24.0",
+      "typescript": "5.9.3",
+      "module": "nodenext",
+      "driver": "7.10.1",
+      "server": "9.0.9",
+      "replicaSet": "rs90latest",
+      "status": "passed",
+      "command": [
+        "node",
+        "node_modules/vitest/vitest.mjs",
+        "run"
+      ],
+      "execution": [
+        " Test Files  1 passed (1)",
+        "      Tests  173 passed (173)",
+        "   Duration  26.43s (tests 100%)"
+      ],
+      "versions": {
+        "node": "22.24.0",
+        "typescript": "5.9.3",
+        "nodeTypes": "22.20.8",
+        "module": "nodenext",
+        "packageVersion": "0.1.0",
+        "peerRange": "^7.6.0 || ^8.0.0",
+        "engineRange": "^22.24.0 || ^24.0.0 || ^26.0.0",
+        "freshDriver": "7.10.1",
+        "shopDriverBefore": "7.10.1",
+        "shopDriverAfter": "7.10.1",
+        "editor": {
+          "elapsedMs": 507,
+          "diagnostics": 7,
+          "completionContexts": [
+            "inline",
+            "inlinePipeline",
+            "returnedPipeline",
+            "grouped",
+            "renamed",
+            "copied"
+          ],
+          "manualReview": "pending human review"
+        }
+      },
+      "nodeLine": "22",
+      "serverLine": "9_0",
+      "attempts": [
+        {
+          "status": "failed",
+          "failure": "exit 1",
+          "diagnostics": [
+            "MongoServerSelectionError: connect ECONNREFUSED 127.0.0.1:27213",
+            "        error: MongoNetworkError: connect ECONNREFUSED 127.0.0.1:27213",
+            "          [cause]: Error: connect ECONNREFUSED 127.0.0.1:27213",
+            "  [cause]: MongoNetworkError: connect ECONNREFUSED 127.0.0.1:27213",
+            "    [cause]: Error: connect ECONNREFUSED 127.0.0.1:27213",
+            "MongoServerSelectionError: connect ECONNREFUSED 127.0.0.1:27213",
+            "        error: MongoNetworkError: connect ECONNREFUSED 127.0.0.1:27213",
+            "          [cause]: Error: connect ECONNREFUSED 127.0.0.1:27213",
+            "  [cause]: MongoNetworkError: connect ECONNREFUSED 127.0.0.1:27213",
+            "    [cause]: Error: connect ECONNREFUSED 127.0.0.1:27213"
+          ]
+        },
+        {
+          "status": "passed",
+          "at": "2026-12-24T08:45:17.297Z"
+        }
+      ]
+    },
+    {
+      "suite": "runtime",
+      "node": "22.24.0",
+      "typescript": "5.9.3",
+      "module": "nodenext",
+      "driver": "8.0.0",
+      "server": "8.0.40",
+      "replicaSet": "rs80latest",
+      "status": "passed",
+      "command": [
+        "node",
+        "node_modules/vitest/vitest.mjs",
+        "run"
+      ],
+      "execution": [
+        " Test Files  1 passed (1)",
+        "      Tests  173 passed (173)",
+        "   Duration  26.36s (tests 100%)"
+      ],
+      "versions": {
+        "node": "22.24.0",
+        "typescript": "5.9.3",
+        "nodeTypes": "22.20.8",
+        "module": "nodenext",
+        "packageVersion": "0.1.0",
+        "peerRange": "^7.6.0 || ^8.0.0",
+        "engineRange": "^22.24.0 || ^24.0.0 || ^26.0.0",
+        "freshDriver": "8.0.0",
+        "shopDriverBefore": "8.0.0",
+        "shopDriverAfter": "8.0.0",
+        "editor": {
+          "elapsedMs": 513,
+          "diagnostics": 7,
+          "completionContexts": [
+            "inline",
+            "inlinePipeline",
+            "returnedPipeline",
+            "grouped",
+            "renamed",
+            "copied"
+          ],
+          "manualReview": "pending human review"
+        }
+      }
+    },
+    {
+      "suite": "runtime",
+      "node": "22.24.0",
+      "typescript": "5.9.3",
+      "module": "nodenext",
+      "driver": "8.0.0",
+      "server": "8.3.18",
+      "replicaSet": "rs83latest",
+      "status": "passed",
+      "command": [
+        "node",
+        "node_modules/vitest/vitest.mjs",
+        "run"
+      ],
+      "execution": [
+        " Test Files  1 passed (1)",
+        "      Tests  173 passed (173)",
+        "   Duration  26.79s (tests 100%)"
+      ],
+      "versions": {
+        "node": "22.24.0",
+        "typescript": "5.9.3",
+        "nodeTypes": "22.20.8",
+        "module": "nodenext",
+        "packageVersion": "0.1.0",
+        "peerRange": "^7.6.0 || ^8.0.0",
+        "engineRange": "^22.24.0 || ^24.0.0 || ^26.0.0",
+        "freshDriver": "8.0.0",
+        "shopDriverBefore": "8.0.0",
+        "shopDriverAfter": "8.0.0",
+        "editor": {
+          "elapsedMs": 513,
+          "diagnostics": 7,
+          "completionContexts": [
+            "inline",
+            "inlinePipeline",
+            "returnedPipeline",
+            "grouped",
+            "renamed",
+            "copied"
+          ],
+          "manualReview": "pending human review"
+        }
+      }
+    },
+    {
+      "suite": "runtime",
+      "node": "22.24.0",
+      "typescript": "5.9.3",
+      "module": "nodenext",
+      "driver": "8.0.0",
+      "server": "9.0.9",
+      "replicaSet": "rs90latest",
+      "status": "passed",
+      "command": [
+        "node",
+        "node_modules/vitest/vitest.mjs",
+        "run"
+      ],
+      "execution": [
+        " Test Files  1 passed (1)",
+        "      Tests  173 passed (173)",
+        "   Duration  34.30s (tests 100%)"
+      ],
+      "versions": {
+        "node": "22.24.0",
+        "typescript": "5.9.3",
+        "nodeTypes": "22.20.8",
+        "module": "nodenext",
+        "packageVersion": "0.1.0",
+        "peerRange": "^7.6.0 || ^8.0.0",
+        "engineRange": "^22.24.0 || ^24.0.0 || ^26.0.0",
+        "freshDriver": "8.0.0",
+        "shopDriverBefore": "8.0.0",
+        "shopDriverAfter": "8.0.0",
+        "editor": {
+          "elapsedMs": 770,
+          "diagnostics": 7,
+          "completionContexts": [
+            "inline",
+            "inlinePipeline",
+            "returnedPipeline",
+            "grouped",
+            "renamed",
+            "copied"
+          ],
+          "manualReview": "pending human review"
+        }
+      }
+    },
+    {
+      "suite": "runtime",
+      "node": "24.24.0",
+      "typescript": "5.9.3",
+      "module": "nodenext",
+      "driver": "7.10.1",
+      "server": "8.0.40",
+      "replicaSet": "rs80latest",
+      "status": "passed",
+      "command": [
+        "node",
+        "node_modules/vitest/vitest.mjs",
+        "run"
+      ],
+      "execution": [
+        " Test Files  1 passed (1)",
+        "      Tests  173 passed (173)",
+        "   Duration  25.90s (tests 100%)"
+      ],
+      "versions": {
+        "node": "24.24.0",
+        "typescript": "5.9.3",
+        "nodeTypes": "24.19.5",
+        "module": "nodenext",
+        "packageVersion": "0.1.0",
+        "peerRange": "^7.6.0 || ^8.0.0",
+        "engineRange": "^22.24.0 || ^24.0.0 || ^26.0.0",
+        "freshDriver": "7.10.1",
+        "shopDriverBefore": "7.10.1",
+        "shopDriverAfter": "7.10.1",
+        "editor": {
+          "elapsedMs": 571,
+          "diagnostics": 7,
+          "completionContexts": [
+            "inline",
+            "inlinePipeline",
+            "returnedPipeline",
+            "grouped",
+            "renamed",
+            "copied"
+          ],
+          "manualReview": "pending human review"
+        }
+      }
+    },
+    {
+      "suite": "runtime",
+      "node": "24.24.0",
+      "typescript": "5.9.3",
+      "module": "nodenext",
+      "driver": "7.10.1",
+      "server": "8.3.18",
+      "replicaSet": "rs83latest",
+      "status": "passed",
+      "command": [
+        "node",
+        "node_modules/vitest/vitest.mjs",
+        "run"
+      ],
+      "execution": [
+        " Test Files  1 passed (1)",
+        "      Tests  173 passed (173)",
+        "   Duration  26.00s (tests 100%)"
+      ],
+      "versions": {
+        "node": "24.24.0",
+        "typescript": "5.9.3",
+        "nodeTypes": "24.19.5",
+        "module": "nodenext",
+        "packageVersion": "0.1.0",
+        "peerRange": "^7.6.0 || ^8.0.0",
+        "engineRange": "^22.24.0 || ^24.0.0 || ^26.0.0",
+        "freshDriver": "7.10.1",
+        "shopDriverBefore": "7.10.1",
+        "shopDriverAfter": "7.10.1",
+        "editor": {
+          "elapsedMs": 526,
+          "diagnostics": 7,
+          "completionContexts": [
+            "inline",
+            "inlinePipeline",
+            "returnedPipeline",
+            "grouped",
+            "renamed",
+            "copied"
+          ],
+          "manualReview": "pending human review"
+        }
+      }
+    },
+    {
+      "suite": "runtime",
+      "node": "24.24.0",
+      "typescript": "5.9.3",
+      "module": "nodenext",
+      "driver": "7.10.1",
+      "server": "9.0.9",
+      "replicaSet": "rs90latest",
+      "status": "passed",
+      "command": [
+        "node",
+        "node_modules/vitest/vitest.mjs",
+        "run"
+      ],
+      "execution": [
+        " Test Files  1 passed (1)",
+        "      Tests  173 passed (173)",
+        "   Duration  26.23s (tests 100%)"
+      ],
+      "versions": {
+        "node": "24.24.0",
+        "typescript": "5.9.3",
+        "nodeTypes": "24.19.5",
+        "module": "nodenext",
+        "packageVersion": "0.1.0",
+        "peerRange": "^7.6.0 || ^8.0.0",
+        "engineRange": "^22.24.0 || ^24.0.0 || ^26.0.0",
+        "freshDriver": "7.10.1",
+        "shopDriverBefore": "7.10.1",
+        "shopDriverAfter": "7.10.1",
+        "editor": {
+          "elapsedMs": 714,
+          "diagnostics": 7,
+          "completionContexts": [
+            "inline",
+            "inlinePipeline",
+            "returnedPipeline",
+            "grouped",
+            "renamed",
+            "copied"
+          ],
+          "manualReview": "pending human review"
+        }
+      }
+    },
+    {
+      "suite": "runtime",
+      "node": "24.24.0",
+      "typescript": "5.9.3",
+      "module": "nodenext",
+      "driver": "8.0.0",
+      "server": "8.0.40",
+      "replicaSet": "rs80latest",
+      "status": "passed",
+      "command": [
+        "node",
+        "node_modules/vitest/vitest.mjs",
+        "run"
+      ],
+      "execution": [
+        " Test Files  1 passed (1)",
+        "      Tests  173 passed (173)",
+        "   Duration  26.16s (tests 100%)"
+      ],
+      "versions": {
+        "node": "24.24.0",
+        "typescript": "5.9.3",
+        "nodeTypes": "24.19.5",
+        "module": "nodenext",
+        "packageVersion": "0.1.0",
+        "peerRange": "^7.6.0 || ^8.0.0",
+        "engineRange": "^22.24.0 || ^24.0.0 || ^26.0.0",
+        "freshDriver": "8.0.0",
+        "shopDriverBefore": "8.0.0",
+        "shopDriverAfter": "8.0.0",
+        "editor": {
+          "elapsedMs": 507,
+          "diagnostics": 7,
+          "completionContexts": [
+            "inline",
+            "inlinePipeline",
+            "returnedPipeline",
+            "grouped",
+            "renamed",
+            "copied"
+          ],
+          "manualReview": "pending human review"
+        }
+      }
+    },
+    {
+      "suite": "runtime",
+      "node": "24.24.0",
+      "typescript": "5.9.3",
+      "module": "nodenext",
+      "driver": "8.0.0",
+      "server": "8.3.18",
+      "replicaSet": "rs83latest",
+      "status": "passed",
+      "command": [
+        "node",
+        "node_modules/vitest/vitest.mjs",
+        "run"
+      ],
+      "execution": [
+        " Test Files  1 passed (1)",
+        "      Tests  173 passed (173)",
+        "   Duration  24.49s (tests 100%)"
+      ],
+      "versions": {
+        "node": "24.24.0",
+        "typescript": "5.9.3",
+        "nodeTypes": "24.19.5",
+        "module": "nodenext",
+        "packageVersion": "0.1.0",
+        "peerRange": "^7.6.0 || ^8.0.0",
+        "engineRange": "^22.24.0 || ^24.0.0 || ^26.0.0",
+        "freshDriver": "8.0.0",
+        "shopDriverBefore": "8.0.0",
+        "shopDriverAfter": "8.0.0",
+        "editor": {
+          "elapsedMs": 483,
+          "diagnostics": 7,
+          "completionContexts": [
+            "inline",
+            "inlinePipeline",
+            "returnedPipeline",
+            "grouped",
+            "renamed",
+            "copied"
+          ],
+          "manualReview": "pending human review"
+        }
+      }
+    },
+    {
+      "suite": "runtime",
+      "node": "24.24.0",
+      "typescript": "5.9.3",
+      "module": "nodenext",
+      "driver": "8.0.0",
+      "server": "9.0.9",
+      "replicaSet": "rs90latest",
+      "status": "passed",
+      "command": [
+        "node",
+        "node_modules/vitest/vitest.mjs",
+        "run"
+      ],
+      "execution": [
+        " Test Files  1 passed (1)",
+        "      Tests  173 passed (173)",
+        "   Duration  24.58s (tests 100%)"
+      ],
+      "versions": {
+        "node": "24.24.0",
+        "typescript": "5.9.3",
+        "nodeTypes": "24.19.5",
+        "module": "nodenext",
+        "packageVersion": "0.1.0",
+        "peerRange": "^7.6.0 || ^8.0.0",
+        "engineRange": "^22.24.0 || ^24.0.0 || ^26.0.0",
+        "freshDriver": "8.0.0",
+        "shopDriverBefore": "8.0.0",
+        "shopDriverAfter": "8.0.0",
+        "editor": {
+          "elapsedMs": 501,
+          "diagnostics": 7,
+          "completionContexts": [
+            "inline",
+            "inlinePipeline",
+            "returnedPipeline",
+            "grouped",
+            "renamed",
+            "copied"
+          ],
+          "manualReview": "pending human review"
+        }
+      }
+    },
+    {
+      "suite": "runtime",
+      "node": "26.15.1",
+      "typescript": "5.9.3",
+      "module": "nodenext",
+      "driver": "7.10.1",
+      "server": "8.0.40",
+      "replicaSet": "rs80latest",
+      "status": "passed",
+      "command": [
+        "node",
+        "node_modules/vitest/vitest.mjs",
+        "run"
+      ],
+      "execution": [
+        " Test Files  1 passed (1)",
+        "      Tests  173 passed (173)",
+        "   Duration  23.89s (tests 100%)"
+      ],
+      "versions": {
+        "node": "26.15.1",
+        "typescript": "5.9.3",
+        "nodeTypes": "26.6.12",
+        "module": "nodenext",
+        "packageVersion": "0.1.0",
+        "peerRange": "^7.6.0 || ^8.0.0",
+        "engineRange": "^22.24.0 || ^24.0.0 || ^26.0.0",
+        "freshDriver": "7.10.1",
+        "shopDriverBefore": "7.10.1",
+        "shopDriverAfter": "7.10.1",
+        "editor": {
+          "elapsedMs": 457,
+          "diagnostics": 7,
+          "completionContexts": [
+            "inline",
+            "inlinePipeline",
+            "returnedPipeline",
+            "grouped",
+            "renamed",
+            "copied"
+          ],
+          "manualReview": "pending human review"
+        }
+      }
+    },
+    {
+      "suite": "runtime",
+      "node": "26.15.1",
+      "typescript": "5.9.3",
+      "module": "nodenext",
+      "driver": "7.10.1",
+      "server": "8.3.18",
+      "replicaSet": "rs83latest",
+      "status": "passed",
+      "command": [
+        "node",
+        "node_modules/vitest/vitest.mjs",
+        "run"
+      ],
+      "execution": [
+        " Test Files  1 passed (1)",
+        "      Tests  173 passed (173)",
+        "   Duration  23.10s (tests 100%)"
+      ],
+      "versions": {
+        "node": "26.15.1",
+        "typescript": "5.9.3",
+        "nodeTypes": "26.6.12",
+        "module": "nodenext",
+        "packageVersion": "0.1.0",
+        "peerRange": "^7.6.0 || ^8.0.0",
+        "engineRange": "^22.24.0 || ^24.0.0 || ^26.0.0",
+        "freshDriver": "7.10.1",
+        "shopDriverBefore": "7.10.1",
+        "shopDriverAfter": "7.10.1",
+        "editor": {
+          "elapsedMs": 440,
+          "diagnostics": 7,
+          "completionContexts": [
+            "inline",
+            "inlinePipeline",
+            "returnedPipeline",
+            "grouped",
+            "renamed",
+            "copied"
+          ],
+          "manualReview": "pending human review"
+        }
+      }
+    },
+    {
+      "suite": "runtime",
+      "node": "26.15.1",
+      "typescript": "5.9.3",
+      "module": "nodenext",
+      "driver": "7.10.1",
+      "server": "9.0.9",
+      "replicaSet": "rs90latest",
+      "status": "passed",
+      "command": [
+        "node",
+        "node_modules/vitest/vitest.mjs",
+        "run"
+      ],
+      "execution": [
+        " Test Files  1 passed (1)",
+        "      Tests  173 passed (173)",
+        "   Duration  22.50s (tests 100%)"
+      ],
+      "versions": {
+        "node": "26.15.1",
+        "typescript": "5.9.3",
+        "nodeTypes": "26.6.12",
+        "module": "nodenext",
+        "packageVersion": "0.1.0",
+        "peerRange": "^7.6.0 || ^8.0.0",
+        "engineRange": "^22.24.0 || ^24.0.0 || ^26.0.0",
+        "freshDriver": "7.10.1",
+        "shopDriverBefore": "7.10.1",
+        "shopDriverAfter": "7.10.1",
+        "editor": {
+          "elapsedMs": 426,
+          "diagnostics": 7,
+          "completionContexts": [
+            "inline",
+            "inlinePipeline",
+            "returnedPipeline",
+            "grouped",
+            "renamed",
+            "copied"
+          ],
+          "manualReview": "pending human review"
+        }
+      }
+    },
+    {
+      "suite": "runtime",
+      "node": "26.15.1",
+      "typescript": "5.9.3",
+      "module": "nodenext",
+      "driver": "8.0.0",
+      "server": "8.0.40",
+      "replicaSet": "rs80latest",
+      "status": "passed",
+      "command": [
+        "node",
+        "node_modules/vitest/vitest.mjs",
+        "run"
+      ],
+      "execution": [
+        " Test Files  1 passed (1)",
+        "      Tests  173 passed (173)",
+        "   Duration  23.06s (tests 100%)"
+      ],
+      "versions": {
+        "node": "26.15.1",
+        "typescript": "5.9.3",
+        "nodeTypes": "26.6.12",
+        "module": "nodenext",
+        "packageVersion": "0.1.0",
+        "peerRange": "^7.6.0 || ^8.0.0",
+        "engineRange": "^22.24.0 || ^24.0.0 || ^26.0.0",
+        "freshDriver": "8.0.0",
+        "shopDriverBefore": "8.0.0",
+        "shopDriverAfter": "8.0.0",
+        "editor": {
+          "elapsedMs": 430,
+          "diagnostics": 7,
+          "completionContexts": [
+            "inline",
+            "inlinePipeline",
+            "returnedPipeline",
+            "grouped",
+            "renamed",
+            "copied"
+          ],
+          "manualReview": "pending human review"
+        }
+      }
+    },
+    {
+      "suite": "runtime",
+      "node": "26.15.1",
+      "typescript": "5.9.3",
+      "module": "nodenext",
+      "driver": "8.0.0",
+      "server": "8.3.18",
+      "replicaSet": "rs83latest",
+      "status": "passed",
+      "command": [
+        "node",
+        "node_modules/vitest/vitest.mjs",
+        "run"
+      ],
+      "execution": [
+        " Test Files  1 passed (1)",
+        "      Tests  173 passed (173)",
+        "   Duration  24.08s (tests 100%)"
+      ],
+      "versions": {
+        "node": "26.15.1",
+        "typescript": "5.9.3",
+        "nodeTypes": "26.6.12",
+        "module": "nodenext",
+        "packageVersion": "0.1.0",
+        "peerRange": "^7.6.0 || ^8.0.0",
+        "engineRange": "^22.24.0 || ^24.0.0 || ^26.0.0",
+        "freshDriver": "8.0.0",
+        "shopDriverBefore": "8.0.0",
+        "shopDriverAfter": "8.0.0",
+        "editor": {
+          "elapsedMs": 447,
+          "diagnostics": 7,
+          "completionContexts": [
+            "inline",
+            "inlinePipeline",
+            "returnedPipeline",
+            "grouped",
+            "renamed",
+            "copied"
+          ],
+          "manualReview": "pending human review"
+        }
+      }
+    },
+    {
+      "suite": "runtime",
+      "node": "26.15.1",
+      "typescript": "5.9.3",
+      "module": "nodenext",
+      "driver": "8.0.0",
+      "server": "9.0.9",
+      "replicaSet": "rs90latest",
+      "status": "passed",
+      "command": [
+        "node",
+        "node_modules/vitest/vitest.mjs",
+        "run"
+      ],
+      "execution": [
+        " Test Files  1 passed (1)",
+        "      Tests  173 passed (173)",
+        "   Duration  23.54s (tests 100%)"
+      ],
+      "versions": {
+        "node": "26.15.1",
+        "typescript": "5.9.3",
+        "nodeTypes": "26.6.12",
+        "module": "nodenext",
+        "packageVersion": "0.1.0",
+        "peerRange": "^7.6.0 || ^8.0.0",
+        "engineRange": "^22.24.0 || ^24.0.0 || ^26.0.0",
+        "freshDriver": "8.0.0",
+        "shopDriverBefore": "8.0.0",
+        "shopDriverAfter": "8.0.0",
+        "editor": {
+          "elapsedMs": 410,
+          "diagnostics": 7,
+          "completionContexts": [
+            "inline",
+            "inlinePipeline",
+            "returnedPipeline",
+            "grouped",
+            "renamed",
+            "copied"
+          ],
+          "manualReview": "pending human review"
+        }
+      }
+    },
+    {
+      "suite": "minimum",
+      "node": "22.24.0",
+      "typescript": "5.9.2",
+      "module": "nodenext",
+      "driver": "7.6.0",
+      "server": "8.0.0",
+      "replicaSet": "rs80min",
+      "status": "passed",
+      "command": [
+        "node",
+        "node_modules/vitest/vitest.mjs",
+        "run"
+      ],
+      "execution": [
+        " Test Files  1 passed (1)",
+        "      Tests  173 passed (173)",
+        "   Duration  27.98s (tests 100%)"
+      ],
+      "versions": {
+        "node": "22.24.0",
+        "typescript": "5.9.2",
+        "nodeTypes": "22.20.8",
+        "module": "nodenext",
+        "packageVersion": "0.1.0",
+        "peerRange": "^7.6.0 || ^8.0.0",
+        "engineRange": "^22.24.0 || ^24.0.0 || ^26.0.0",
+        "freshDriver": "7.6.0",
+        "shopDriverBefore": "7.6.0",
+        "shopDriverAfter": "7.6.0",
+        "editor": {
+          "elapsedMs": 628,
+          "diagnostics": 7,
+          "completionContexts": [
+            "inline",
+            "inlinePipeline",
+            "returnedPipeline",
+            "grouped",
+            "renamed",
+            "copied"
+          ],
+          "manualReview": "pending human review"
+        }
+      }
+    },
+    {
+      "suite": "minimum",
+      "node": "22.24.0",
+      "typescript": "5.9.2",
+      "module": "nodenext",
+      "driver": "8.0.0",
+      "server": "8.0.0",
+      "replicaSet": "rs80min",
+      "status": "passed",
+      "command": [
+        "node",
+        "node_modules/vitest/vitest.mjs",
+        "run"
+      ],
+      "execution": [
+        " Test Files  1 passed (1)",
+        "      Tests  173 passed (173)",
+        "   Duration  26.08s (tests 100%)"
+      ],
+      "versions": {
+        "node": "22.24.0",
+        "typescript": "5.9.2",
+        "nodeTypes": "22.20.8",
+        "module": "nodenext",
+        "packageVersion": "0.1.0",
+        "peerRange": "^7.6.0 || ^8.0.0",
+        "engineRange": "^22.24.0 || ^24.0.0 || ^26.0.0",
+        "freshDriver": "8.0.0",
+        "shopDriverBefore": "8.0.0",
+        "shopDriverAfter": "8.0.0",
+        "editor": {
+          "elapsedMs": 510,
+          "diagnostics": 7,
+          "completionContexts": [
+            "inline",
+            "inlinePipeline",
+            "returnedPipeline",
+            "grouped",
+            "renamed",
+            "copied"
+          ],
+          "manualReview": "pending human review"
+        }
+      }
+    }
+  ],
+  "finishedAt": "2026-12-24T08:45:17.300Z",
+  "matrixSpec": {
+    "compilers": [
+      "5.9.3",
+      "6.0.3",
+      "7.0.2",
+      "7.1.2"
+    ],
+    "drivers": [
+      "7.10.1",
+      "8.0.0"
+    ],
+    "minimumDrivers": [
+      "7.6.0",
+      "8.0.0"
+    ],
+    "modules": [
+      "nodenext",
+      "bundler"
+    ],
+    "latestNode": {
+      "22": "22.24.0",
+      "24": "24.24.0",
+      "26": "26.15.1"
+    },
+    "latestServer": {
+      "8_0": "8.0.40",
+      "8_3": "8.3.18",
+      "9_0": "9.0.9"
+    },
+    "nodeTypes": {
+      "22": "22.20.8",
+      "24": "24.19.5",
+      "26": "26.6.12"
+    }
+  },
+  "scope": [
+    "--all",
+    "--runtime"
+  ],
+  "continuedAt": "2026-12-24T08:44:23.942Z"
+}

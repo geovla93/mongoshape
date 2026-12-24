@@ -9,6 +9,7 @@ import {
   installExistingShop,
   packConsumer,
 } from "./installed-app.mjs"
+import { verifyEditor } from "./release-editor.mjs"
 
 let directory, app, api, orders, tarballPath, shopDirectory, shopDatabaseName, shopApp
 
@@ -1684,6 +1685,55 @@ describe("installed application on a replica set", () => {
 
   it("compiles the strict TypeScript fixtures and runs the emitted lookup in Node", () => {
     app.runLookup()
+  }, 60_000)
+
+  it("runs the compiled paid-order example in both installed applications", async () => {
+    const expectedDriver = process.env.MONGOSHAPE_DRIVER_VERSION ?? "8.0.0"
+    const expectedTypescript = process.env.MONGOSHAPE_TYPESCRIPT_VERSION ?? "5.9.3"
+    const expectedNodeTypes = process.env.MONGOSHAPE_NODE_TYPES_VERSION
+    const nodeMajor = process.versions.node.split(".")[0]
+    expect(app.appDriver).toBe(app.packageDriver)
+    expect(app.metadata.engines.node).toBe("^22.24.0 || ^24.0.0 || ^26.0.0")
+    expect(app.metadata.peerDependencies.mongodb).toBe("^7.6.0 || ^8.0.0")
+    expect(app.driverVersion).toBe(expectedDriver)
+    expect(app.typescriptVersion).toBe(expectedTypescript)
+    if (expectedNodeTypes) expect(app.nodeTypesVersion).toBe(expectedNodeTypes)
+    expect(app.nodeTypesVersion.split(".")[0]).toBe(nodeMajor)
+    expect(app.installedPackage.dependencies.mongodb).toBe(expectedDriver)
+    expect(shopApp.driverAfter.packagePath).toBe(shopApp.driverBefore.packagePath)
+    expect(shopApp.driverAfter.version).toBe(shopApp.driverBefore.version)
+    expect(shopApp.appDriverPath).toBe(shopApp.packageDriverPath)
+    expect(shopApp.driverAfter.version).toBe(expectedDriver)
+    expect(shopApp.appPackage.dependencies.mongodb).toBe(expectedDriver)
+    expect(shopApp.typescriptVersion).toBe(expectedTypescript)
+    if (expectedNodeTypes) expect(shopApp.nodeTypesVersion).toBe(expectedNodeTypes)
+    expect(shopApp.nodeTypesVersion.split(".")[0]).toBe(nodeMajor)
+    app.runPaidOrders()
+    shopApp.runPaidOrders()
+    const editor = await verifyEditor(shopApp.consumerDirectory)
+    expect(editor.compiler).toBe(expectedTypescript)
+    if (process.env.MONGOSHAPE_RELEASE_VERSION_FILE)
+      await writeFile(
+        process.env.MONGOSHAPE_RELEASE_VERSION_FILE,
+        JSON.stringify({
+          node: process.versions.node,
+          typescript: app.typescriptVersion,
+          nodeTypes: app.nodeTypesVersion,
+          module: process.env.MONGOSHAPE_MODULE_MODE ?? "nodenext",
+          packageVersion: app.metadata.version,
+          peerRange: app.metadata.peerDependencies.mongodb,
+          engineRange: app.metadata.engines.node,
+          freshDriver: app.driverVersion,
+          shopDriverBefore: shopApp.driverBefore.version,
+          shopDriverAfter: shopApp.driverAfter.version,
+          editor: {
+            elapsedMs: editor.elapsedMs,
+            diagnostics: editor.diagnostics.length,
+            completionContexts: editor.completions.map(({ context }) => context),
+            manualReview: editor.manualReview.reviewResult,
+          },
+        }),
+      )
   }, 60_000)
 
   it("binds only schema keys and rejects invalid bindings without database work", () => {
@@ -6091,7 +6141,7 @@ describe("existing shop adoption", () => {
     expect(shopApp.driverAfter.packagePath).toBe(shopApp.driverBefore.packagePath)
     expect(shopApp.driverAfter.version).toBe(shopApp.driverBefore.version)
     expect(shopApp.appDriverPath).toBe(shopApp.packageDriverPath)
-    expect(shopApp.appPackage.dependencies.mongodb).toBe("8.0.0")
+    expect(shopApp.appPackage.dependencies.mongodb).toBe(shopApp.driverAfter.version)
 
     expect(await optionalOrders.findOne({ id: ids[0] })).not.toHaveProperty("shipping")
     await expect(requiredOrders.findOne({ id: ids[0] })).rejects.toMatchObject({

@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process"
 import { cp, mkdir, readFile, realpath, writeFile } from "node:fs/promises"
 import { createRequire } from "node:module"
-import { join } from "node:path"
+import { delimiter, dirname, join } from "node:path"
 import { pathToFileURL } from "node:url"
 
 function installDependencies(cwd) {
@@ -11,13 +11,38 @@ function installDependencies(cwd) {
   })
 }
 
+function compilerOptions() {
+  return process.env.MONGOSHAPE_MODULE_MODE === "bundler"
+    ? { module: "ESNext", moduleResolution: "bundler" }
+    : { module: "NodeNext", moduleResolution: "NodeNext" }
+}
+
+async function writeConsumerConfig(cwd) {
+  const configPath = join(cwd, "tsconfig.json")
+  const config = JSON.parse(await readFile(configPath, "utf8"))
+  Object.assign(config.compilerOptions, compilerOptions())
+  await writeFile(configPath, JSON.stringify(config, null, 2))
+}
+
 async function loadInstalledConsumer(cwd, manifest) {
   const installedManifest = await realpath(join(cwd, "node_modules", "mongoshape", "package.json"))
   const appRequire = createRequire(manifest)
+  const driverPath = await realpath(join(cwd, "node_modules", "mongodb"))
+  const driverPackage = JSON.parse(await readFile(join(driverPath, "package.json"), "utf8"))
+  const typescriptPackage = JSON.parse(
+    await readFile(join(cwd, "node_modules", "typescript", "package.json"), "utf8"),
+  )
+  const nodeTypesPackage = JSON.parse(
+    await readFile(join(cwd, "node_modules", "@types", "node", "package.json"), "utf8"),
+  )
   return {
     api: await import(pathToFileURL(join(cwd, "api.mjs")).href),
     consumerDirectory: cwd,
     metadata: JSON.parse(await readFile(installedManifest, "utf8")),
+    installedPackage: JSON.parse(await readFile(manifest, "utf8")),
+    driverVersion: driverPackage.version,
+    typescriptVersion: typescriptPackage.version,
+    nodeTypesVersion: nodeTypesPackage.version,
     installedManifest,
     appRequire,
     appDriver: appRequire.resolve("mongodb"),
@@ -31,13 +56,21 @@ async function snapshotDriver(cwd) {
   return { packagePath, version: packageJson.version }
 }
 
-function compileConsumer(cwd, appRequire, executeLookup) {
-  const tsc = appRequire.resolve("typescript/bin/tsc")
-  execFileSync(process.execPath, [tsc, "--project", "tsconfig.json"], { cwd, stdio: "inherit" })
-  if (executeLookup) execFileSync(process.execPath, ["dist/lookup.js"], { cwd, stdio: "inherit" })
+function compileConsumer(cwd) {
+  const tsc = join(cwd, "node_modules", ".bin", "tsc")
+  const env = {
+    ...process.env,
+    PATH: [dirname(process.execPath), process.env.PATH].filter(Boolean).join(delimiter),
+  }
+  execFileSync(tsc, ["--project", "tsconfig.json"], { cwd, env, stdio: "inherit" })
+}
+
+function runConsumer(cwd, fileName) {
+  execFileSync(process.execPath, [`dist/${fileName}.js`], { cwd, stdio: "inherit" })
 }
 
 export async function packConsumer(directory) {
+  if (process.env.MONGOSHAPE_RELEASE_TARBALL) return process.env.MONGOSHAPE_RELEASE_TARBALL
   const tarball = "mongoshape.tgz"
   execFileSync("pnpm", ["pack", "--out", join(directory, tarball)], {
     cwd: join(import.meta.dirname, ".."),
@@ -50,14 +83,21 @@ export async function installConsumer(directory, tarballPath) {
   const cwd = join(directory, "app")
   await mkdir(cwd)
   await cp(join(import.meta.dirname, "consumer"), cwd, { recursive: true })
+  await writeConsumerConfig(cwd)
   const manifest = join(cwd, "package.json")
   const nodeMajor = process.versions.node.split(".")[0]
   const packageJson = {
     name: "mongoshape-consumer-check",
     private: true,
     type: "module",
-    dependencies: { mongodb: "^8.0.0", mongoshape: `file:${tarballPath}` },
-    devDependencies: { typescript: "5.9.3", "@types/node": `^${nodeMajor}.0.0` },
+    dependencies: {
+      mongodb: process.env.MONGOSHAPE_DRIVER_VERSION ?? "8.0.0",
+      mongoshape: `file:${tarballPath}`,
+    },
+    devDependencies: {
+      typescript: process.env.MONGOSHAPE_TYPESCRIPT_VERSION ?? "5.9.3",
+      "@types/node": process.env.MONGOSHAPE_NODE_TYPES_VERSION ?? `^${nodeMajor}.0.0`,
+    },
   }
   await writeFile(manifest, JSON.stringify(packageJson))
   // This fresh application has no lockfile, including when running under CI.
@@ -67,7 +107,12 @@ export async function installConsumer(directory, tarballPath) {
   return {
     ...consumer,
     runLookup() {
-      compileConsumer(cwd, consumer.appRequire, true)
+      compileConsumer(cwd)
+      runConsumer(cwd, "lookup")
+    },
+    runPaidOrders() {
+      compileConsumer(cwd)
+      runConsumer(cwd, "paid-orders")
     },
   }
 }
@@ -76,15 +121,17 @@ export async function installExistingShop(directory, databaseName, tarballPath) 
   const cwd = join(directory, "existing-shop")
   await mkdir(cwd)
   await cp(join(import.meta.dirname, "consumer"), cwd, { recursive: true })
+  await writeConsumerConfig(cwd)
   const manifest = join(cwd, "package.json")
   const packageJson = {
     name: "mongoshape-existing-shop",
     private: true,
     type: "module",
-    dependencies: { mongodb: "8.0.0" },
+    dependencies: { mongodb: process.env.MONGOSHAPE_DRIVER_VERSION ?? "8.0.0" },
     devDependencies: {
-      typescript: "5.9.3",
-      "@types/node": `^${process.versions.node.split(".")[0]}.0.0`,
+      typescript: process.env.MONGOSHAPE_TYPESCRIPT_VERSION ?? "5.9.3",
+      "@types/node":
+        process.env.MONGOSHAPE_NODE_TYPES_VERSION ?? `^${process.versions.node.split(".")[0]}.0.0`,
     },
   }
   await writeFile(manifest, JSON.stringify(packageJson))
@@ -119,7 +166,11 @@ export async function installExistingShop(directory, databaseName, tarballPath) 
       appDriverPath,
       packageDriverPath,
       runLookup() {
-        compileConsumer(cwd, consumer.appRequire, false)
+        compileConsumer(cwd)
+      },
+      runPaidOrders() {
+        compileConsumer(cwd)
+        runConsumer(cwd, "paid-orders")
       },
     }
   } catch (error) {
