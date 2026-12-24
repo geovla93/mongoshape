@@ -188,17 +188,27 @@ type ValidProjectValue<S extends FieldShape, K, V> = V extends 0 | 1
         ? never
         : V
     : never
-type ProjectionArg<S extends FieldShape, A> = A extends object
+type ProjectionArg<S extends FieldShape, A> = false extends (
+  S extends unknown ? ProjectionAlternativeValid<S, A> : never
+)
+  ? never
+  : unknown
+type ProjectionAlternativeValid<S extends FieldShape, A> = A extends object
   ? string extends keyof A
-    ? never
-    : keyof A extends never
-      ? never
-      : IsUnion<A> extends true
-        ? ProjectionArgBranch<S, A>
-        : OptionalProjectKeys<A> extends never
-          ? ProjectionArgBranch<S, A>
-          : never
-  : never
+    ? false
+    : OptionalProjectKeys<A> extends never
+      ? keyof ActiveProjection<A> extends never
+        ? false
+        : A extends ProjectionArgBranch<S, ActiveProjection<A>>
+          ? true
+          : false
+      : false
+  : false
+// Inferred alternatives can include optional never keys for paths in another branch.
+// Real optional selections are rejected before computing a branch's mode or output.
+type ActiveProjection<A> = {
+  [K in keyof A as {} extends Pick<A, K> ? never : K]: A[K]
+}
 type ProjectionArgBranch<S extends FieldShape, A> =
   ProjectAliasCollisions<S, A> extends never
     ? ProjectOverlapKeys<A> extends never
@@ -214,11 +224,7 @@ type ProjectionArgBranch<S extends FieldShape, A> =
       : never
     : never
 type OptionalProjectKeys<A> = {
-  [K in keyof A]-?: {} extends Pick<A, K>
-    ? Exclude<A[K], undefined> extends never
-      ? never
-      : K
-    : never
+  [K in keyof A]-?: {} extends Pick<A, K> ? (Required<A>[K] extends never ? never : K) : never
 }[keyof A]
 type ProjectOverlapKeys<A> = {
   [K in keyof A & string]:
@@ -274,17 +280,13 @@ type NestedProjectField<F, A, Include extends boolean> =
       : never
     : never
 type RootIdKeys<S extends FieldShape, Root extends boolean> = Root extends true ? RootKey<S> : never
-type HasInclusion<S extends FieldShape, A, Root extends boolean = true> = 1 extends A[Exclude<
+type HasInclusion<S extends FieldShape, A, Root extends boolean = true> = 0 extends A[Exclude<
   keyof A,
   RootIdKeys<S, Root>
 >]
-  ? true
-  : [Extract<A[keyof A], PipelineRef<S>>] extends [never]
-    ? [Exclude<keyof A, RootIdKeys<S, Root>>] extends [never]
-      ? 1 extends A[Extract<keyof A, RootIdKeys<S, Root>>]
-        ? true
-        : false
-      : false
+  ? false
+  : Extract<A[keyof A], 1 | PipelineRef<S>> extends never
+    ? false
     : true
 type AliasKeys<S extends FieldShape, A> = {
   [K in keyof A & string]: K extends "_id" ? never : A[K] extends PipelineRef<S> ? K : never
@@ -346,7 +348,7 @@ type PipelineProjectFields<S extends FieldShape, A, Root extends boolean> = Simp
 >
 type PipelineProjectShape<S extends FieldShape, A, Root extends boolean = true> = A extends unknown
   ? S extends unknown
-    ? PipelineProjectFields<S, A, Root>
+    ? PipelineProjectFields<S, ActiveProjection<A>, Root>
     : never
   : never
 type SumField<F> = F extends { readonly kind: "decimal128" }
@@ -433,7 +435,6 @@ export interface AggregateQuery<S extends FieldShape> extends AsyncIterable<Aggr
     specification: A & NoInfer<ProjectionArg<S, A>>,
   ): AggregateQuery<PipelineProjectShape<S, A>>
 }
-type IsUnion<T, C = T> = T extends C ? ([C] extends [T] ? false : true) : never
 type FieldConditionValid<F, V> = F extends FieldDefinition
   ? [V] extends [FieldFilterValue<F>]
     ? true

@@ -2142,3 +2142,35 @@ const completeGroupExact: Equal<
   Decimal128 | number
 > = true
 void completeGroupExact
+
+const idColumns = (only: boolean) => (only ? ({ id: 1 } as const) : ({ id: 1, amount: 1 } as const))
+const idChoice = projectionDb.aggregate().project(idColumns(chooseAlias))
+const idChoiceRows = await idChoice.toArray()
+const idChoiceExact: Equal<
+  typeof idChoiceRows,
+  ({ id: ObjectId } | { id: ObjectId; amount: number })[]
+> = true
+// @ts-expect-error ID-only rows omit amount.
+void idChoiceRows[0]!.amount
+// @ts-expect-error No amount on the ID-only branch.
+idChoice.sort({ amount: 1 })
+declare const overlappingChoice: { amount: 1 } | { amount: 1; id: 0 | 1 }
+// @ts-expect-error The larger alternative can drop the root ID.
+projectionDb.aggregate().project(overlappingChoice)
+declare const safeChoice: { amount: 1 } | { amount: 1; id: 0 }
+void projectionDb.aggregate().project(safeChoice)
+
+const mixedKey = conditionalSums.aggregate().group({ _id: sumRef })
+// @ts-expect-error The key can be Decimal128.
+mixedKey.match({ _id: 5 })
+const summedKeys = mixedKey.group({ _id: null, total: { $sum: "$_id" } })
+const keysTotal = (await summedKeys.toArray())[0]!.total
+const keysExact: Equal<typeof keysTotal, number | Decimal128> = true
+// @ts-expect-error Decimal128 has no toFixed.
+keysTotal.toFixed(2)
+const mixedSource = conditionalSums
+  .aggregate()
+  .project({ id: 0, v: choosePrice ? "$maybePrice" : "$amount" })
+// @ts-expect-error One possible decimal source is nullable.
+mixedSource.group({ _id: null, total: { $sum: "$v" } })
+void [idChoiceExact, keysExact]
