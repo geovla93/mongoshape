@@ -440,7 +440,9 @@ On insert, `tags` preserves omission, `null`, `[]` and values such as `[null, "s
 
 Use the pnpm version pinned in `package.json` and run `pnpm install --frozen-lockfile` in the checkout. Use `pnpm typecheck` to check the source without emitting files. `pnpm build` runs that check and bundles the ESM entry point and declarations with tsdown. MongoDB stays external so the application supplies the driver.
 
-Run `pnpm check` to lint, check formatting and typecheck without changing files. To run the checks separately, use `pnpm lint` for Oxlint and `pnpm format:check` for Oxfmt. Lint warnings fail the check. To apply automatic fixes, run `pnpm lint:fix` followed by `pnpm format`.
+Run `pnpm run typecheck:consumer` to compile the existing consumer fixtures against the checkout's source with NodeNext and bundler resolution. After installing dependencies, this check requires no build or database and emits no files.
+
+Run `pnpm check` to lint, check formatting and run both the source and consumer typechecks without changing files. To run the checks separately, use `pnpm lint` for Oxlint and `pnpm format:check` for Oxfmt. Lint warnings fail the check. To apply automatic fixes, run `pnpm lint:fix` followed by `pnpm format`.
 
 Run the Vitest suite with `MONGODB_URI` pointing to an isolated MongoDB replica set.
 
@@ -448,7 +450,7 @@ Run the Vitest suite with `MONGODB_URI` pointing to an isolated MongoDB replica 
 MONGODB_URI='mongodb://127.0.0.1:27017/?replicaSet=rs0' pnpm test
 ```
 
-Vitest builds one tarball and installs the same file in a fresh application and a driver-only shop. The fresh application and shop compile the strict consumer fixtures and run the paid-order report and BSON round trips with their own driver. The shop runs the same direct driver checks before and after installation, then the suite exercises typed lookups and reports against an isolated database. The suite removes its temporary databases and application after each run.
+Vitest builds one tarball and installs the same file in a fresh application and a driver-only shop to verify the bundled declarations, peer-driver identity and runtime behavior. The fresh application and shop compile the strict consumer fixtures and run the paid-order report and BSON round trips with their own driver. The shop runs the same direct driver checks before and after installation, then the suite exercises typed lookups and reports against an isolated database. The suite removes its temporary databases and application after each run.
 
 ## Release matrix
 
