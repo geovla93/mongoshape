@@ -119,7 +119,9 @@ export type UpdateGuardsValid<S extends FieldShape, F, U> = [UpdateGuardErrors<S
   never,
 ]
   ? unknown
-  : { readonly __mongoshape_nested_update_guard__: UpdateGuardErrors<S, F, U> }
+  : [Extract<UpdateGuardErrors<S, F, U>, string>] extends [never]
+    ? "Invalid nested update condition"
+    : Extract<UpdateGuardErrors<S, F, U>, string>
 
 function collectUnconditionalParentGuards(
   mappedFilter: Record<string, unknown>,

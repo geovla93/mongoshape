@@ -264,6 +264,8 @@ it("diagnoses missing parent guards on saved and returned nested updates", async
     for (const { message } of diagnostics.slice(0, 2)) {
       expect(message).toContain("Update path 'shipping.postalCode'")
       expect(message).toContain("condition on 'shipping'")
+      expect(message).not.toContain("__mongoshape_nested_update_guard__")
+      expect(message).not.toMatch(/Property .+ is missing/)
     }
     expect(diagnostics[2].message).toContain("Update path 'shipping.details.label'")
     expect(diagnostics[2].message).toContain("condition on 'shipping.details'")
