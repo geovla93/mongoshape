@@ -2,15 +2,15 @@
 
 > Run the drift check first. Follow the steps in order, including each verification. Stop and report a blocker under the conditions below. Update only row 007 of `plans/README.md` unless the reviewer owns the index.
 >
-> `git diff --stat b5109ad..HEAD -- test/installed-app.mjs test/lookup.test.mjs plans/README.md`
+> `git diff --stat 16ca171..HEAD -- test/installed-app.mjs test/lookup.test.mjs plans/README.md`
 >
-> Also run `git status --short`. Compare the excerpts below with the live symbols if files changed. Account for adjacent changes from completed plans and preserve existing work. The index was created after the audit commit.
+> Also run `git status --short`. Compare the excerpts below with the live symbols if files changed. Preserve existing work. The field map tests added in plan 005 shifted the installed application tests by 97 lines.
 
 ## Status
 
 | Priority | Effort | Fix risk | Category | Depends on | Planned at |
 |---|---|---|---|---|---|
-| P2 | S | LOW | perf | None | `b5109ad` · 2026-12-24 |
+| P2 | S | LOW | perf | None | `16ca171` · 2026-12-24 |
 
 ## Why this matters
 
@@ -18,7 +18,7 @@ The release matrix starts 16 consumer rows and 20 full rows including the two mi
 
 ## Current state
 
-`test/release-matrix.mjs:26–52,186–194` defines the rows. Only the consumer rows use a test name filter. `test/lookup.test.mjs:53–61` always calls `shopApp.runLookup()`, which only compiles. The full suite calls `app.runLookup()` at line 1690. Every row reaches this code at lines 1714–1716.
+`test/release-matrix.mjs:8–16,26–52,186–194` defines the rows. Only the consumer rows use a test name filter. `test/lookup.test.mjs:53–61` always calls `shopApp.runLookup()`, which only compiles. The full suite calls `app.runLookup()` at line 1787. Every row reaches this code at lines 1811–1813.
 
 ~~~js
 app.runPaidOrders()
@@ -39,7 +39,7 @@ runPaidOrders() {
 },
 ~~~
 
-The shop repeats this work at lines 168–174. `test/consumer/tsconfig.json:13` includes all top-level TypeScript fixtures in one project. `test/installed-app.mjs:59–69` invokes the local compiler, then runs the emitted entry points under the active Node. `README.md:451–459` requires testing two distinct installed applications with the same package bytes.
+The shop repeats this work at lines 168–174. `test/consumer/tsconfig.json:13` includes all top-level TypeScript fixtures in one project. `test/installed-app.mjs:59–69` invokes the local compiler, then runs the emitted entry points under the active Node. `README.md:443–459` distinguishes the source-only consumer check from testing two installed applications with the same package bytes. The local `typecheck:consumer` command emits no JavaScript and is separate from the 128 full compilations counted here.
 
 Keep one consumer object per installation and preserve the existing compiler command, error propagation, environment and Node selection. Follow `test/installed-app.mjs:65,69`.
 
@@ -61,6 +61,7 @@ Run from the repository root with Node 26.15.1 or a compatible supported version
 |---|---|---|
 | Prepare a fresh checkout if needed | `pnpm install --frozen-lockfile` | Exit 0, lockfile unchanged |
 | Source types | `pnpm typecheck` | No diagnostics |
+| Consumer contracts | `pnpm run typecheck:consumer` | Both NodeNext and bundler pass without emitting files |
 | Lint and style | `pnpm lint && pnpm format:check` | No warnings or format differences |
 | Combined checks | `pnpm check` | Exit 0 |
 | Package | `pnpm build` | Exit 0, `dist/index.js` and `dist/index.d.ts` produced |
@@ -88,7 +89,7 @@ Temporarily put `console.info("[fixture-compile]", cwd.endsWith("existing-shop")
 
 Create a private factory in `test/installed-app.mjs` that closes over one `cwd` and a local `compiled` boolean. Return a synchronous function that calls `compileConsumer(cwd)` on first use and sets the boolean only after successful return. Do not cache failures. Allocate a separate closure inside each of `installConsumer` and `installExistingShop` after its final installation succeeded. Replace the two direct compiler calls per returned object with the corresponding closure. Keep each `runConsumer` invocation unconditional. Retain the shop’s early compile in `beforeAll` and all cleanup paths.
 
-Keep the temporary diagnostic source probes in `test/lookup.test.mjs:151–155,229–232,238–259` independent. They use their own compiler programs and remove their temporary files. Do not cache those programs.
+Keep the temporary diagnostic source probes in `test/lookup.test.mjs:151–163,220–232,238–277` independent. They use their own compiler programs and remove their temporary files. Do not cache those programs.
 
 **Verify** Rerun the same paid-order-only command and `pnpm test`. Each must now print exactly one app marker and one shop marker and exit 0. Check `pnpm exec vitest run test/lookup.test.mjs -t 'compiles the strict TypeScript fixtures'` as a separate run. It must compile a fresh app and run its lookup.
 
@@ -100,7 +101,7 @@ Add a per-consumer count of successful full-project compilations to the same clo
 
 ## Test plan
 
-Exercise the filtered paid-order case, a lookup-only run and the full suite in separate processes. Check both installations independently. Do not add a timed assertion. If the release environment described in `README.md:459–472` is already available, set `MONGOSHAPE_RELEASE_RESULTS` to a fresh temporary path outside the worktree and run `node test/release-matrix.mjs --all`. Expect 36 checked rows and zero failures. A full matrix is a release check. Document if only the local tests ran.
+Exercise the filtered paid-order case, a lookup-only run and the full suite in separate processes. Check both installations independently. Do not add a timed assertion. If the release environment described in `README.md:459–474` is already available, set `MONGOSHAPE_RELEASE_RESULTS` to a fresh temporary path outside the worktree and run `node test/release-matrix.mjs --all`. Expect 36 checked rows and zero failures. A full matrix is a release check. Document if only the local tests ran.
 
 ## Done criteria
 

@@ -2,15 +2,15 @@
 
 > Run the drift check first. Follow the steps in order, including each verification. Stop and report a blocker under the conditions below. Update only row 003 of `plans/README.md` unless the reviewer owns the index.
 >
-> `git diff --stat b5109ad..HEAD -- src/collection/aggregate.ts test/consumer/types.ts plans/README.md`
+> `git diff --stat 150a2de..HEAD -- src/collection/aggregate.ts test/consumer/types.ts plans/README.md`
 >
-> Also run `git status --short`. Compare the excerpts below with the live symbols if files changed. Account for adjacent changes from completed plans and preserve existing work. The index was created after the audit commit.
+> Also run `git status --short`. Compare the excerpts below with the live symbols if files changed. Account for adjacent changes from completed plans and preserve existing work. The baseline includes plans 001 and 002.
 
 ## Status
 
 | Priority | Effort | Fix risk | Category | Depends on | Planned at |
 |---|---|---|---|---|---|
-| P1 | M | MED | bug | [001](001-consumer-typecheck.md), [002](002-projection-id-flags.md) | `b5109ad` · 2026-12-24 |
+| P1 | M | MED | bug | [001](001-consumer-typecheck.md), [002](002-projection-id-flags.md) | `150a2de` · 2026-12-24 |
 
 ## Why this matters
 
@@ -18,7 +18,7 @@ When a single projection property chooses between a required string and an optio
 
 ## Current state
 
-`GLOSSARY.md:49–55,97–99` distinguishes a missing optional field from a nullable field and describes an output alias as the name given to a copy. `README.md:252` says missing or null parents omit copied leaves. `src/collection/aggregate.ts:995–1009` already calculates the concrete runtime flags correctly.
+`GLOSSARY.md:49–55,97–99` distinguishes a missing optional field from a nullable field and describes an output alias as the name given to a copy. `README.md:252` says missing or null parents omit copied leaves. `src/collection/aggregate.ts:1003–1017` already calculates the concrete runtime flags correctly.
 
 ~~~ts
 const optional =
@@ -26,7 +26,7 @@ const optional =
   resolved.parents.some((parent) => parent.isOptional || parent.isNullable)
 ~~~
 
-`AliasFieldFor` (lines 357–378) distributes over references. `PipelineProjectShape` at lines 391–398 puts the resulting union in one field slot.
+`AliasFieldFor` (lines 365–386) distributes over references. `PipelineProjectShape` at lines 399–406 puts the resulting union in one field slot.
 
 ~~~ts
 type PipelineProjectShape<S extends FieldShape, A, Root extends boolean = true> = A extends unknown
@@ -39,7 +39,7 @@ type PipelineProjectShape<S extends FieldShape, A, Root extends boolean = true> 
   : never
 ~~~
 
-`src/field-model.ts:162–190` tests `IsOptional<S[K]> extends true` and `IsNullable<F> extends true`. Mixed flags produce `boolean`, which fails both tests. `AllBranchFilter` in `src/collection/aggregate.ts:481–482` checks alternatives only when the shape itself is a union. The test at `test/consumer/types.ts:1662–1668` already covers two whole projection objects. The case here has a choice inside one property.
+`src/field-model.ts:162–190` tests `IsOptional<S[K]> extends true` and `IsNullable<F> extends true`. Mixed flags produce `boolean`, which fails both tests. `AllBranchFilter` in `src/collection/aggregate.ts:489–490` checks alternatives only when the shape itself is a union. The test at `test/consumer/types.ts:1662–1668` already covers two whole projection objects. The case here has a choice inside one property.
 
 Use the exported API from `"mongoshape"` in compile-only consumer fixtures. Keep the existing strict options, including `exactOptionalPropertyTypes` and `noUncheckedIndexedAccess`. Follow `test/consumer/types.ts:463–466` for exact types.
 
@@ -80,7 +80,7 @@ Use the assigned worktree. If branching is requested, use `advisor/003-condition
 
 ### 1. Prove each missing guarantee
 
-Add a compile-only block in `test/consumer/types.ts` near the copied leaf cases at lines 1831–1838. Bind a new definition to the existing `nativeDb` with `id: objectId("_id")`, `customerId: string("customer_id")`, `nickname: string().optional()`, `note: string().nullable()`, `amount: number()` and `shipping: object({ city: string() }).nullable().optional()`.
+Add a compile-only block in `test/consumer/types.ts` near the copied leaf cases at lines 1872–1879. Bind a new definition to the existing `nativeDb` with `id: objectId("_id")`, `customerId: string("customer_id")`, `nickname: string().optional()`, `note: string().nullable()`, `amount: number()` and `shipping: object({ city: string() }).nullable().optional()`.
 
 Use an unresolved `declare const chooseAlias: boolean`. Build separate projections with `id: 0` and `label: chooseAlias ? "$customerId" : "$nickname"`, then repeat with `"$note"` and `"$shipping.city"` as the second reference. Require the respective label access types `string | undefined`, `string | null` and `string | undefined`. Put negative assertions on unguarded string operations inside a loop so an unchecked array index cannot cause the error. For `"$customerId"` versus `"$amount"` reject `match({ label: 5 })` but permit `sort({ label: 1 })`.
 
@@ -104,7 +104,7 @@ Add a second copy, `project({ renamed: "$label" })`, to the optional case. Check
 
 ## Test plan
 
-Mirror `test/consumer/types.ts:1649–1668,1698–1733,1831–1838`. Check presence with `"label" in row` for the optional case and explicit null narrowing for the nullable case. Use an exact check on the property and a negative assertion on a required-string assignment. The real database test at `test/lookup.test.mjs:5603–5665` exercises an absent parent, a null parent, a present copy and the original stored names. Keep those runtime assertions intact.
+Mirror `test/consumer/types.ts:1649–1668,1698–1733,1872–1879`. Check presence with `"label" in row` for the optional case and explicit null narrowing for the nullable case. Use an exact check on the property and a negative assertion on a required-string assignment. The real database test at `test/lookup.test.mjs:5603–5665` exercises an absent parent, a null parent, a present copy and the original stored names. Keep those runtime assertions intact.
 
 ## Done criteria
 

@@ -2,15 +2,15 @@
 
 > Run the drift check first. Follow the steps in order, including each verification. Stop and report a blocker under the conditions below. Update only row 004 of `plans/README.md` unless the reviewer owns the index.
 >
-> `git diff --stat b5109ad..HEAD -- src/collection/aggregate.ts test/consumer/types.ts plans/README.md`
+> `git diff --stat 97f6803..HEAD -- src/collection/aggregate.ts test/consumer/types.ts plans/README.md`
 >
-> Also run `git status --short`. Compare the excerpts below with the live symbols if files changed. Account for adjacent changes from completed plans and preserve existing work. The index was created after the audit commit.
+> Also run `git status --short`. Compare the excerpts below with the live symbols if files changed. Account for adjacent changes from completed plans and preserve existing work. The baseline includes plans 001 through 003.
 
 ## Status
 
 | Priority | Effort | Fix risk | Category | Depends on | Planned at |
 |---|---|---|---|---|---|
-| P1 | M | MED | bug | [001](001-consumer-typecheck.md), [003](003-conditional-aliases.md) | `b5109ad` · 2026-12-24 |
+| P1 | M | MED | bug | [001](001-consumer-typecheck.md), [003](003-conditional-aliases.md) | `97f6803` · 2026-12-24 |
 
 ## Why this matters
 
@@ -18,7 +18,7 @@ A report choosing between a number field and a Decimal128 field in a single `$su
 
 ## Current state
 
-An accumulator combines documents in a group (`GLOSSARY.md:93–95`). `README.md:229` permits optional number sources and requires a Decimal128 field and its parents to be present and non-nullable. `src/collection/aggregate.ts:399–405` handles an entire set of references with one check.
+An accumulator combines documents in a group (`GLOSSARY.md:93–95`). `README.md:229` permits optional number sources and requires a Decimal128 field and its parents to be present and non-nullable. `src/collection/aggregate.ts:427–433` handles an entire set of references with one check.
 
 ~~~ts
 type AccumulatorField<S extends FieldShape, E> = E extends { readonly $count: Record<never, never> }
@@ -30,14 +30,14 @@ type AccumulatorField<S extends FieldShape, E> = E extends { readonly $count: Re
     : never
 ~~~
 
-`FieldAtPath` distributes over paths at `src/collection/field-path.ts:14–27`. When the result includes a number field the entire union fails the decimal test. The runtime has already chosen a single source. At `src/collection/aggregate.ts:720,744–745` it constructs the correct descriptor.
+`FieldAtPath` distributes over paths at `src/collection/field-path.ts:14–27`. When the result includes a number field the entire union fails the decimal test. The runtime has already chosen a single source. At `src/collection/aggregate.ts:750,774–775` it constructs the correct descriptor.
 
 ~~~ts
 defineOwn(mapped, name, { $sum: `$${resolved.storedPath}` })
 defineOwn(output, name, new Field(decimal ? "decimal128" : "number", undefined))
 ~~~
 
-`GroupShape` at lines 423–431 distributes over incoming shapes and whole group arguments. `SumPath`, `DecimalPathAllowed` and `ValidAccumulator` (lines 122–152,432–442) constrain valid sources. The prerequisite on conditional aliases adds a local helper for keeping alternative field descriptors in distinct shapes. Look for its use in `PipelineProjectShape`. Its expected contract is to expand nominated union-valued slots independently while leaving singleton fields alone.
+`GroupShape` at lines 451–459 distributes over incoming shapes and whole group arguments. `SumPath`, `DecimalPathAllowed` and `ValidAccumulator` (lines 122–152,460–470) constrain valid sources. Plan 003 added `ProjectShapeWithAliases` at lines 399–415. `PipelineProjectShape` uses it at line 423 to expand nominated union-valued slots independently while leaving singleton fields alone. `AggregateRow` at line 472 distributes over the resulting shapes.
 
 Use the exported API from `"mongoshape"` in compile-only consumer fixtures. Keep the existing strict options, including `exactOptionalPropertyTypes` and `noUncheckedIndexedAccess`. Follow `test/consumer/types.ts:463–466` for exact types.
 

@@ -2,15 +2,15 @@
 
 > Run the drift check first. Follow the steps in order, including each verification. Stop and report a blocker under the conditions below. Update only row 008 of `plans/README.md` unless the reviewer owns the index.
 >
-> `git diff --stat b5109ad..HEAD -- src/collection/aggregate.ts test/consumer/types.ts test/lookup.test.mjs plans/README.md`
+> `git diff --stat 16ca171..HEAD -- src/collection/aggregate.ts test/consumer/types.ts test/lookup.test.mjs plans/README.md`
 >
-> Also run `git status --short`. Compare the excerpts below with the live symbols if files changed. Account for adjacent changes from completed plans and preserve existing work. The index was created after the audit commit.
+> Also run `git status --short`. Compare the excerpts below with the live symbols if files changed. Preserve existing work. The baseline includes the single-flag check and conditional output types from plans 002–004.
 
 ## Status
 
 | Priority | Effort | Fix risk | Category | Depends on | Planned at |
 |---|---|---|---|---|---|
-| P2 | S | MED | bug | [001](001-consumer-typecheck.md), [002](002-projection-id-flags.md) | `b5109ad` · 2026-12-24 |
+| P2 | S | MED | bug | [001](001-consumer-typecheck.md), [002](002-projection-id-flags.md) | `16ca171` · 2026-12-24 |
 
 ## Why this matters
 
@@ -26,7 +26,7 @@ const idKey = Object.entries(fields).find(
 )?.[0]
 ~~~
 
-`src/collection/aggregate.ts:873–875,937–946` resolves the root correctly but then rejects any literal `_id` selection on a differently named root.
+`src/collection/aggregate.ts:909–922,963–982` resolves the root correctly and checks mixed modes, then rejects any literal `_id` selection on a differently named root. With a driver double, the direct read mapped to `{ _id: 0, legacy: 1 }`. Both the initial pipeline selection and a selection after dropping `id` threw at `project._id`.
 
 ~~~ts
 if (Object.hasOwn(selected, "_id") && idKey !== "_id") {
@@ -37,15 +37,15 @@ if (Object.hasOwn(selected, "_id") && idKey !== "_id") {
     "stored field name",
 ~~~
 
-The type-level `ProjectHasMixedModes` at lines 267–272 and the ID-only part of `HasInclusion` at line 320 give the spelling `"_id"` special treatment alongside `RootKey<S>`.
+The type-level `ProjectHasMixedModes` at lines 275–280 exempts the spelling `"_id"` alongside `RootKey<S>`. Both consumer compiler modes accept a mixed projection in either direction. The ID-only fallback in `HasInclusion` at lines 319–333 repeats the spelling check after restricting keys to the actual root.
 
 ~~~ts
 Extract<A[Exclude<keyof A, RootKey<S> | "_id">], 0> extends never
 ~~~
 
-Existing coverage at `test/consumer/types.ts:1633–1645` and `test/lookup.test.mjs:5511–5546` handles a missing application `_id` and a true root `_id`. Neither case declares a separate ordinary application `_id`.
+Existing coverage at `test/consumer/types.ts:1633–1645` and `test/lookup.test.mjs:5591–5648` handles a missing application `_id` and a true root `_id`. Neither case declares a separate ordinary application `_id`. The current `ProjectionArgBranch` at `src/collection/aggregate.ts:247–260` calls `HasAmbiguousProjectFlag` after the mode check. Preserve that check and the complete projection alternatives at `test/consumer/types.ts:1757–1797`.
 
-Use the existing `Equal` type in `test/consumer/types.ts:463–466` with `Awaited<typeof rows>` assertions and paired `@ts-expect-error` calls. Keep the public `mongoshape` import. Use the installed `api`, suite database `first` and command spies for Vitest. Follow `test/lookup.test.mjs:5553–5557`.
+Use the existing `Equal` type in `test/consumer/types.ts:463–466` with `Awaited<typeof rows>` assertions and paired `@ts-expect-error` calls. Keep the public `mongoshape` import. Use the installed `api`, suite database `first` and command spies for Vitest. Follow `test/lookup.test.mjs:5650–5654`.
 
 ~~~js
 const aggregate = vi.spyOn(api.Collection.prototype, "aggregate")
@@ -91,11 +91,11 @@ In `test/lookup.test.mjs` add “projects a declared legacy _id field” beside 
 
 ### 2. Make mode checks follow the actual root
 
-Create a matching definition using `nativeDb` in `test/consumer/types.ts`. Assert `{ _id: string }[]` for dropping `id` and including `_id`, `{ id: ObjectId, _id: string }[]` for selecting only `_id` with normal root retention and `{ id: ObjectId, amount: number }[]` for excluding `_id` alone. Add negative assertions on `{ _id: 0, amount: 1 }` and on an attempted new alias `{ _id: "$amount" }`.
+Create a matching definition using `nativeDb` in `test/consumer/types.ts`. Assert `{ _id: string }[]` for dropping `id` and including `_id`, `{ id: ObjectId, _id: string }[]` for selecting only `_id` with normal root retention and `{ id: ObjectId, amount: number }[]` for excluding `_id` alone. Add negative assertions on `{ _id: 0, amount: 1 }`, `{ _id: 1, amount: 0 }` and a second stage `.project({ id: 0 }).project({ _id: 0, amount: 1 })`. Also reject an attempted new alias `{ _id: "$amount" }` and the ambiguous flag `{ _id: zeroOrOne }` using the existing declaration at line 148.
 
-In `aggregate.ts` use the actual `RootKey<S>` in both ordinary-key exclusions of `ProjectHasMixedModes`. In the root-only fallback of `HasInclusion` use the applicable root-key helper. Keep nested projections rootless. Preserve the literal reserved-name checks on copy aliases in `ValidProjectValue` and runtime expression handling.
+In `aggregate.ts` use the actual `RootKey<S>` in both ordinary-key exclusions of `ProjectHasMixedModes`. In the root-only fallback of `HasInclusion` use `RootIdKeys<S, Root>`. Keep nested projections rootless. Preserve the literal reserved-name checks on copy aliases in `ValidProjectValue`, `AliasKeys` and runtime expression handling.
 
-**Verify** Before the type change `pnpm exec tsc -p tsconfig.consumer.json --pretty false` must report TS2578 for the mixed-mode directive. After it, `pnpm run typecheck:consumer` must exit 0.
+**Verify** Before the type change `pnpm exec tsc -p tsconfig.consumer.json --pretty false` must report TS2578 for the three mixed-mode directives only. After it, `pnpm run typecheck:consumer` must exit 0.
 
 ### 3. Permit flags on an explicitly declared field
 
@@ -107,7 +107,7 @@ Extend the test to cover `project({ id: 0 }).project({ _id: 1 })`, exclusion, a 
 
 ## Test plan
 
-Cover the three separate meanings of `_id` using a true root, an ordinary mapped application field and an undeclared stored spelling. Include the exact result shape and driver projection. Test alias reservation separately from numeric flags. Use `test/lookup.test.mjs:5494–5579` to retain the group's own `_id` and the nested ID regression checks.
+Cover the three separate meanings of `_id` using a true root, an ordinary mapped application field and an undeclared stored spelling. Include the exact result shape and driver projection. Test alias reservation separately from numeric flags. Use `test/lookup.test.mjs:5591–5676` to retain the group's own `_id` and the nested ID regression checks.
 
 ## Done criteria
 

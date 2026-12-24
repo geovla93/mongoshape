@@ -2,15 +2,15 @@
 
 > Run the drift check first. Follow the steps in order, including each verification. Stop and report a blocker under the conditions below. Update only row 009 of `plans/README.md` unless the reviewer owns the index.
 >
-> `git diff --stat b5109ad..HEAD -- README.md test/consumer/arguments.ts plans/README.md`
+> `git diff --stat 16ca171..HEAD -- README.md test/consumer/arguments.ts plans/README.md`
 >
-> Also run `git status --short`. Compare the excerpts below with the live symbols if files changed. Account for adjacent changes from completed plans and preserve existing work. The index was created after the audit commit.
+> Also run `git status --short`. Compare the excerpts below with the live symbols if files changed. Preserve existing work, including the consumer typecheck instructions that follow the array example.
 
 ## Status
 
 | Priority | Effort | Fix risk | Category | Depends on | Planned at |
 |---|---|---|---|---|---|
-| P3 | S | LOW | docs | [001](001-consumer-typecheck.md) | `b5109ad` · 2026-12-24 |
+| P3 | S | LOW | docs | [001](001-consumer-typecheck.md) | `16ca171` · 2026-12-24 |
 
 ## Why this matters
 
@@ -34,7 +34,9 @@ expressions.push({ $expr: { $eq: [{ $type: `$${stored}` }, "null"] } })
 operators.push(["$elemMatch", { $eq: validated }])
 ~~~
 
-`test/lookup.test.mjs:1327–1354,1369–1427` covers five rows. Their tags are missing, `null`, `[]`, `[null]` and `["sale"]` respectively. Only the second row has an explicit null note. The first, third and fourth omit it. The fifth has a string. `test/consumer/arguments.ts:70–84` already binds `nestedBound` with compatible fields.
+`README.md:437–445` goes straight from array storage to build instructions. The mention of `$hasValue` at line 270 concerns update guards. The read examples still lack the distinctions tested in `test/lookup.test.mjs:1424–1451,1466–1524`. The five rows have missing tags, `null`, `[]`, `[null]` and `["sale"]` respectively. Only the second row has an explicit null note. The first, third and fourth omit it. The fifth has a string.
+
+`test/consumer/arguments.ts:70–84` already binds `nestedBound` with compatible fields. Lines 90 and 331–334 contain five of the six intended calls. In-memory consumer checks in both module modes accepted the missing `$exists: false` example and rejected a direct `{ tags: null }` comparison.
 
 Use the existing public imports and `nestedBound` in the fixture, matching `test/consumer/arguments.ts:91–98`.
 
@@ -87,7 +89,7 @@ Use a short lookup table showing that `note: null` matches missing and explicit 
 
 ### 3. Verify all documented outcomes
 
-Check the five tag cases against the assertions at `test/lookup.test.mjs:1386–1409` and the note cases at lines 1412–1418. Mention that the element must be nullable for `$contains: null`. Use a short cross-reference from the array section if the guide is separated from it.
+Check the five tag cases against the assertions at `test/lookup.test.mjs:1483–1507`, the note cases at lines 1509–1515 and the three present, non-null addresses at line 1466. Mention that the element must be nullable for `$contains: null`. Use a short cross-reference from the array section if the guide is separated from it.
 
 **Verify** `pnpm exec vitest run test/lookup.test.mjs -t 'maps nested application paths and distinguishes missing'` must pass. `pnpm check` exits 0. The comparison below must print `6 verified examples`.
 
