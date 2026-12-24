@@ -401,13 +401,22 @@ const orders = collection("orders", {
 })
 ```
 
+The shop starts with these four stored orders.
+
+| Customer | Status | Amount | Shipping |
+| --- | --- | --- | --- |
+| `c2` | `open` | `45` | missing |
+| `c3` | `open` | `30` | postal code `10558` |
+| `c1` | `paid` | `65` | `null` |
+| `c1` | `open` | `"45"` | `null` |
+
 The explicit `null` default applies to new inserts. It does not fill missing shipping on reads or updates. A required nullable shipping declaration also writes `null` when omitted on insert. It rejects a full read of a document with no `shipping_address`. With either declaration, a valid address and explicit `null` survive full reads. The optional declaration accepts missing shipping. Both declarations reject the malformed string amount at `amount`.
 
 Use a projection when the operation needs only fields that are known to be valid. A customer-only projection can list rows for every customer, including duplicate customer IDs, without selecting the malformed amount or any order ID. `distinct("customerId", {})` returns the three customer IDs. A postal-code projection omits its `shipping` key when the stored parent is missing or null, and distinct postal codes include only `"10558"`. Compare mapped reads with a direct driver lookup when checking a migration or stored field mapping.
 
 After confirming payment independently, update only the legacy order's status by ID. The update matches and modifies that order without reading the amount. A direct lookup still shows the stored string. A customer-only typed read succeeds. A full read and an amount-only read fail at `amount`. MongoShape does not coerce or repair the value. Read it directly with stored field names and validate the legacy format when the application must display it.
 
-Aggregation validates only its final output. MongoDB `$sum` ignores a nonnumeric amount, while `$count` still counts that order. The two paid `c1` orders with amounts `65` and "45" therefore report total `65` and count `2`. Filtering that result for totals of at least `100` returns no rows without a validation error. Two numeric paid orders worth `65` and `45` report `110`. A valid aggregate result does not prove that every source amount was valid.
+Verify source amounts against the numeric definition before relying on report totals. Aggregation validates only its final output. MongoDB `$sum` ignores a nonnumeric amount, while `$count` still counts that order. The two paid `c1` orders with amounts `65` and `"45"` therefore report total `65` and count `2`. Filtering that result for totals of at least `100` returns no rows without a validation error. Two numeric paid orders worth `65` and `45` report `110`. A valid aggregate result does not prove that every source amount was valid.
 
 Before relying on unrestricted full reads, check existing source data against the collection definition and make sure every writer keeps it valid. Finding every ID and checking shipping presence cannot establish that amounts are numeric. MongoDB aggregation can skip a string amount and still return a valid total. Keep shipping optional while absence is meaningful. Switch to required nullable shipping only after every order has an address or explicit `null`, and every writer stores that key. Insert defaults alone cannot establish either condition.
 
@@ -425,7 +434,7 @@ const orders = collection("orders", {
 })
 ```
 
-On insert, `tags` preserves omission, `null`, `[]` and values such as `[null, "sale"]`. Every address requires `postalCode`; omitted `country` defaults to `"US"` for that element. Reads map `postal_code` back to `postalCode` and discard undeclared fields recursively.
+On insert, `tags` preserves omission, `null`, `[]` and values such as `[null, "sale"]`. Every address requires `postalCode`. Omitted `country` defaults to `"US"` for that element. Reads map `postal_code` back to `postalCode` and discard undeclared fields recursively.
 
 ## Build and test the package
 

@@ -3,6 +3,8 @@ import { MongoClient, ObjectId } from "mongodb"
 const uri = process.env.MONGODB_URI
 const databaseName = process.env.SHOP_DATABASE
 if (!uri || !databaseName) throw new Error("MONGODB_URI and SHOP_DATABASE are required")
+if (process.argv[2] === "--drop" && !databaseName.startsWith("mongoshape_existing_shop_"))
+  throw new Error("Refusing to drop a database outside the existing shop test prefix")
 const client = new MongoClient(uri)
 await client.connect()
 try {

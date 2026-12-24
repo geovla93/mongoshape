@@ -1,8 +1,41 @@
 import { execFileSync } from "node:child_process"
 import { cp, mkdir, readFile, realpath, writeFile } from "node:fs/promises"
 import { createRequire } from "node:module"
-import { dirname, join } from "node:path"
+import { join } from "node:path"
 import { pathToFileURL } from "node:url"
+
+function installDependencies(cwd) {
+  execFileSync("pnpm", ["install", "--prefer-offline", "--no-frozen-lockfile"], {
+    cwd,
+    stdio: "inherit",
+  })
+}
+
+async function loadInstalledConsumer(cwd, manifest) {
+  const installedManifest = await realpath(join(cwd, "node_modules", "mongoshape", "package.json"))
+  const appRequire = createRequire(manifest)
+  return {
+    api: await import(pathToFileURL(join(cwd, "api.mjs")).href),
+    consumerDirectory: cwd,
+    metadata: JSON.parse(await readFile(installedManifest, "utf8")),
+    installedManifest,
+    appRequire,
+    appDriver: appRequire.resolve("mongodb"),
+    packageDriver: createRequire(installedManifest).resolve("mongodb"),
+  }
+}
+
+async function snapshotDriver(cwd) {
+  const packagePath = await realpath(join(cwd, "node_modules", "mongodb"))
+  const packageJson = JSON.parse(await readFile(join(packagePath, "package.json"), "utf8"))
+  return { packagePath, version: packageJson.version }
+}
+
+function compileConsumer(cwd, appRequire, executeLookup) {
+  const tsc = appRequire.resolve("typescript/bin/tsc")
+  execFileSync(process.execPath, [tsc, "--project", "tsconfig.json"], { cwd, stdio: "inherit" })
+  if (executeLookup) execFileSync(process.execPath, ["dist/lookup.js"], { cwd, stdio: "inherit" })
+}
 
 export async function packConsumer(directory) {
   const tarball = "mongoshape.tgz"
@@ -28,24 +61,13 @@ export async function installConsumer(directory, tarballPath) {
   }
   await writeFile(manifest, JSON.stringify(packageJson))
   // This fresh application has no lockfile, including when running under CI.
-  execFileSync("pnpm", ["install", "--prefer-offline", "--no-frozen-lockfile"], {
-    cwd,
-    stdio: "inherit",
-  })
+  installDependencies(cwd)
 
-  // Follow pnpm's symlink so the peer check resolves from the installed package.
-  const installedManifest = await realpath(join(cwd, "node_modules", "mongoshape", "package.json"))
-  const appRequire = createRequire(manifest)
+  const consumer = await loadInstalledConsumer(cwd, manifest)
   return {
-    api: await import(pathToFileURL(join(cwd, "api.mjs")).href),
-    consumerDirectory: cwd,
-    metadata: JSON.parse(await readFile(installedManifest, "utf8")),
-    appDriver: appRequire.resolve("mongodb"),
-    packageDriver: createRequire(installedManifest).resolve("mongodb"),
+    ...consumer,
     runLookup() {
-      const tsc = appRequire.resolve("typescript/bin/tsc")
-      execFileSync(process.execPath, [tsc, "--project", "tsconfig.json"], { cwd, stdio: "inherit" })
-      execFileSync(process.execPath, ["dist/lookup.js"], { cwd, stdio: "inherit" })
+      compileConsumer(cwd, consumer.appRequire, true)
     },
   }
 }
@@ -66,59 +88,38 @@ export async function installExistingShop(directory, databaseName, tarballPath) 
     },
   }
   await writeFile(manifest, JSON.stringify(packageJson))
-  execFileSync("pnpm", ["install", "--prefer-offline", "--no-frozen-lockfile"], {
-    cwd,
-    stdio: "inherit",
-  })
+  installDependencies(cwd)
 
   try {
-    // This child process has only MongoDB installed and seeds the shop before the tarball exists.
+    // Seed the shop while the application has only its original driver dependency.
     execFileSync(process.execPath, ["shop-direct.mjs"], {
       cwd,
       env: { ...process.env, SHOP_DATABASE: databaseName },
       stdio: "inherit",
     })
-    const appRequire = createRequire(manifest)
-    const driverPathBefore = appRequire.resolve("mongodb")
-    const driverVersionBefore = JSON.parse(
-      await readFile(join(dirname(dirname(driverPathBefore)), "package.json"), "utf8"),
-    ).version
+    const driverBefore = await snapshotDriver(cwd)
     packageJson.dependencies.mongoshape = `file:${tarballPath}`
     await writeFile(manifest, JSON.stringify(packageJson))
-    execFileSync("pnpm", ["install", "--prefer-offline", "--no-frozen-lockfile"], {
-      cwd,
-      stdio: "inherit",
-    })
+    installDependencies(cwd)
 
-    const installedManifest = await realpath(
-      join(cwd, "node_modules", "mongoshape", "package.json"),
-    )
+    const consumer = await loadInstalledConsumer(cwd, manifest)
+    const driverAfter = await snapshotDriver(cwd)
+    const appDriverPath = await realpath(consumer.appDriver)
+    const packageDriverPath = await realpath(consumer.packageDriver)
     execFileSync(process.execPath, ["shop-direct.mjs", "--verify"], {
       cwd,
       env: { ...process.env, SHOP_DATABASE: databaseName },
       stdio: "inherit",
     })
     return {
-      api: await import(pathToFileURL(join(cwd, "api.mjs")).href),
-      consumerDirectory: cwd,
-      metadata: JSON.parse(await readFile(installedManifest, "utf8")),
+      ...consumer,
       appPackage: JSON.parse(await readFile(manifest, "utf8")),
-      appDriver: appRequire.resolve("mongodb"),
-      packageDriver: createRequire(installedManifest).resolve("mongodb"),
-      driverPathBefore,
-      driverVersionBefore,
-      driverVersionAfter: JSON.parse(
-        await readFile(
-          join(dirname(dirname(appRequire.resolve("mongodb"))), "package.json"),
-          "utf8",
-        ),
-      ).version,
+      driverBefore,
+      driverAfter,
+      appDriverPath,
+      packageDriverPath,
       runLookup() {
-        const tsc = appRequire.resolve("typescript/bin/tsc")
-        execFileSync(process.execPath, [tsc, "--project", "tsconfig.json"], {
-          cwd,
-          stdio: "inherit",
-        })
+        compileConsumer(cwd, consumer.appRequire, false)
       },
     }
   } catch (error) {

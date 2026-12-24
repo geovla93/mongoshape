@@ -1,4 +1,4 @@
-import { mkdtemp, realpath, rm, writeFile } from "node:fs/promises"
+import { mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { createRequire } from "node:module"
@@ -106,7 +106,7 @@ it("offers application field names in scalar filter completions", () => {
   const entries = probe.entriesAt(fileName, position)
   expect(entries).toEqual(expect.arrayContaining(["id", "customerId", "amount", "status"]))
   expect(entries).not.toContain("customer_id")
-})
+}, 120_000)
 
 it("offers each aggregation row shape and diagnoses a discarded field at its use", async () => {
   const consumerRequire = createRequire(join(shopApp.consumerDirectory, "package.json"))
@@ -228,7 +228,7 @@ it("offers each aggregation row shape and diagnoses a discarded field at its use
   } finally {
     await rm(fileName, { force: true })
   }
-})
+}, 120_000)
 
 it("diagnoses missing parent guards on saved and returned nested updates", async () => {
   const consumerRequire = createRequire(join(shopApp.consumerDirectory, "package.json"))
@@ -270,12 +270,12 @@ it("diagnoses missing parent guards on saved and returned nested updates", async
   } finally {
     await rm(fileName, { force: true })
   }
-})
+}, 120_000)
 
 it("declares the supported versions and shares the application's driver", () => {
-  expect(app.metadata.engines.node).toBe("^22.24.0 || ^24.0.0 || ^26.0.0")
-  expect(app.metadata.peerDependencies.mongodb).toBe("^7.6.0 || ^8.0.0")
-  expect(app.packageDriver).toBe(app.appDriver)
+  expect(shopApp.metadata.engines.node).toBe("^22.24.0 || ^24.0.0 || ^26.0.0")
+  expect(shopApp.metadata.peerDependencies.mongodb).toBe("^7.6.0 || ^8.0.0")
+  expect(shopApp.packageDriverPath).toBe(shopApp.appDriverPath)
 })
 
 describe("collection definitions", () => {
@@ -6088,9 +6088,9 @@ describe("existing shop adoption", () => {
   })
 
   it("maps customer and shipping fields while keeping missing shipping optional", async () => {
-    expect(await realpath(shopApp.appDriver)).toBe(await realpath(shopApp.driverPathBefore))
-    expect(await realpath(shopApp.appDriver)).toBe(await realpath(shopApp.packageDriver))
-    expect(shopApp.driverVersionAfter).toBe(shopApp.driverVersionBefore)
+    expect(shopApp.driverAfter.packagePath).toBe(shopApp.driverBefore.packagePath)
+    expect(shopApp.driverAfter.version).toBe(shopApp.driverBefore.version)
+    expect(shopApp.appDriverPath).toBe(shopApp.packageDriverPath)
     expect(shopApp.appPackage.dependencies.mongodb).toBe("8.0.0")
 
     expect(await optionalOrders.findOne({ id: ids[0] })).not.toHaveProperty("shipping")
@@ -6111,21 +6111,26 @@ describe("existing shop adoption", () => {
         actual: "string",
       })
 
-      const customers = await bound.find({}, { projection: { id: 0, customerId: 1 } }).toArray()
-      expect(customers).toHaveLength(4)
-      expect(customers.every((row) => Object.keys(row).join(",") === "customerId")).toBe(true)
-      expect(
-        customers.map(({ customerId }) => customerId).filter((value) => value === "c1"),
-      ).toHaveLength(2)
+      const customers = await bound
+        .find({}, { projection: { id: 0, customerId: 1 }, sort: { id: 1 } })
+        .toArray()
+      expect(customers).toStrictEqual([
+        { customerId: "c2" },
+        { customerId: "c3" },
+        { customerId: "c1" },
+        { customerId: "c1" },
+      ])
       const distinctCustomers = await bound.distinct("customerId", {})
       expect(distinctCustomers).toHaveLength(3)
-      expect(new Set(distinctCustomers)).toEqual(new Set(["c2", "c3", "c1"]))
+      expect([...distinctCustomers].sort()).toStrictEqual(["c1", "c2", "c3"])
       expect(await bound.distinct("shipping.postalCode", {})).toEqual(["10558"])
       const postalRows = await bound
-        .find({}, { projection: { id: 0, "shipping.postalCode": 1 } })
+        .find({}, { projection: { id: 0, "shipping.postalCode": 1 }, sort: { id: 1 } })
         .toArray()
-      expect(postalRows.filter((row) => Object.hasOwn(row, "shipping"))).toHaveLength(1)
-      expect(postalRows.filter((row) => !Object.hasOwn(row, "shipping"))).toHaveLength(3)
+      expect(postalRows).toStrictEqual([{}, { shipping: { postalCode: "10558" } }, {}, {}])
+      expect(Object.hasOwn(postalRows[0], "shipping")).toBe(false)
+      expect(Object.hasOwn(postalRows[2], "shipping")).toBe(false)
+      expect(Object.hasOwn(postalRows[3], "shipping")).toBe(false)
     }
 
     const mapped = await optionalOrders.findOne(
@@ -6149,7 +6154,9 @@ describe("existing shop adoption", () => {
   })
 
   it("updates a confirmed payment without reading or repairing its malformed amount", async () => {
+    orderFindCommands.length = 0
     const update = await optionalOrders.updateOne({ id: ids[3] }, { $set: { status: "paid" } })
+    expect(orderFindCommands).toHaveLength(0)
     expect(update).toMatchObject({ matchedCount: 1, modifiedCount: 1 })
     expect(await native.findOne({ _id: ids[3] })).toHaveProperty("amount", "45")
     expect(

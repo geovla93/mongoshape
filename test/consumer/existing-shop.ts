@@ -3,18 +3,18 @@ import { collection, mongoshape, number, object, objectId, oneOf, string } from 
 import type { Db } from "mongodb"
 
 const address = object("shipping_address", { postalCode: string("postal_code") })
-const optionalOrders = collection("orders", {
+const orderFields = {
   id: objectId("_id"),
   customerId: string("customer_id"),
-  status: oneOf(["open", "paid"]),
+  status: oneOf(["open", "paid"]).default("open"),
   amount: number(),
+}
+const optionalOrders = collection("orders", {
+  ...orderFields,
   shipping: address.nullable().optional().default(null),
 })
 const requiredOrders = collection("orders", {
-  id: objectId("_id"),
-  customerId: string("customer_id"),
-  status: oneOf(["open", "paid"]),
-  amount: number(),
+  ...orderFields,
   shipping: address.nullable(),
 })
 declare const nativeDb: Db
