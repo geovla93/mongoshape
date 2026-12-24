@@ -37,11 +37,21 @@ async function checkShopTypes() {
     void requiredShipping
   }
   const customers = await optionalBound.find({}, { projection: { id: 0, customerId: 1 } }).toArray()
-  const customer: string | undefined = customers[0]?.customerId
-  void customer
-  // @ts-expect-error The ID was explicitly excluded from the projection.
-  const projectedId: ObjectId = customers[0].id
-  void projectedId
+  const exactCustomers: { customerId: string }[] = customers
+  void exactCustomers
+  const customersShapeExact: Equal<typeof customers, { customerId: string }[]> = true
+  void customersShapeExact
+  const firstCustomer = customers[0]
+  if (firstCustomer) {
+    const customer: string = firstCustomer.customerId
+    void customer
+    // @ts-expect-error The ID was explicitly excluded from the projection.
+    const projectedId: ObjectId = firstCustomer.id
+    void projectedId
+    // @ts-expect-error Customer-only rows do not include the order amount.
+    const projectedAmount: number = firstCustomer.amount
+    void projectedAmount
+  }
 
   const payment = await optionalBound.updateOne({ id }, { $set: { status: "paid" } })
   const matched: number = payment.matchedCount
@@ -55,6 +65,8 @@ async function checkShopTypes() {
     .match({ customerId: "c1", status: "paid" })
     .group({ _id: "$customerId", total: { $sum: "$amount" }, count: { $count: {} } })
   const rows = await report.toArray()
+  const reportRowsExact: Equal<typeof rows, { _id: string; total: number; count: number }[]> = true
+  void reportRowsExact
   if (rows[0]) {
     const total: number = rows[0].total
     const count: number = rows[0].count
@@ -64,3 +76,6 @@ async function checkShopTypes() {
   report.match({ amount: 45 })
 }
 void checkShopTypes
+
+type Equal<A, B> =
+  (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false

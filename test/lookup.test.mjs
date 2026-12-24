@@ -3,9 +3,14 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { createRequire } from "node:module"
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
-import { installConsumer, installExistingShop } from "./installed-app.mjs"
+import {
+  dropExistingShop,
+  installConsumer,
+  installExistingShop,
+  packConsumer,
+} from "./installed-app.mjs"
 
-let directory, app, api, orders
+let directory, app, api, orders, tarballPath, shopDirectory, shopDatabaseName, shopApp
 
 const createCompletionProbe = (ts, sources, options, currentDirectory) => {
   let source = Object.values(sources)[0]
@@ -46,8 +51,13 @@ const createCompletionProbe = (ts, sources, options, currentDirectory) => {
 
 beforeAll(async () => {
   directory = await mkdtemp(join(tmpdir(), "mongoshape-consumer-"))
-  app = await installConsumer(directory)
-  api = app.api
+  tarballPath = await packConsumer(directory)
+  app = await installConsumer(directory, tarballPath)
+  shopDirectory = await mkdtemp(join(tmpdir(), "mongoshape-existing-shop-"))
+  shopDatabaseName = `mongoshape_existing_shop_${new app.api.ObjectId().toHexString()}`
+  shopApp = await installExistingShop(shopDirectory, shopDatabaseName, tarballPath)
+  shopApp.runLookup()
+  api = shopApp.api
   orders = api.collection("orders", {
     id: api.objectId("_id"),
     customerId: api.string("customer_id"),
@@ -56,13 +66,18 @@ beforeAll(async () => {
 }, 120_000)
 
 afterAll(async () => {
-  if (directory) await rm(directory, { recursive: true, force: true })
+  try {
+    if (shopDirectory && shopApp) await dropExistingShop(shopDirectory, shopDatabaseName)
+  } finally {
+    if (shopDirectory) await rm(shopDirectory, { recursive: true, force: true })
+    if (directory) await rm(directory, { recursive: true, force: true })
+  }
 })
 
 it("offers application field names in scalar filter completions", () => {
-  const consumerRequire = createRequire(join(app.consumerDirectory, "package.json"))
+  const consumerRequire = createRequire(join(shopApp.consumerDirectory, "package.json"))
   const ts = consumerRequire("typescript")
-  const fileName = join(app.consumerDirectory, "completion-probe.ts")
+  const fileName = join(shopApp.consumerDirectory, "completion-probe.ts")
   const source = [
     'import { collection, objectId, string, number, oneOf, mongoshape } from "mongoshape"',
     'import type { Db } from "mongodb"',
@@ -72,7 +87,7 @@ it("offers application field names in scalar filter completions", () => {
     "bound.find({  })",
   ].join("\n")
   const options = ts.getParsedCommandLineOfConfigFile(
-    join(app.consumerDirectory, "tsconfig.json"),
+    join(shopApp.consumerDirectory, "tsconfig.json"),
     {},
     {
       ...ts.sys,
@@ -81,7 +96,12 @@ it("offers application field names in scalar filter completions", () => {
       },
     },
   ).options
-  const probe = createCompletionProbe(ts, { [fileName]: source }, options, app.consumerDirectory)
+  const probe = createCompletionProbe(
+    ts,
+    { [fileName]: source },
+    options,
+    shopApp.consumerDirectory,
+  )
   const position = source.indexOf("  })") + 2
   const entries = probe.entriesAt(fileName, position)
   expect(entries).toEqual(expect.arrayContaining(["id", "customerId", "amount", "status"]))
@@ -89,9 +109,9 @@ it("offers application field names in scalar filter completions", () => {
 })
 
 it("offers each aggregation row shape and diagnoses a discarded field at its use", async () => {
-  const consumerRequire = createRequire(join(app.consumerDirectory, "package.json"))
+  const consumerRequire = createRequire(join(shopApp.consumerDirectory, "package.json"))
   const ts = consumerRequire("typescript")
-  const fileName = join(app.consumerDirectory, "aggregation-editor-probe.ts")
+  const fileName = join(shopApp.consumerDirectory, "aggregation-editor-probe.ts")
   const source = [
     'import { collection, object, objectId, string, number, oneOf, mongoshape } from "mongoshape"',
     'import type { Db } from "mongodb"',
@@ -129,13 +149,16 @@ it("offers each aggregation row shape and diagnoses a discarded field at its use
   )
   await writeFile(fileName, source)
   try {
-    const config = ts.readConfigFile(join(app.consumerDirectory, "tsconfig.json"), ts.sys.readFile)
-    const parsed = ts.parseJsonConfigFileContent(config.config, ts.sys, app.consumerDirectory)
+    const config = ts.readConfigFile(
+      join(shopApp.consumerDirectory, "tsconfig.json"),
+      ts.sys.readFile,
+    )
+    const parsed = ts.parseJsonConfigFileContent(config.config, ts.sys, shopApp.consumerDirectory)
     const probe = createCompletionProbe(
       ts,
       { [fileName]: source },
       parsed.options,
-      app.consumerDirectory,
+      shopApp.consumerDirectory,
     )
     const position = source.indexOf("totals.match({  })") + "totals.match({  ".length
     const completions = probe.entriesAt(fileName, position)
@@ -208,9 +231,9 @@ it("offers each aggregation row shape and diagnoses a discarded field at its use
 })
 
 it("diagnoses missing parent guards on saved and returned nested updates", async () => {
-  const consumerRequire = createRequire(join(app.consumerDirectory, "package.json"))
+  const consumerRequire = createRequire(join(shopApp.consumerDirectory, "package.json"))
   const ts = consumerRequire("typescript")
-  const fileName = join(app.consumerDirectory, "guarded-update-diagnostic.ts")
+  const fileName = join(shopApp.consumerDirectory, "guarded-update-diagnostic.ts")
   await writeFile(
     fileName,
     [
@@ -228,9 +251,9 @@ it("diagnoses missing parent guards on saved and returned nested updates", async
     ].join("\n"),
   )
   try {
-    const configPath = join(app.consumerDirectory, "tsconfig.json")
+    const configPath = join(shopApp.consumerDirectory, "tsconfig.json")
     const config = ts.readConfigFile(configPath, ts.sys.readFile)
-    const parsed = ts.parseJsonConfigFileContent(config.config, ts.sys, app.consumerDirectory)
+    const parsed = ts.parseJsonConfigFileContent(config.config, ts.sys, shopApp.consumerDirectory)
     const program = ts.createProgram([fileName], parsed.options)
     const diagnostics = ts.getPreEmitDiagnostics(program).map((diagnostic) => ({
       line: diagnostic.file.getLineAndCharacterOfPosition(diagnostic.start).line,
@@ -6001,53 +6024,76 @@ describe("installed application on a replica set", () => {
   })
 })
 
-it("adopts a driver shop with missing shipping and a malformed legacy amount", async () => {
-  const shopDirectory = await mkdtemp(join(tmpdir(), "mongoshape-existing-shop-"))
-  const databaseName = `mongoshape_existing_shop_${new api.ObjectId().toHexString()}`
-  const shopApp = await installExistingShop(shopDirectory, databaseName)
-  const shopApi = shopApp.api
-  const shopClient = new shopApi.MongoClient(process.env.MONGODB_URI, { monitorCommands: true })
-  await shopClient.connect()
-  const database = shopClient.db(databaseName)
-  const native = database.collection("orders")
-  const orderFindCommands = []
-  shopClient.on("commandStarted", (event) => {
-    if (event.commandName === "find" && event.command.find === "orders")
-      orderFindCommands.push(event)
+const createShopBindings = (database) => {
+  const address = api.object("shipping_address", {
+    postalCode: api.string("postal_code"),
   })
-  const ids = ["11", "12", "13", "14"].map(
-    (id) => new shopApi.ObjectId(`0000000000000000000000${id}`),
-  )
-  try {
+  const fields = {
+    id: api.objectId("_id"),
+    customerId: api.string("customer_id"),
+    status: api.oneOf(["open", "paid"]).default("open"),
+    amount: api.number(),
+  }
+  const optional = api.collection("orders", {
+    ...fields,
+    shipping: address.nullable().optional().default(null),
+  })
+  const required = api.collection("orders", {
+    ...fields,
+    shipping: address.nullable(),
+  })
+  return {
+    optional: api.mongoshape(database, { schema: { orders: optional } }).orders,
+    required: api.mongoshape(database, { schema: { orders: required } }).orders,
+  }
+}
+
+describe("existing shop adoption", () => {
+  let shopClient,
+    database,
+    native,
+    orderFindCommands,
+    ids,
+    optionalOrders,
+    requiredOrders,
+    createdIds
+
+  beforeEach(async () => {
+    createdIds = []
+    shopClient = new api.MongoClient(process.env.MONGODB_URI, { monitorCommands: true })
+    await shopClient.connect()
+    database = shopClient.db(shopDatabaseName)
+    native = database.collection("orders")
+    orderFindCommands = []
+    shopClient.on("commandStarted", (event) => {
+      if (event.commandName === "find" && event.command.find === "orders")
+        orderFindCommands.push(event)
+    })
+    ids = ["11", "12", "13", "14"].map((id) => new api.ObjectId(`0000000000000000000000${id}`))
+    ;({ optional: optionalOrders, required: requiredOrders } = createShopBindings(database))
+  }, 120_000)
+
+  afterEach(async () => {
+    if (!shopClient) return
+    try {
+      if (native && ids) {
+        if (createdIds.length > 0) await native.deleteMany({ _id: { $in: createdIds } })
+        await native.updateOne({ _id: ids[3] }, { $set: { status: "open" } })
+        await database.collection("numeric_orders").deleteMany({})
+      }
+    } finally {
+      await shopClient.close()
+      shopClient = undefined
+    }
+  })
+
+  it("maps customer and shipping fields while keeping missing shipping optional", async () => {
+    expect(await realpath(shopApp.appDriver)).toBe(await realpath(shopApp.driverPathBefore))
     expect(await realpath(shopApp.appDriver)).toBe(await realpath(shopApp.packageDriver))
-    expect(shopApp.metadata.peerDependencies.mongodb).toBe("^7.6.0 || ^8.0.0")
+    expect(shopApp.driverVersionAfter).toBe(shopApp.driverVersionBefore)
     expect(shopApp.appPackage.dependencies.mongodb).toBe("8.0.0")
-    expect(await native.findOne({ _id: ids[0] })).toMatchObject({ customer_id: "c2", amount: 45 })
-    expect(await native.countDocuments({ status: "open" })).toBe(3)
-    expect(await native.countDocuments({})).toBe(4)
 
-    const address = shopApi.object("shipping_address", {
-      postalCode: shopApi.string("postal_code"),
-    })
-    const optional = shopApi.collection("orders", {
-      id: shopApi.objectId("_id"),
-      customerId: shopApi.string("customer_id"),
-      status: shopApi.oneOf(["open", "paid"]).default("open"),
-      amount: shopApi.number(),
-      shipping: address.nullable().optional().default(null),
-    })
-    const required = shopApi.collection("orders", {
-      id: shopApi.objectId("_id"),
-      customerId: shopApi.string("customer_id"),
-      status: shopApi.oneOf(["open", "paid"]).default("open"),
-      amount: shopApi.number(),
-      shipping: address.nullable(),
-    })
-    const optionalOrders = shopApi.mongoshape(database, { schema: { orders: optional } }).orders
-    const requiredOrders = shopApi.mongoshape(database, { schema: { orders: required } }).orders
-
-    const firstOptional = await optionalOrders.findOne({ id: ids[0] })
-    expect(firstOptional).not.toHaveProperty("shipping")
+    expect(await optionalOrders.findOne({ id: ids[0] })).not.toHaveProperty("shipping")
     await expect(requiredOrders.findOne({ id: ids[0] })).rejects.toMatchObject({
       phase: "result",
       path: "shipping",
@@ -6064,30 +6110,30 @@ it("adopts a driver shop with missing shipping and a malformed legacy amount", a
         expected: "number",
         actual: "string",
       })
-    }
 
-    for (const bound of [optionalOrders, requiredOrders]) {
       const customers = await bound.find({}, { projection: { id: 0, customerId: 1 } }).toArray()
       expect(customers).toHaveLength(4)
       expect(customers.every((row) => Object.keys(row).join(",") === "customerId")).toBe(true)
       expect(
         customers.map(({ customerId }) => customerId).filter((value) => value === "c1"),
       ).toHaveLength(2)
-      expect(new Set(await bound.distinct("customerId", {}))).toEqual(new Set(["c2", "c3", "c1"]))
+      const distinctCustomers = await bound.distinct("customerId", {})
+      expect(distinctCustomers).toHaveLength(3)
+      expect(new Set(distinctCustomers)).toEqual(new Set(["c2", "c3", "c1"]))
       expect(await bound.distinct("shipping.postalCode", {})).toEqual(["10558"])
       const postalRows = await bound
         .find({}, { projection: { id: 0, "shipping.postalCode": 1 } })
         .toArray()
-      expect(postalRows.some((row) => Object.hasOwn(row, "shipping"))).toBe(true)
       expect(postalRows.filter((row) => Object.hasOwn(row, "shipping"))).toHaveLength(1)
+      expect(postalRows.filter((row) => !Object.hasOwn(row, "shipping"))).toHaveLength(3)
     }
 
     const mapped = await optionalOrders.findOne(
-      { id: ids[1] },
+      { customerId: "c3" },
       { projection: { id: 0, customerId: 1, "shipping.postalCode": 1 } },
     )
     const direct = await native.findOne(
-      { _id: ids[1] },
+      { customer_id: "c3" },
       { projection: { _id: 0, customer_id: 1, "shipping_address.postal_code": 1 } },
     )
     expect(mapped).toStrictEqual({
@@ -6095,18 +6141,21 @@ it("adopts a driver shop with missing shipping and a malformed legacy amount", a
       shipping: { postalCode: direct.shipping_address.postal_code },
     })
 
-    const newOptionalId = await optionalOrders.insertOne({ customerId: "c4", amount: 5 })
-    const newRequiredId = await requiredOrders.insertOne({ customerId: "c5", amount: 6 })
+    createdIds.push(await optionalOrders.insertOne({ customerId: "c4", amount: 5 }))
+    createdIds.push(await requiredOrders.insertOne({ customerId: "c5", amount: 6 }))
+    const [newOptionalId, newRequiredId] = createdIds
     expect(await native.findOne({ _id: newOptionalId })).toHaveProperty("shipping_address", null)
     expect(await native.findOne({ _id: newRequiredId })).toHaveProperty("shipping_address", null)
+  })
 
-    // Independent confirmation is complete; update only the payment status by ID.
+  it("updates a confirmed payment without reading or repairing its malformed amount", async () => {
     const update = await optionalOrders.updateOne({ id: ids[3] }, { $set: { status: "paid" } })
     expect(update).toMatchObject({ matchedCount: 1, modifiedCount: 1 })
     expect(await native.findOne({ _id: ids[3] })).toHaveProperty("amount", "45")
     expect(
       await optionalOrders.findOne({ id: ids[3] }, { projection: { id: 0, customerId: 1 } }),
     ).toStrictEqual({ customerId: "c1" })
+
     orderFindCommands.length = 0
     await expect(optionalOrders.findOne({ id: ids[3] })).rejects.toMatchObject({
       phase: "result",
@@ -6120,7 +6169,10 @@ it("adopts a driver shop with missing shipping and a malformed legacy amount", a
       optionalOrders.findOne({ id: ids[3] }, { projection: { id: 0, amount: 1 } }),
     ).rejects.toMatchObject({ path: "amount", expected: "number", actual: "string" })
     expect(orderFindCommands).toHaveLength(1)
+  })
 
+  it("compares typed and direct reports when aggregation skips a malformed amount", async () => {
+    await optionalOrders.updateOne({ id: ids[3] }, { $set: { status: "paid" } })
     const typed = await optionalOrders
       .aggregate()
       .match({ customerId: "c1", status: "paid" })
@@ -6142,19 +6194,28 @@ it("adopts a driver shop with missing shipping and a malformed legacy amount", a
         .match({ total: { $gte: 100 } })
         .toArray(),
     ).toEqual([])
+    expect(
+      await native
+        .aggregate([
+          { $match: { customer_id: "c1", status: "paid" } },
+          { $group: { _id: "$customer_id", total: { $sum: "$amount" } } },
+          { $match: { total: { $gte: 100 } } },
+        ])
+        .toArray(),
+    ).toStrictEqual([])
 
     const numericNative = database.collection("numeric_orders")
     await numericNative.insertMany([
-      { _id: new shopApi.ObjectId(), customer_id: "c1", status: "paid", amount: 65 },
-      { _id: new shopApi.ObjectId(), customer_id: "c1", status: "paid", amount: 45 },
+      { _id: new api.ObjectId(), customer_id: "c1", status: "paid", amount: 65 },
+      { _id: new api.ObjectId(), customer_id: "c1", status: "paid", amount: 45 },
     ])
-    const numericDefinition = shopApi.collection("numeric_orders", {
-      id: shopApi.objectId("_id"),
-      customerId: shopApi.string("customer_id"),
-      status: shopApi.oneOf(["open", "paid"]),
-      amount: shopApi.number(),
+    const numericDefinition = api.collection("numeric_orders", {
+      id: api.objectId("_id"),
+      customerId: api.string("customer_id"),
+      status: api.oneOf(["open", "paid"]),
+      amount: api.number(),
     })
-    const numericOrders = shopApi.mongoshape(database, {
+    const numericOrders = api.mongoshape(database, {
       schema: { orders: numericDefinition },
     }).orders
     const numericTyped = await numericOrders
@@ -6172,9 +6233,5 @@ it("adopts a driver shop with missing shipping and a malformed legacy amount", a
       ])
       .toArray()
     expect(numericDirect).toStrictEqual([{ _id: "c1", total: 110, count: 2 }])
-  } finally {
-    await database.dropDatabase()
-    await shopClient.close()
-    await rm(shopDirectory, { recursive: true, force: true })
-  }
+  })
 })

@@ -382,15 +382,15 @@ On insert, the omitted status becomes `"open"`, shipping becomes `null`, and bil
 
 ## Adopt MongoShape in an existing shop
 
-Start with a driver-only shop and record the direct calls it already relies on. Install the MongoShape tarball into that application while keeping its MongoDB driver installation, then rerun the direct checks and add typed operations. Keep direct calls on the application's own client and database; MongoShape does not create or replace either one.
+Start with a driver-only shop and record the direct calls it already relies on. Install the MongoShape tarball into that application while keeping its MongoDB driver installation, then rerun the direct checks and add typed operations. Keep direct calls on the application's own client and database. MongoShape leaves those resources with the application.
 
-Consider an `orders` collection where older documents may have no `shipping_address`, and one legacy order has `amount: "45"`. Declare shipping as optional and nullable when absence is valid for old reads:
+Consider an `orders` collection where older documents may have no `shipping_address`, and one legacy order has `amount: "45"`. Declare shipping as optional and nullable when absence is valid for old reads.
 
 ```ts
 const orders = collection("orders", {
   id: objectId("_id"),
   customerId: string("customer_id"),
-  status: oneOf(["open", "paid"]),
+  status: oneOf(["open", "paid"]).default("open"),
   amount: number(),
   shipping: object("shipping_address", {
     postalCode: string("postal_code"),
@@ -401,15 +401,15 @@ const orders = collection("orders", {
 })
 ```
 
-The explicit `null` default applies to new inserts. It does not fill missing shipping on reads or updates. A required nullable shipping declaration also writes `null` when omitted on insert, but a full read of a document with no `shipping_address` fails. With either declaration, a valid address and explicit `null` survive full reads. The malformed string amount fails at `amount` under both declarations because optional shipping does not loosen amount validation.
+The explicit `null` default applies to new inserts. It does not fill missing shipping on reads or updates. A required nullable shipping declaration also writes `null` when omitted on insert. It rejects a full read of a document with no `shipping_address`. With either declaration, a valid address and explicit `null` survive full reads. The optional declaration accepts missing shipping. Both declarations reject the malformed string amount at `amount`.
 
-Use a projection when the operation needs only fields that are known to be valid. A customer-only projection can list all four sample orders, including two rows for `c1`, without selecting the malformed amount or any order ID. `distinct("customerId", {})` returns the three customer IDs. A postal-code projection omits its `shipping` key when the stored parent is missing or null, and distinct postal codes include only `"10558"`. Compare mapped reads with a direct driver lookup when checking a migration or stored field mapping.
+Use a projection when the operation needs only fields that are known to be valid. A customer-only projection can list rows for every customer, including duplicate customer IDs, without selecting the malformed amount or any order ID. `distinct("customerId", {})` returns the three customer IDs. A postal-code projection omits its `shipping` key when the stored parent is missing or null, and distinct postal codes include only `"10558"`. Compare mapped reads with a direct driver lookup when checking a migration or stored field mapping.
 
-After confirming payment independently, update only the legacy order's status by ID. The update matches and modifies that order without reading the amount. A direct lookup still shows the stored string. A customer-only typed read succeeds, while a full read and an amount-only read fail at `amount`; neither coerces, repairs, defaults, nor retries through the driver. If the application must display the old amount format, read it directly using stored field names and validate that legacy format explicitly.
+After confirming payment independently, update only the legacy order's status by ID. The update matches and modifies that order without reading the amount. A direct lookup still shows the stored string. A customer-only typed read succeeds. A full read and an amount-only read fail at `amount`. MongoShape does not coerce or repair the value. Read it directly with stored field names and validate the legacy format when the application must display it.
 
-Aggregation validates its final output, not every source document. MongoDB `$sum` ignores a nonnumeric amount, while `$count` still counts that order. The two paid `c1` orders with amounts `65` and `"45"` therefore report total `65` and count `2`; filtering that result for totals of at least `100` returns no rows without a validation error. Two numeric paid orders worth `65` and `45` report `110`. A valid aggregate result does not prove that every source amount was valid.
+Aggregation validates only its final output. MongoDB `$sum` ignores a nonnumeric amount, while `$count` still counts that order. The two paid `c1` orders with amounts `65` and "45" therefore report total `65` and count `2`. Filtering that result for totals of at least `100` returns no rows without a validation error. Two numeric paid orders worth `65` and `45` report `110`. A valid aggregate result does not prove that every source amount was valid.
 
-Before relying on unrestricted full reads, check existing source data against the collection definition and make sure every writer keeps it valid. Keep shipping optional while absence is meaningful. Switch to required nullable shipping only after every order has an address or explicit `null`, and every writer stores that key. Insert defaults alone cannot establish either condition.
+Before relying on unrestricted full reads, check existing source data against the collection definition and make sure every writer keeps it valid. Finding every ID and checking shipping presence cannot establish that amounts are numeric. MongoDB aggregation can skip a string amount and still return a valid total. Keep shipping optional while absence is meaningful. Switch to required nullable shipping only after every order has an address or explicit `null`, and every writer stores that key. Insert defaults alone cannot establish either condition.
 
 ## Store arrays of values and documents
 
@@ -439,4 +439,4 @@ Run the Vitest suite with `MONGODB_URI` pointing to an isolated MongoDB replica 
 MONGODB_URI='mongodb://127.0.0.1:27017/?replicaSet=rs0' pnpm test
 ```
 
-Vitest runs `pnpm pack`, which rebuilds the package, and installs the tarball in a temporary ESM application. The suite checks the public types with TypeScript, runs the emitted lookup in Node, and verifies driver calls, stored data, and validation errors. It removes the temporary databases and application after the run.
+Vitest builds one tarball and installs the same file in a fresh application and a driver-only shop. The fresh application checks imports and a lookup. The shop runs the same direct driver checks before and after installation, compiles its TypeScript fixtures with Node types, and exercises typed lookups and reports against an isolated database. The suite removes its temporary databases and application after each run.
