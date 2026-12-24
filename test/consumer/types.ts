@@ -2174,3 +2174,174 @@ const mixedSource = conditionalSums
 // @ts-expect-error One possible decimal source is nullable.
 mixedSource.group({ _id: null, total: { $sum: "$v" } })
 void [idChoiceExact, keysExact]
+
+const wideAliasQuery = conditionalAliases
+  .aggregate()
+  .project({
+    id: 0,
+    v0: chooseAlias ? "$customerId" : "$amount",
+    v1: chooseAlias ? "$customerId" : "$amount",
+    v2: chooseAlias ? "$customerId" : "$amount",
+    v3: chooseAlias ? "$customerId" : "$amount",
+    v4: chooseAlias ? "$customerId" : "$amount",
+    v5: chooseAlias ? "$customerId" : "$amount",
+    v6: chooseAlias ? "$customerId" : "$amount",
+    v7: chooseAlias ? "$customerId" : "$amount",
+    v8: chooseAlias ? "$customerId" : "$amount",
+    v9: chooseAlias ? "$customerId" : "$amount",
+  })
+  .match({ v0: { $exists: true } })
+const wideRows = await wideAliasQuery.toArray()
+const wideExact: Equal<(typeof wideRows)[number]["v9"], string | number> = true
+for await (const row of wideAliasQuery) {
+  const exact: Equal<typeof row.v9, string | number> = true
+  void exact
+}
+// @ts-expect-error The selected field can be a string.
+wideAliasQuery.match({ v0: 1 })
+// @ts-expect-error Logical filters must also work for the string alternative.
+wideAliasQuery.match({ $or: [{ $and: [{ v0: { $gte: 1 } }] }] })
+const copiedWideRows = await wideAliasQuery.project({ copied: "$v9" }).toArray()
+const copiedWideExact: Equal<typeof copiedWideRows, { copied: string | number }[]> = true
+void [wideExact, copiedWideExact]
+
+for await (const row of idChoice) {
+  const exact: Equal<typeof row, { id: ObjectId } | { id: ObjectId; amount: number }> = true
+  // @ts-expect-error Only one alternative includes amount.
+  void row.amount
+  if ("amount" in row) row.amount.toFixed(2)
+  void exact
+}
+const groupedIdColumns = (only: boolean) =>
+  only ? ({ _id: 1 } as const) : ({ _id: 1, total: 1 } as const)
+const groupedIdChoice = paidTotals.project(groupedIdColumns(chooseAlias))
+const groupedIdRows = await groupedIdChoice.toArray()
+const groupedIdExact: Equal<
+  typeof groupedIdRows,
+  ({ _id: string } | { _id: string; total: number })[]
+> = true
+// @ts-expect-error The group key can be the only remaining field.
+groupedIdChoice.sort({ total: 1 })
+for await (const row of groupedIdChoice) {
+  const exact: Equal<typeof row, (typeof groupedIdRows)[number]> = true
+  if ("total" in row) row.total.toFixed(2)
+  void exact
+}
+const dottedColumns = (shipping: boolean) =>
+  shipping ? ({ "shipping.postalCode": 1 } as const) : ({ amount: 1 } as const)
+const dottedChoiceRows = await projectionDb
+  .aggregate()
+  .project(dottedColumns(chooseAlias))
+  .toArray()
+const dottedChoiceExact: Equal<
+  typeof dottedChoiceRows,
+  ({ id: ObjectId; shipping?: { postalCode: string } } | { id: ObjectId; amount: number })[]
+> = true
+void [groupedIdExact, dottedChoiceExact]
+const returnedOverlap = (withId: boolean) =>
+  withId ? ({ amount: 1, id: zeroOrOne } as const) : ({ amount: 1 } as const)
+// @ts-expect-error A function can return an ambiguous ID flag.
+projectionDb.aggregate().project(returnedOverlap(chooseAlias))
+declare const extraColumn: { amount: 1 } | { amount: 1; typo: 1 }
+// @ts-expect-error The extra field must be declared.
+projectionDb.aggregate().project(extraColumn)
+declare const mixedColumns: { amount: 1 } | { amount: 1; customerId: 0 }
+// @ts-expect-error The larger selection mixes inclusion and exclusion.
+projectionDb.aggregate().project(mixedColumns)
+// @ts-expect-error Explicit undefined is not an absent projection key.
+projectionDb.aggregate().project({ id: 1, amount: undefined })
+
+const mixedKeyRows = await mixedKey.toArray()
+const mixedKeyExact: Equal<typeof mixedKeyRows, { _id: number | Decimal128 }[]> = true
+for await (const row of mixedKey) {
+  const exact: Equal<typeof row._id, number | Decimal128> = true
+  void exact
+}
+for await (const row of summedKeys) {
+  const exact: Equal<typeof row.total, number | Decimal128> = true
+  // @ts-expect-error The total can be Decimal128.
+  row.total.toFixed(2)
+  void exact
+}
+const copiedAmounts = conditionalSums
+  .aggregate()
+  .project({ id: 0, selected: choosePrice ? "$fee" : "$price", price: 1 })
+  .project({ copied: "$selected", price: 1 })
+  .group({ _id: null, total: { $sum: "$copied" }, price: { $sum: "$price" }, rows: { $count: {} } })
+const copiedAmountsRows = await copiedAmounts.toArray()
+const copiedAmountsExact: Equal<
+  typeof copiedAmountsRows,
+  { _id: null; total: number | Decimal128; price: Decimal128; rows: number }[]
+> = true
+void [mixedKeyExact, copiedAmountsExact]
+declare const extraSumKey: { $sum: "$amount" } | { $sum: "$amount"; extra: 1 }
+// @ts-expect-error An accumulator expression must have exactly one operator.
+conditionalSums.aggregate().group({ _id: null, total: extraSumKey })
+declare const nonemptyCount: { $count: {} } | { $count: { extra: 1 } }
+// @ts-expect-error Every possible count argument must be empty.
+conditionalSums.aggregate().group({ _id: null, rows: nonemptyCount })
+
+const nestedAmounts = collection("nested-amounts", {
+  id: objectId("_id"),
+  fee: object({ value: number(), code: string() }).optional(),
+  price: object({ value: decimal128(), currency: string() }),
+  optionalPrice: decimal128().optional(),
+  discount: object({ value: decimal128() }).optional(),
+})
+const nestedAmountsQuery = mongoshape(nativeDb, {
+  schema: { nestedAmounts },
+}).nestedAmounts.aggregate()
+const selectedAmounts = nestedAmountsQuery.project({
+  id: 0,
+  selected: choosePrice ? "$fee" : "$price",
+})
+void selectedAmounts.match({ "selected.value": { $exists: true } }).sort({ "selected.value": 1 })
+void selectedAmounts.project({ "selected.value": 1 })
+// @ts-expect-error Only fees have a code.
+selectedAmounts.match({ "selected.code": "A" })
+// @ts-expect-error Only prices have a currency.
+selectedAmounts.group({ _id: "$selected.currency" })
+// @ts-expect-error A missing field cannot be copied.
+selectedAmounts.project({ code: "$selected.code" })
+// @ts-expect-error A missing field cannot be selected.
+selectedAmounts.project({ "selected.currency": 1 })
+// @ts-expect-error Sort must work for either object.
+selectedAmounts.sort({ "selected.code": 1 })
+const nestedTotals = selectedAmounts
+  .project({ copied: "$selected.value" })
+  .group({ _id: "$copied", total: { $sum: "$copied" } })
+const nestedTotalsRows = await nestedTotals.toArray()
+const nestedTotalsExact: Equal<
+  typeof nestedTotalsRows,
+  { _id: number | Decimal128 | null; total: number | Decimal128 }[]
+> = true
+void nestedTotalsExact
+void nestedTotals.group({ _id: null, total: { $sum: "$_id" } })
+const optionalPrices = nestedAmountsQuery.project({
+  id: 0,
+  value: choosePrice ? "$fee.value" : "$optionalPrice",
+})
+// @ts-expect-error An optional decimal cannot be summed.
+optionalPrices.group({ _id: null, total: { $sum: "$value" } })
+const discounts = nestedAmountsQuery.project({
+  id: 0,
+  selected: choosePrice ? "$fee" : "$discount",
+})
+// @ts-expect-error The decimal has an optional parent.
+discounts.group({ _id: null, total: { $sum: "$selected.value" } })
+
+declare const impossibleAccumulator: { _id: null; total: never }
+// @ts-expect-error A supplied accumulator must have a valid expression.
+conditionalSums.aggregate().group(impossibleAccumulator)
+declare const undefinedAccumulator: { _id: null; total?: undefined }
+// @ts-expect-error Explicit undefined differs from an inferred absent key.
+conditionalSums.aggregate().group(undefinedAccumulator)
+const sumOrCount = (sum: boolean) =>
+  sum ? ({ $sum: "$price" } as const) : ({ $count: {} } as const)
+const sumOrCountRows = await conditionalSums
+  .aggregate()
+  .group({ _id: null, value: sumOrCount(choosePrice) })
+  .toArray()
+const sumOrCountExact: Equal<typeof sumOrCountRows, { _id: null; value: Decimal128 | number }[]> =
+  true
+void sumOrCountExact
