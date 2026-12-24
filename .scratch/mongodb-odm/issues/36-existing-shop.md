@@ -4,7 +4,7 @@
 
 **Blocked by:** 25 (Select customer and address fields), 27 (Count orders and list distinct values), 29 (Update payments and other selected fields), 33 (Regroup totals and count customers)
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 - [ ] Run the shop’s direct calls before installation. Add only the tarball, retain one unchanged driver installation and rerun those calls alongside typed operations. Use separate bindings for required nullable shipping and optional nullable shipping with an explicit null default.
 - [ ] Seed distinct IDs through the driver using stored names. Use an open c2 order for 45 without shipping, an open c3 order for 30 with postal code `"10558"`, a paid c1 order for 65 with null shipping and an open c1 order with the string amount `"45"` and null shipping.
