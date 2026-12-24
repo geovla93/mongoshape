@@ -873,6 +873,50 @@ describe("installed application on a replica set", () => {
     expect(nestedSort).toStrictEqual(new Map([["shipping_address.postal_code", 1]]))
   })
 
+  it("limits document sorts to 32 keys", async () => {
+    const name = "wide_document_sort"
+    const fields = Object.fromEntries(
+      Array.from({ length: 32 }, (_, index) => [`field${index}`, api.number()]),
+    )
+    const values = Object.fromEntries(
+      Array.from({ length: 32 }, (_, index) => [`field${index}`, index]),
+    )
+    const definition = api.collection(name, { id: api.objectId("_id"), ...fields })
+    const id = new api.ObjectId()
+    await first.collection(name).insertOne({ _id: id, ...values })
+    const bound = api.mongoshape(first, { schema: { values: definition } }).values
+    const wideSort = Object.fromEntries(
+      Array.from({ length: 32 }, (_, index) => [`field${index}`, index % 2 === 0 ? 1 : -1]),
+    )
+
+    await expect(bound.find({}, { sort: wideSort }).toArray()).resolves.toStrictEqual([
+      { id, ...values },
+    ])
+    await expect(bound.findOne({}, { sort: wideSort })).resolves.toStrictEqual({ id, ...values })
+
+    const find = vi.spyOn(api.Collection.prototype, "find")
+    findOne.mockClear()
+    const sort = { id: 1, ...wideSort }
+    expect(() => bound.find({}, { sort })).toThrow(
+      expect.objectContaining({
+        constructor: api.MongoShapeValidationError,
+        operation: "find",
+        phase: "input",
+        path: "sort",
+        reason: "invalidSortWidth",
+      }),
+    )
+    const error = await validationError(bound.findOne({}, { sort }))
+    expect(error).toMatchObject({
+      operation: "findOne",
+      phase: "input",
+      path: "sort",
+      reason: "invalidSortWidth",
+    })
+    expect(find).not.toHaveBeenCalled()
+    expect(findOne).not.toHaveBeenCalled()
+  })
+
   it("rejects malformed sorts and page sizes before driver work", async () => {
     const definition = api.collection("invalid_order_pages", {
       id: api.objectId("_id"),

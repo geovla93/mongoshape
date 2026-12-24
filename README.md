@@ -167,7 +167,7 @@ With a declared optional or nullable address, selecting the whole address keeps 
 
 ## Sort and page a read
 
-Both `find` and `findOne` accept a sort over declared scalar fields. Sort keys use application names and keep the caller's order. Sort fields do not become part of the projected result. A direction of `1` sorts ascending and `-1` sorts descending. Only `find` accepts `skip` and `limit`. Skip is a nonnegative integer, and limit is a positive integer.
+Both `find` and `findOne` accept a sort with 1 to 32 declared scalar field paths. Sort keys use application names and keep the caller's order. Sort fields do not become part of the projected result. A direction of `1` sorts ascending and `-1` sorts descending. Only `find` accepts `skip` and `limit`. Skip is a nonnegative integer, and limit is a positive integer.
 
 ```ts
 const customerPage = await db.shopOrders
@@ -185,7 +185,7 @@ const firstCustomer = await db.shopOrders.findOne(
 )
 ```
 
-MongoShape maps each sort path to its stored field name and adds no implicit tie-breaker. Include a unique field such as `id` when stable order among ties matters. Invalid sort paths, directions, empty sorts and page sizes fail before the driver is called.
+MongoShape maps each sort path to its stored field name and adds no implicit tie-breaker. Include a unique field such as `id` when stable order among ties matters. Invalid sort paths, directions, sort widths and page sizes fail before the driver is called.
 
 ## Count matches and list distinct values
 

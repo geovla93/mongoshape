@@ -11,7 +11,12 @@ import { bsonReadOptions, validateStoredDocument } from "./document.js"
 import { resolveFieldPath, type FieldAtPath, type ScalarFieldPath } from "./field-path.js"
 import { mapFilter, type ExactFilter, type Filter } from "./filter.js"
 import { mapProjection } from "./projection.js"
-import { mapSort } from "./read-options.js"
+import {
+  mapSort,
+  type LastOfUnion,
+  type SortWidthValid,
+  type UnionToIntersection,
+} from "./read-options.js"
 import { validatedCursorRows } from "./cursor.js"
 import {
   actualKind,
@@ -34,22 +39,6 @@ type Ref<S extends FieldShape> = `$${ScalarPathEveryBranch<S>}`
 type SortArgument<S extends FieldShape> = {
   readonly [P in ScalarPathEveryBranch<S>]?: 1 | -1
 }
-type SortKeys<A> = A extends unknown
-  ? A extends object
-    ? {
-        [K in keyof A]-?: Exclude<A[K], undefined> extends never ? never : K
-      }[keyof A]
-    : never
-  : never
-type LastOfUnion<U> =
-  UnionToIntersection<U extends unknown ? () => U : never> extends () => infer Last ? Last : never
-type AtMostThirtyTwoSortKeys<Keys, Count extends unknown[] = []> = [Keys] extends [never]
-  ? true
-  : string extends Keys
-    ? false
-    : Count["length"] extends 32
-      ? false
-      : AtMostThirtyTwoSortKeys<Exclude<Keys, LastOfUnion<Keys>>, [...Count, unknown]>
 type RequiredSortKeys<A> = A extends object
   ? {
       [K in keyof A]-?: {} extends Pick<A, K> ? never : K
@@ -58,7 +47,7 @@ type RequiredSortKeys<A> = A extends object
 type SortAlternativeValid<S extends FieldShape, A> = A extends object
   ? [RequiredSortKeys<A>] extends [never]
     ? false
-    : AtMostThirtyTwoSortKeys<SortKeys<A>> extends false
+    : SortWidthValid<A> extends false
       ? false
       : true extends InvalidExactAlternative<A, SortArgument<S>>
         ? false
@@ -508,11 +497,6 @@ export interface AggregateQuery<S extends FieldShape> extends AsyncIterable<Aggr
 }
 type GroupArgumentValid<S extends FieldShape, A> =
   A extends GroupArgument<S> ? (A extends unknown ? GroupAccumulatorArgument<S, A> : never) : never
-type UnionToIntersection<U> = (U extends unknown ? (value: U) => void : never) extends (
-  value: infer I,
-) => void
-  ? I
-  : never
 type IsUnion<T, C = T> = T extends C ? ([C] extends [T] ? false : true) : never
 type AllBranchFilter<S extends FieldShape> =
   IsUnion<S> extends true ? UnionToIntersection<S extends unknown ? Filter<S> : never> : Filter<S>

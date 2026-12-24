@@ -19,6 +19,28 @@ type OperationOptions<S extends FieldShape, P extends Projection<S> = Projection
   readonly projection?: P
 }
 type Sort<S extends FieldShape> = Partial<Record<ScalarFieldPath<S>, 1 | -1>>
+type SortKeys<A> = A extends unknown
+  ? A extends object
+    ? {
+        [K in keyof A]-?: Exclude<A[K], undefined> extends never ? never : K
+      }[keyof A]
+    : never
+  : never
+export type UnionToIntersection<U> = (U extends unknown ? (value: U) => void : never) extends (
+  value: infer I,
+) => void
+  ? I
+  : never
+export type LastOfUnion<U> =
+  UnionToIntersection<U extends unknown ? () => U : never> extends () => infer Last ? Last : never
+type AtMostThirtyTwoSortKeys<Keys, Count extends unknown[] = []> = [Keys] extends [never]
+  ? true
+  : string extends Keys
+    ? false
+    : Count["length"] extends 32
+      ? false
+      : AtMostThirtyTwoSortKeys<Exclude<Keys, LastOfUnion<Keys>>, [...Count, unknown]>
+export type SortWidthValid<A> = AtMostThirtyTwoSortKeys<SortKeys<A>>
 
 export type FindOneOptions<S extends FieldShape, P extends Projection<S> = Projection<S>> = {
   readonly session?: ClientSession
@@ -47,7 +69,7 @@ type SortValueValid<SortArg, S extends FieldShape> = [Exclude<SortArg, undefined
               ? false
               : Exclude<keyof Alternative, ScalarFieldPath<S>> extends never
                 ? Exclude<Alternative[keyof Alternative], 1 | -1 | undefined> extends never
-                  ? true
+                  ? SortWidthValid<Alternative>
                   : false
                 : false
             : false
@@ -188,7 +210,7 @@ export function mapSort(
       undefined,
       operation,
     )
-  if (operation === "aggregate" && sortWidth > 32)
+  if (sortWidth > 32)
     inputError(
       "sort",
       "invalidSortWidth",

@@ -118,10 +118,24 @@ const width32Sort = {
   field30: 1,
   field31: 1,
 } as const
+void wideSortOrders.find({}, { sort: width32Sort })
+void wideSortOrders.findOne({}, { sort: width32Sort })
 void wideSortOrders.aggregate().sort(width32Sort)
-const width33Sort = { id: 1, ...width32Sort }
+const width33Sort = { id: 1, ...width32Sort } as const
+// @ts-expect-error find sort arguments are limited to 32 declared fields.
+void wideSortOrders.find({}, { sort: width33Sort })
+// @ts-expect-error findOne sort arguments are limited to 32 declared fields.
+void wideSortOrders.findOne({}, { sort: width33Sort })
 // @ts-expect-error visible sort arguments are limited to 32 declared fields.
 void wideSortOrders.aggregate().sort(width33Sort)
+declare const validWideSortAlternatives: typeof width32Sort | { id: -1 }
+void wideSortOrders.find({}, { sort: validWideSortAlternatives })
+void wideSortOrders.findOne({}, { sort: validWideSortAlternatives })
+declare const invalidWideSortAlternatives: typeof width33Sort | { id: -1 }
+// @ts-expect-error every find sort alternative must have at most 32 fields.
+void wideSortOrders.find({}, { sort: invalidWideSortAlternatives })
+// @ts-expect-error every findOne sort alternative must have at most 32 fields.
+void wideSortOrders.findOne({}, { sort: invalidWideSortAlternatives })
 const paidTotals = reportOrdersBound
   .aggregate()
   .match({ status: "paid" })
