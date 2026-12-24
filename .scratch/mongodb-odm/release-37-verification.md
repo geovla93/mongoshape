@@ -1,6 +1,6 @@
 # Issue 37 frozen artifact verification
 
-Status: **automated verification and corrected-candidate editor review complete**. The user found the earlier missing-parent diagnostic confusing. The corrected diagnostic now names the nested path and required parent condition, and the user reviewed TypeScript 5.9 and 7.1 without reporting a further regression. Release approval remains a maintainer decision; this record does not close issue 37.
+Status: Issue 37 is resolved. Automated verification and corrected-candidate editor review are complete. The user found the earlier missing-parent diagnostic confusing. The corrected diagnostic names the nested path and required parent condition, and the user reviewed TypeScript 5.9 and 7.1 without reporting a further regression. Release approval remains a separate maintainer decision.
 
 ## Artifact and matrix
 
@@ -24,4 +24,4 @@ In the earlier user review, completions felt responsive and the errors seemed fi
 
 ## Remaining limitation
 
-The requested matrix, local checks and corrected-candidate editor review are recorded. The maintainer still owns release approval and tracker closure. This verification does not close issue 37 or the linked tracker work.
+The requested matrix, local checks and corrected-candidate editor review are recorded. Release approval and publication remain separate maintainer decisions.
