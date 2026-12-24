@@ -1990,3 +1990,108 @@ void db.shopOrders.find({}, { sort: { amount: -1, unknown: 1 } })
 void db.shopOrders.findOne({}, { skip: 1 })
 // @ts-expect-error Lazy result indexing remains unchecked.
 void (await lazyFindRows)[0].amount
+
+const conditionalSumDefinition = collection("conditional-sums", {
+  id: objectId("_id"),
+  amount: number(),
+  fee: number().optional(),
+  price: decimal128("unit_price"),
+  maybePrice: decimal128().nullable(),
+})
+const conditionalSums = mongoshape(nativeDb, {
+  schema: { conditionalSums: conditionalSumDefinition },
+}).conditionalSums
+declare const choosePrice: boolean
+const sumRef = choosePrice ? "$price" : "$amount"
+const conditionalTotals = conditionalSums
+  .aggregate()
+  .group({ _id: null, total: { $sum: sumRef }, rows: { $count: {} } })
+const conditionalRows = conditionalTotals.toArray()
+const conditionalRow = (await conditionalRows)[0]!
+const conditionalTotalExact: Equal<typeof conditionalRow.total, number | Decimal128> = true
+void conditionalTotalExact
+const directDecimalTotals = conditionalSums
+  .aggregate()
+  .group({ _id: null, total: { $sum: "$price" } })
+  .toArray()
+const directDecimalExact: Equal<Awaited<typeof directDecimalTotals>[number]["total"], Decimal128> =
+  true
+void directDecimalExact
+const conditionalCountExact: Equal<typeof conditionalRow.rows, number> = true
+void conditionalCountExact
+for await (const row of conditionalTotals) {
+  const iteratedTotalExact: Equal<typeof row.total, number | Decimal128> = true
+  void iteratedTotalExact
+  // @ts-expect-error A conditional total must be narrowed before numeric methods.
+  row.total.toFixed(2)
+  if (typeof row.total === "number") {
+    row.total.toFixed(2)
+  } else {
+    const decimalTotal: Decimal128 = row.total
+    void decimalTotal
+  }
+}
+const regroupedConditionalTotals = conditionalTotals.group({
+  _id: null,
+  total: { $sum: "$total" },
+})
+const regroupedConditionalRows = regroupedConditionalTotals.toArray()
+const regroupedConditionalExact: Equal<
+  Awaited<typeof regroupedConditionalRows>[number]["total"],
+  number | Decimal128
+> = true
+void regroupedConditionalExact
+for await (const row of regroupedConditionalTotals) {
+  const regroupedIteratedExact: Equal<typeof row.total, number | Decimal128> = true
+  void regroupedIteratedExact
+  if (typeof row.total === "number") {
+    row.total.toFixed(2)
+  } else {
+    const decimalTotal: Decimal128 = row.total
+    void decimalTotal
+  }
+}
+const projectedConditionalSource = conditionalSums.aggregate().project({ id: 0, source: sumRef })
+const projectedConditionalTotals = projectedConditionalSource.group({
+  _id: null,
+  total: { $sum: "$source" },
+})
+const projectedConditionalRows = projectedConditionalTotals.toArray()
+const projectedConditionalExact: Equal<
+  Awaited<typeof projectedConditionalRows>[number]["total"],
+  number | Decimal128
+> = true
+void projectedConditionalExact
+for await (const row of projectedConditionalTotals) {
+  const projectedIteratedExact: Equal<typeof row.total, number | Decimal128> = true
+  void projectedIteratedExact
+  if (typeof row.total === "number") {
+    row.total.toFixed(2)
+  } else {
+    const decimalTotal: Decimal128 = row.total
+    void decimalTotal
+  }
+}
+// @ts-expect-error A mixed conditional sum must be narrowed before matching a number.
+conditionalTotals.match({ total: 3 })
+void conditionalTotals.match({ rows: 3 })
+const maybeDecimalSource = choosePrice ? "$price" : "$maybePrice"
+// @ts-expect-error Nullable Decimal128 paths are not valid sum sources.
+conditionalSums.aggregate().group({ _id: null, total: { $sum: maybeDecimalSource } })
+const optionalNumberSource = choosePrice ? "$amount" : "$fee"
+const optionalNumberTotals = conditionalSums.aggregate().group({
+  _id: null,
+  total: { $sum: optionalNumberSource },
+})
+const optionalNumberRows = optionalNumberTotals.toArray()
+const optionalNumberExact: Equal<Awaited<typeof optionalNumberRows>[number]["total"], number> = true
+void optionalNumberExact
+const completeGroupAlternatives = choosePrice
+  ? ({ _id: null, total: { $sum: "$price" } } as const)
+  : ({ _id: null, total: { $sum: "$amount" } } as const)
+const completeGroupRows = conditionalSums.aggregate().group(completeGroupAlternatives).toArray()
+const completeGroupExact: Equal<
+  Awaited<typeof completeGroupRows>[number]["total"],
+  Decimal128 | number
+> = true
+void completeGroupExact

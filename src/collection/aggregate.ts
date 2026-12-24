@@ -424,12 +424,15 @@ type PipelineProjectShape<S extends FieldShape, A, Root extends boolean = true> 
       : PipelineProjectFields<S, A, Root>
     : never
   : never
+type SumField<S extends FieldShape, P extends string> = P extends unknown
+  ? FieldAtPath<S, P> extends { readonly kind: "decimal128" }
+    ? Field<"decimal128", undefined>
+    : Field<"number", undefined>
+  : never
 type AccumulatorField<S extends FieldShape, E> = E extends { readonly $count: Record<never, never> }
   ? Field<"number", undefined>
   : E extends { readonly $sum: `$${infer P}` }
-    ? FieldAtPath<S, P> extends { readonly kind: "decimal128" }
-      ? Field<"decimal128", undefined>
-      : Field<"number", undefined>
+    ? SumField<S, P>
     : never
 type GroupAccumulatorKeys<A> = {
   [K in Exclude<keyof A, "_id">]: Exclude<A[K], undefined> extends never
@@ -450,10 +453,13 @@ type GroupAccumulatorArgument<S extends FieldShape, A> = {
 }
 type GroupShape<S extends FieldShape, A> = S extends unknown
   ? A extends GroupArgument<S>
-    ? Simplify<
-        { _id: GroupKeyField<S, A> } & {
-          [K in GroupAccumulatorKeys<A>]: AccumulatorField<S, Exclude<A[K], undefined>>
-        }
+    ? ProjectShapeWithAliases<
+        Simplify<
+          { _id: GroupKeyField<S, A> } & {
+            [K in GroupAccumulatorKeys<A>]: AccumulatorField<S, Exclude<A[K], undefined>>
+          }
+        >,
+        GroupAccumulatorKeys<A>
       >
     : never
   : never
