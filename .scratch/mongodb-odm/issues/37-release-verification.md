@@ -4,7 +4,7 @@
 
 **Blocked by:** 26 (Sort and page projected orders), 28 (Import ordered batches), 30 (Guard nested address changes), 31 (Delete one or many orders), 35 (Rank customers on independent branches), 36 (Adopt MongoShape on existing orders)
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 - [ ] Record the tarball identity, Node engine and driver peer ranges, exact component versions and results per combination. Install identical bytes in two isolated ESM applications outside the repository. Use only public imports from `mongoshape` and the application’s `mongodb`. Keep the existing shop’s driver unchanged and run its full suites.
 - [ ] In both applications compile at ES2022 with matching Node types explicitly included. Enable `strict`, `exactOptionalPropertyTypes` and `noUncheckedIndexedAccess`. Disable `skipLibCheck`. Verify one shared driver and round trips of ObjectId, Decimal128, Binary and UUID without a separate BSON install. Compile and run the paid-order example and reject a discarded field. For every driver 8 combination, including the minimum run, install the tarball and driver together in the fresh application and repeat these checks.
