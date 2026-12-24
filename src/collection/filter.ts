@@ -43,7 +43,7 @@ type ArrayFilterOperators<F> = {
   readonly $contains?: F extends { readonly element?: infer E } ? ElementValue<E> : never
 } & (F extends { readonly isNullable: true } ? { readonly $isNull?: true } : unknown)
 type ArrayFilterValue<F> = ArrayFilterOperators<F> & AtLeastOne<ArrayFilterOperators<F>>
-type FieldFilterValue<F> = F extends { readonly kind: "object" }
+export type FieldFilterValue<F> = F extends { readonly kind: "object" }
   ? ObjectFilterValue<F>
   : F extends { readonly kind: "array" }
     ? ArrayFilterValue<F>
