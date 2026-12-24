@@ -76,6 +76,11 @@ function validateFieldMap(fields: Shape): void {
     if (value.kind === "object" && value.children) validateFieldMap(value.children)
   }
 }
+function snapshotFieldMap<const S extends Shape>(fields: S): S {
+  const snapshot = Object.freeze(Object.fromEntries(Object.entries(fields))) as S
+  validateFieldMap(snapshot)
+  return snapshot
+}
 export const string = constructor("string")
 export function array<const E extends FieldDefinition>(element: E): ArrayField<E>
 export function array<const N extends string, const E extends FieldDefinition>(
@@ -128,8 +133,7 @@ export function object(
   ) {
     throw new TypeError("object requires a plain field map")
   }
-  validateFieldMap(fields)
-  const snapshot = Object.freeze(Object.fromEntries(Object.entries(fields))) as Shape
+  const snapshot = snapshotFieldMap(fields)
   return new Field(
     "object",
     typeof first === "string" ? first : undefined,
@@ -175,8 +179,8 @@ class CollectionDefinition<Name extends string, S extends Shape> {
   ) {
     validateName(name)
     let roots = 0
-    validateFieldMap(fields)
-    for (const [key, value] of Object.entries(fields)) {
+    const snapshot = snapshotFieldMap(fields)
+    for (const [key, value] of Object.entries(snapshot)) {
       const field = value
       const target = field.storedName ?? key
       if (target === "_id") {
@@ -186,7 +190,7 @@ class CollectionDefinition<Name extends string, S extends Shape> {
       }
     }
     if (roots !== 1) throw new TypeError("Collection definition requires one root ObjectId")
-    this.fields = Object.freeze(Object.fromEntries(Object.entries(fields))) as S
+    this.fields = snapshot
     Object.freeze(this)
   }
 }

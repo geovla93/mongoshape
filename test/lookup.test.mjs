@@ -334,6 +334,103 @@ describe("collection definitions", () => {
     ).not.toThrow()
   })
 
+  it("captures root field mappings once", async () => {
+    let reads = 0
+    const fields = {
+      id: api.objectId("_id"),
+      a: api.string("first"),
+      get b() {
+        reads++
+        return api.string(reads <= 2 ? "second" : "first")
+      },
+    }
+    const definition = api.collection("orders", fields)
+    const insertOne = vi.fn().mockResolvedValue({ acknowledged: true })
+    const bound = api.mongoshape(
+      { collection: () => ({ insertOne }) },
+      { schema: { orders: definition } },
+    ).orders
+    const id = new api.ObjectId()
+
+    const returnedId = await bound.insertOne({ id, a: "value-a", b: "value-b" })
+
+    expect(insertOne.mock.calls[0][0]).toEqual({
+      _id: id,
+      first: "value-a",
+      second: "value-b",
+    })
+    expect(returnedId).toEqual(id)
+    expect(reads).toBe(1)
+  })
+
+  it("captures embedded field mappings once", async () => {
+    let reads = 0
+    const fields = {
+      get postalCode() {
+        reads++
+        return api.string(reads === 1 ? "postal_code" : "changed")
+      },
+      country: api.string("country_code"),
+    }
+    const address = api.object(fields)
+    const definition = api.collection("orders", { id: api.objectId("_id"), address })
+    const insertOne = vi.fn().mockResolvedValue({ acknowledged: true })
+    const bound = api.mongoshape(
+      { collection: () => ({ insertOne }) },
+      { schema: { orders: definition } },
+    ).orders
+
+    await bound.insertOne({
+      id: new api.ObjectId(),
+      address: { postalCode: "known", country: "GR" },
+    })
+
+    expect(insertOne.mock.calls[0][0].address).toEqual({
+      postal_code: "known",
+      country_code: "GR",
+    })
+    expect(reads).toBe(1)
+  })
+
+  it("rejects a collision in the first field map snapshot", () => {
+    let reads = 0
+    const fields = {
+      id: api.objectId("_id"),
+      a: api.string("same"),
+      get b() {
+        reads++
+        return api.string(reads === 1 ? "same" : "unique")
+      },
+    }
+
+    expect(() => api.collection("orders", fields)).toThrow(TypeError)
+    expect(reads).toBe(1)
+  })
+
+  it("keeps the first root ID field mapping", async () => {
+    let reads = 0
+    const fields = {
+      get id() {
+        reads++
+        return reads === 1 ? api.objectId("_id") : api.string("_id")
+      },
+      label: api.string(),
+    }
+    const definition = api.collection("orders", fields)
+    const insertOne = vi.fn().mockResolvedValue({ acknowledged: true })
+    const bound = api.mongoshape(
+      { collection: () => ({ insertOne }) },
+      { schema: { orders: definition } },
+    ).orders
+    const id = new api.ObjectId()
+
+    const returnedId = await bound.insertOne({ id, label: "kept" })
+
+    expect(insertOne.mock.calls[0][0]).toEqual({ _id: id, label: "kept" })
+    expect(returnedId).toEqual(id)
+    expect(reads).toBe(1)
+  })
+
   it("rejects malformed oneOf choices and the removed choices-then-name call", () => {
     const sparseChoices = ["open"]
     sparseChoices.length = 2
