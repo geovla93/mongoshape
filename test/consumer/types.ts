@@ -1754,6 +1754,47 @@ qualifyingPaidTotals.project(optionalPipelineSelection)
 const widenedPipelineFlag: { total: number } = { total: 1 }
 // @ts-expect-error Nonliteral projection flags lose the selected row shape.
 qualifyingPaidTotals.project(widenedPipelineFlag)
+// @ts-expect-error The ID selection must be a single flag.
+projectionDb.aggregate().project({ id: zeroOrOne })
+const ambiguousIdProjection = { id: zeroOrOne, amount: 1 } as const
+// @ts-expect-error A saved projection cannot include or exclude the ID with the same flag.
+projectionDb.aggregate().project(ambiguousIdProjection)
+void projectionDb.aggregate().project({ id: 0, amount: 1 })
+void projectionDb.aggregate().project({ id: 1, amount: 1 })
+const ambiguousGroupedIdProjection = () => ({ _id: zeroOrOne, total: 1 }) as const
+// @ts-expect-error The grouped ID selection must be a single flag.
+qualifyingPaidTotals.project(ambiguousGroupedIdProjection())
+void qualifyingPaidTotals.project({ _id: 0, total: 1 })
+const selectIdProjection = (includeId: boolean) =>
+  includeId ? ({ id: 1, amount: 1 } as const) : ({ id: 0, amount: 1 } as const)
+const selectIdQuery = projectionDb.aggregate().project(selectIdProjection(true))
+const selectIdRows = await selectIdQuery.toArray()
+const selectIdRowsExact: Equal<
+  typeof selectIdRows,
+  ({ amount: number } | { id: ObjectId; amount: number })[]
+> = true
+void selectIdRowsExact
+for (const row of selectIdRows) {
+  const amount: number = row.amount
+  void amount
+  // @ts-expect-error The ID only exists in one projection alternative.
+  void row.id
+  if ("id" in row) void row.id.toHexString()
+}
+for await (const row of selectIdQuery) {
+  const amount: number = row.amount
+  void amount
+  // @ts-expect-error The ID only exists in one projection alternative.
+  void row.id
+  if ("id" in row) void row.id.toHexString()
+}
+// @ts-expect-error Sort must be valid in both ID projection alternatives.
+void selectIdQuery.sort({ id: 1 })
+void selectIdQuery.sort({ amount: 1 })
+declare const amountFlagOrReference: 1 | "$customerId"
+// @ts-expect-error A projected field cannot alternate between a flag and a copy reference.
+projectionDb.aggregate().project({ amount: amountFlagOrReference })
+void projectionDb.aggregate().project({ amount: "$customerId" })
 // @ts-expect-error Later stages must work for every projection alternative.
 qualifyingPaidTotals.project(chooseGroupedColumns(true)).match({ total: { $gte: 0 } })
 const invalidProjectionAlternative = (includeAmount: boolean) =>

@@ -218,6 +218,8 @@ type PipelinePathEveryBranch<S extends FieldShape> = {
     : P
 }[PipelinePath<S>]
 type PipelineRef<S extends FieldShape> = `$${PipelinePathEveryBranch<S>}`
+type HasAmbiguousProjectFlag<V> =
+  Extract<V, 0 | 1> extends never ? false : [V] extends [0] ? false : [V] extends [1] ? false : true
 type ValidProjectValue<S extends FieldShape, K, V> = V extends 0 | 1
   ? number extends V
     ? never
@@ -246,7 +248,13 @@ type ProjectionArgBranch<S extends FieldShape, A> =
   ProjectAliasCollisions<S, A> extends never
     ? ProjectOverlapKeys<A> extends never
       ? ProjectHasMixedModes<S, A> extends false
-        ? { [K in keyof A]: K extends string ? ValidProjectValue<S, K, A[K]> : never }
+        ? {
+            [K in keyof A]: K extends string
+              ? HasAmbiguousProjectFlag<A[K]> extends true
+                ? never
+                : ValidProjectValue<S, K, A[K]>
+              : never
+          }
         : never
       : never
     : never
