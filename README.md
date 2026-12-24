@@ -121,6 +121,8 @@ try {
 
 `shopOrders` is the application binding and targets the stored collection `orders`. Filters and returned documents use application field names. Direct driver calls use stored names such as `_id` and `customer_id`. The lookup result has required `id`, `customerId`, `amount` and `status` fields, or is `null` when no order matches.
 
+In both `collection` and `object` field maps, every own string key must be enumerable. A non-enumerable string key causes a `TypeError` when you define the collection or embedded document.
+
 ## Save and consume a find
 
 `find()` returns a lazy query. Consume it as a validated array or stream it with `for await`. Each consumption runs the captured filter again with a fresh driver cursor, so a saved query can see documents inserted after it was created. Breaking out of iteration closes that cursor. If you pass a session, MongoShape forwards it to each execution. The caller owns the session lifecycle.

@@ -77,7 +77,12 @@ function validateFieldMap(fields: Shape): void {
   }
 }
 function snapshotFieldMap<const S extends Shape>(fields: S): S {
-  const snapshot = Object.freeze(Object.fromEntries(Object.entries(fields))) as S
+  const entries = Object.getOwnPropertyNames(fields).map((name) => {
+    const descriptor = Object.getOwnPropertyDescriptor(fields, name)
+    if (!descriptor?.enumerable) throw new TypeError("Fields must be enumerable own properties")
+    return [name, fields[name]] as const
+  })
+  const snapshot = Object.freeze(Object.fromEntries(entries)) as S
   validateFieldMap(snapshot)
   return snapshot
 }
