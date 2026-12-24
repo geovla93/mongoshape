@@ -396,12 +396,32 @@ type ProjectedTop<S extends FieldShape, A, Root extends boolean = true> =
         keyof NestedProjectFields<S, A, Root>
       >
     : Omit<S, RootExcluded<S, A> | keyof NestedProjectFields<S, A, Root>>
+type AmbiguousAliasKeys<S extends FieldShape, Keys extends keyof S> = {
+  [K in Keys]: true extends IsUnion<S[K]> ? K : never
+}[Keys]
+type ExpandAliasFields<S extends FieldShape, Keys extends keyof S> = [Keys] extends [never]
+  ? S
+  : ExpandAliasField<S, Keys, LastOfUnion<Keys> & Keys>
+type ExpandAliasField<
+  S extends FieldShape,
+  Keys extends keyof S,
+  K extends Keys,
+  F extends S[K] = S[K],
+> = F extends unknown
+  ? ExpandAliasFields<{ [P in keyof S]: P extends K ? F : S[P] }, Exclude<Keys, K>>
+  : never
+type ProjectShapeWithAliases<S extends FieldShape, Keys> = string extends keyof S
+  ? S
+  : ExpandAliasFields<S, AmbiguousAliasKeys<S, Extract<Keys, keyof S>>>
+type PipelineProjectFields<S extends FieldShape, A, Root extends boolean> = Simplify<
+  ProjectedTop<S, A, Root> &
+    NestedProjectFields<S, A, Root> & { [K in AliasKeys<S, A>]: AliasField<S, A[K]> }
+>
 type PipelineProjectShape<S extends FieldShape, A, Root extends boolean = true> = A extends unknown
   ? S extends unknown
-    ? Simplify<
-        ProjectedTop<S, A, Root> &
-          NestedProjectFields<S, A, Root> & { [K in AliasKeys<S, A>]: AliasField<S, A[K]> }
-      >
+    ? Root extends true
+      ? ProjectShapeWithAliases<PipelineProjectFields<S, A, Root>, AliasKeys<S, A>>
+      : PipelineProjectFields<S, A, Root>
     : never
   : never
 type AccumulatorField<S extends FieldShape, E> = E extends { readonly $count: Record<never, never> }
@@ -449,8 +469,10 @@ type ValidAccumulator<S extends FieldShape, E> = E extends { readonly $sum: infe
       : never
     : never
 
-export interface AggregateQuery<S extends FieldShape> extends AsyncIterable<DocumentOf<S>> {
-  toArray(): Promise<DocumentOf<S>[]>
+type AggregateRow<S extends FieldShape> = S extends unknown ? DocumentOf<S> : never
+
+export interface AggregateQuery<S extends FieldShape> extends AsyncIterable<AggregateRow<S>> {
+  toArray(): Promise<AggregateRow<S>[]>
   match<const F>(
     filter: F &
       Filter<S> &

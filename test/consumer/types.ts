@@ -1877,6 +1877,101 @@ type CopiedLeafRow = Awaited<typeof copiedLeafRows>[number]
 const copiedLeafKeys: Equal<keyof CopiedLeafRow, "postal"> = true
 const copiedLeafExact: Equal<CopiedLeafRow["postal"], string | undefined> = true
 void [copiedLeafKeys, copiedLeafExact]
+
+const conditionalAliasOrders = collection("pipeline-conditional-aliases", {
+  id: objectId("_id"),
+  customerId: string("customer_id"),
+  nickname: string().optional(),
+  note: string().nullable(),
+  amount: number(),
+  shipping: object({ city: string() }).nullable().optional(),
+})
+const conditionalAliases = mongoshape(nativeDb, {
+  schema: { conditionalAliasOrders },
+}).conditionalAliasOrders
+declare const chooseAlias: boolean
+const optionalAlias = conditionalAliases
+  .aggregate()
+  .project({ id: 0, label: chooseAlias ? "$customerId" : "$nickname" })
+for (const row of await optionalAlias.toArray()) {
+  const exact: Equal<typeof row.label, string | undefined> = true
+  // @ts-expect-error The selected nickname can be absent.
+  row.label.toUpperCase()
+  // @ts-expect-error A possibly absent alias cannot be assigned to a string.
+  const label: string = row.label
+  if ("label" in row) row.label.toUpperCase()
+  void [exact, label]
+}
+const repeatedAlias = optionalAlias.project({ renamed: "$label" })
+for (const row of await repeatedAlias.toArray()) {
+  const exact: Equal<typeof row.renamed, string | undefined> = true
+  // @ts-expect-error Copying the alias again preserves its optionality.
+  row.renamed.toUpperCase()
+  if ("renamed" in row) row.renamed.toUpperCase()
+  void exact
+}
+const nullableAlias = conditionalAliases
+  .aggregate()
+  .project({ id: 0, label: chooseAlias ? "$customerId" : "$note" })
+for (const row of await nullableAlias.toArray()) {
+  const exact: Equal<typeof row.label, string | null> = true
+  // @ts-expect-error The selected note can be null.
+  row.label.toUpperCase()
+  if (row.label !== null) row.label.toUpperCase()
+  void exact
+}
+const optionalLeafAlias = conditionalAliases
+  .aggregate()
+  .project({ id: 0, label: chooseAlias ? "$customerId" : "$shipping.city" })
+for (const row of await optionalLeafAlias.toArray()) {
+  const exact: Equal<typeof row.label, string | undefined> = true
+  // @ts-expect-error The alias is absent when the selected city's parent is missing or null.
+  row.label.toUpperCase()
+  if ("label" in row) row.label.toUpperCase()
+  void exact
+}
+const heterogeneousAlias = conditionalAliases
+  .aggregate()
+  .project({ id: 0, label: chooseAlias ? "$customerId" : "$amount" })
+// @ts-expect-error A numeric filter is invalid when the selected alias is a string.
+heterogeneousAlias.match({ label: 5 })
+void heterogeneousAlias.sort({ label: 1 })
+
+declare const chooseOtherAlias: boolean
+const independentAliases = conditionalAliases.aggregate().project({
+  id: 0,
+  label: chooseAlias ? "$customerId" : "$nickname",
+  comment: chooseOtherAlias ? "$customerId" : "$note",
+  amount: 1,
+})
+for await (const row of independentAliases) {
+  const labelExact: Equal<typeof row.label, string | undefined> = true
+  const commentExact: Equal<typeof row.comment, string | null> = true
+  const amountExact: Equal<typeof row.amount, number> = true
+  void [labelExact, commentExact, amountExact]
+}
+const requiredAlias = paymentOrdersBound
+  .aggregate()
+  .project({ id: 0, label: chooseAlias ? "$customerId" : "$status" })
+for (const row of await requiredAlias.toArray()) {
+  const exact: Equal<typeof row.label, string> = true
+  row.label.toUpperCase()
+  void exact
+}
+const correlatedAliasRows = conditionalAliases
+  .aggregate()
+  .project(
+    chooseAlias
+      ? { id: 0, marker: "$amount", label: "$nickname" }
+      : { id: 0, marker: "$customerId", label: "$note" },
+  )
+  .toArray()
+const correlatedAliasExact: Equal<
+  Awaited<typeof correlatedAliasRows>[number],
+  { marker: number; label?: string } | { marker: string; label: string | null }
+> = true
+void correlatedAliasExact
+
 // @ts-expect-error A copied alias cannot reuse a stored name from a retained field.
 projectionDb.aggregate().project({ shipping: 1, shipping_address: "$shipping" })
 // @ts-expect-error A parent and its child cannot both be selected.
