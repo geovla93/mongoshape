@@ -380,6 +380,37 @@ const order: NewOrder = { customerId: "c1", amount: 45, billing: { postalCode: "
 
 On insert, the omitted status becomes `"open"`, shipping becomes `null`, and billing retains its required `postalCode` key. A supplied `"paid"` status or shipping value takes precedence. Reads return application field names such as `shipping.postalCode`. Direct driver calls use stored names such as `shipping_address.postal_code`. For an older order with no shipping key, the inferred full read type keeps `shipping` optional. Use `"shipping" in order` to distinguish absence from `null`.
 
+## Adopt MongoShape in an existing shop
+
+Start with a driver-only shop and record the direct calls it already relies on. Install the MongoShape tarball into that application while keeping its MongoDB driver installation, then rerun the direct checks and add typed operations. Keep direct calls on the application's own client and database; MongoShape does not create or replace either one.
+
+Consider an `orders` collection where older documents may have no `shipping_address`, and one legacy order has `amount: "45"`. Declare shipping as optional and nullable when absence is valid for old reads:
+
+```ts
+const orders = collection("orders", {
+  id: objectId("_id"),
+  customerId: string("customer_id"),
+  status: oneOf(["open", "paid"]),
+  amount: number(),
+  shipping: object("shipping_address", {
+    postalCode: string("postal_code"),
+  })
+    .nullable()
+    .optional()
+    .default(null),
+})
+```
+
+The explicit `null` default applies to new inserts. It does not fill missing shipping on reads or updates. A required nullable shipping declaration also writes `null` when omitted on insert, but a full read of a document with no `shipping_address` fails. With either declaration, a valid address and explicit `null` survive full reads. The malformed string amount fails at `amount` under both declarations because optional shipping does not loosen amount validation.
+
+Use a projection when the operation needs only fields that are known to be valid. A customer-only projection can list all four sample orders, including two rows for `c1`, without selecting the malformed amount or any order ID. `distinct("customerId", {})` returns the three customer IDs. A postal-code projection omits its `shipping` key when the stored parent is missing or null, and distinct postal codes include only `"10558"`. Compare mapped reads with a direct driver lookup when checking a migration or stored field mapping.
+
+After confirming payment independently, update only the legacy order's status by ID. The update matches and modifies that order without reading the amount. A direct lookup still shows the stored string. A customer-only typed read succeeds, while a full read and an amount-only read fail at `amount`; neither coerces, repairs, defaults, nor retries through the driver. If the application must display the old amount format, read it directly using stored field names and validate that legacy format explicitly.
+
+Aggregation validates its final output, not every source document. MongoDB `$sum` ignores a nonnumeric amount, while `$count` still counts that order. The two paid `c1` orders with amounts `65` and `"45"` therefore report total `65` and count `2`; filtering that result for totals of at least `100` returns no rows without a validation error. Two numeric paid orders worth `65` and `45` report `110`. A valid aggregate result does not prove that every source amount was valid.
+
+Before relying on unrestricted full reads, check existing source data against the collection definition and make sure every writer keeps it valid. Keep shipping optional while absence is meaningful. Switch to required nullable shipping only after every order has an address or explicit `null`, and every writer stores that key. Insert defaults alone cannot establish either condition.
+
 ## Store arrays of values and documents
 
 Array and element rules are independent. `tags` below can be omitted, set to `null`, be empty, or contain nullable string elements. Embedded address arrays keep mapped field names and apply defaults independently to each non-null element.

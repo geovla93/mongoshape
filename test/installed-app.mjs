@@ -43,3 +43,52 @@ export async function installConsumer(directory) {
     },
   }
 }
+
+export async function installExistingShop(directory, databaseName) {
+  const cwd = join(directory, "existing-shop")
+  await mkdir(cwd)
+  await cp(join(import.meta.dirname, "consumer"), cwd, { recursive: true })
+  const manifest = join(cwd, "package.json")
+  const packageJson = {
+    name: "mongoshape-existing-shop",
+    private: true,
+    type: "module",
+    dependencies: { mongodb: "8.0.0" },
+    devDependencies: { typescript: "5.9.3", "@types/node": "^24.0.0" },
+  }
+  await writeFile(manifest, JSON.stringify(packageJson))
+  execFileSync("pnpm", ["install", "--prefer-offline", "--no-frozen-lockfile"], {
+    cwd,
+    stdio: "inherit",
+  })
+
+  // This child process has only MongoDB installed and seeds the shop before the tarball exists.
+  execFileSync(process.execPath, ["shop-direct.mjs"], {
+    cwd,
+    env: { ...process.env, SHOP_DATABASE: databaseName },
+    stdio: "inherit",
+  })
+
+  const tarball = "mongoshape.tgz"
+  execFileSync("pnpm", ["pack", "--out", join(directory, tarball)], {
+    cwd: join(import.meta.dirname, ".."),
+    stdio: "inherit",
+  })
+  packageJson.dependencies.mongoshape = `file:../${tarball}`
+  await writeFile(manifest, JSON.stringify(packageJson))
+  execFileSync("pnpm", ["install", "--prefer-offline", "--no-frozen-lockfile"], {
+    cwd,
+    stdio: "inherit",
+  })
+
+  const installedManifest = await realpath(join(cwd, "node_modules", "mongoshape", "package.json"))
+  const appRequire = createRequire(manifest)
+  return {
+    api: await import(pathToFileURL(join(cwd, "api.mjs")).href),
+    consumerDirectory: cwd,
+    metadata: JSON.parse(await readFile(installedManifest, "utf8")),
+    appPackage: JSON.parse(await readFile(manifest, "utf8")),
+    appDriver: appRequire.resolve("mongodb"),
+    packageDriver: createRequire(installedManifest).resolve("mongodb"),
+  }
+}

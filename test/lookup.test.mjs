@@ -1,9 +1,9 @@
-import { mkdtemp, rm, writeFile } from "node:fs/promises"
+import { mkdtemp, realpath, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { createRequire } from "node:module"
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
-import { installConsumer } from "./installed-app.mjs"
+import { installConsumer, installExistingShop } from "./installed-app.mjs"
 
 let directory, app, api, orders
 
@@ -5999,4 +5999,182 @@ describe("installed application on a replica set", () => {
     findOne.mockRejectedValueOnce(error)
     await expect(bind(first).findOne({ id })).rejects.toBe(error)
   })
+})
+
+it("adopts a driver shop with missing shipping and a malformed legacy amount", async () => {
+  const shopDirectory = await mkdtemp(join(tmpdir(), "mongoshape-existing-shop-"))
+  const databaseName = `mongoshape_existing_shop_${new api.ObjectId().toHexString()}`
+  const shopApp = await installExistingShop(shopDirectory, databaseName)
+  const shopApi = shopApp.api
+  const shopClient = new shopApi.MongoClient(process.env.MONGODB_URI, { monitorCommands: true })
+  await shopClient.connect()
+  const database = shopClient.db(databaseName)
+  const native = database.collection("orders")
+  const orderFindCommands = []
+  shopClient.on("commandStarted", (event) => {
+    if (event.commandName === "find" && event.command.find === "orders")
+      orderFindCommands.push(event)
+  })
+  const ids = ["11", "12", "13", "14"].map(
+    (id) => new shopApi.ObjectId(`0000000000000000000000${id}`),
+  )
+  try {
+    expect(await realpath(shopApp.appDriver)).toBe(await realpath(shopApp.packageDriver))
+    expect(shopApp.metadata.peerDependencies.mongodb).toBe("^7.6.0 || ^8.0.0")
+    expect(shopApp.appPackage.dependencies.mongodb).toBe("8.0.0")
+    expect(await native.findOne({ _id: ids[0] })).toMatchObject({ customer_id: "c2", amount: 45 })
+    expect(await native.countDocuments({ status: "open" })).toBe(3)
+    expect(await native.countDocuments({})).toBe(4)
+
+    const address = shopApi.object("shipping_address", {
+      postalCode: shopApi.string("postal_code"),
+    })
+    const optional = shopApi.collection("orders", {
+      id: shopApi.objectId("_id"),
+      customerId: shopApi.string("customer_id"),
+      status: shopApi.oneOf(["open", "paid"]).default("open"),
+      amount: shopApi.number(),
+      shipping: address.nullable().optional().default(null),
+    })
+    const required = shopApi.collection("orders", {
+      id: shopApi.objectId("_id"),
+      customerId: shopApi.string("customer_id"),
+      status: shopApi.oneOf(["open", "paid"]).default("open"),
+      amount: shopApi.number(),
+      shipping: address.nullable(),
+    })
+    const optionalOrders = shopApi.mongoshape(database, { schema: { orders: optional } }).orders
+    const requiredOrders = shopApi.mongoshape(database, { schema: { orders: required } }).orders
+
+    const firstOptional = await optionalOrders.findOne({ id: ids[0] })
+    expect(firstOptional).not.toHaveProperty("shipping")
+    await expect(requiredOrders.findOne({ id: ids[0] })).rejects.toMatchObject({
+      phase: "result",
+      path: "shipping",
+    })
+    for (const bound of [optionalOrders, requiredOrders]) {
+      expect(await bound.findOne({ id: ids[1] })).toMatchObject({
+        customerId: "c3",
+        shipping: { postalCode: "10558" },
+      })
+      expect(await bound.findOne({ id: ids[2] })).toHaveProperty("shipping", null)
+      await expect(bound.findOne({ id: ids[3] })).rejects.toMatchObject({
+        phase: "result",
+        path: "amount",
+        expected: "number",
+        actual: "string",
+      })
+    }
+
+    for (const bound of [optionalOrders, requiredOrders]) {
+      const customers = await bound.find({}, { projection: { id: 0, customerId: 1 } }).toArray()
+      expect(customers).toHaveLength(4)
+      expect(customers.every((row) => Object.keys(row).join(",") === "customerId")).toBe(true)
+      expect(
+        customers.map(({ customerId }) => customerId).filter((value) => value === "c1"),
+      ).toHaveLength(2)
+      expect(new Set(await bound.distinct("customerId", {}))).toEqual(new Set(["c2", "c3", "c1"]))
+      expect(await bound.distinct("shipping.postalCode", {})).toEqual(["10558"])
+      const postalRows = await bound
+        .find({}, { projection: { id: 0, "shipping.postalCode": 1 } })
+        .toArray()
+      expect(postalRows.some((row) => Object.hasOwn(row, "shipping"))).toBe(true)
+      expect(postalRows.filter((row) => Object.hasOwn(row, "shipping"))).toHaveLength(1)
+    }
+
+    const mapped = await optionalOrders.findOne(
+      { id: ids[1] },
+      { projection: { id: 0, customerId: 1, "shipping.postalCode": 1 } },
+    )
+    const direct = await native.findOne(
+      { _id: ids[1] },
+      { projection: { _id: 0, customer_id: 1, "shipping_address.postal_code": 1 } },
+    )
+    expect(mapped).toStrictEqual({
+      customerId: direct.customer_id,
+      shipping: { postalCode: direct.shipping_address.postal_code },
+    })
+
+    const newOptionalId = await optionalOrders.insertOne({ customerId: "c4", amount: 5 })
+    const newRequiredId = await requiredOrders.insertOne({ customerId: "c5", amount: 6 })
+    expect(await native.findOne({ _id: newOptionalId })).toHaveProperty("shipping_address", null)
+    expect(await native.findOne({ _id: newRequiredId })).toHaveProperty("shipping_address", null)
+
+    // Independent confirmation is complete; update only the payment status by ID.
+    const update = await optionalOrders.updateOne({ id: ids[3] }, { $set: { status: "paid" } })
+    expect(update).toMatchObject({ matchedCount: 1, modifiedCount: 1 })
+    expect(await native.findOne({ _id: ids[3] })).toHaveProperty("amount", "45")
+    expect(
+      await optionalOrders.findOne({ id: ids[3] }, { projection: { id: 0, customerId: 1 } }),
+    ).toStrictEqual({ customerId: "c1" })
+    orderFindCommands.length = 0
+    await expect(optionalOrders.findOne({ id: ids[3] })).rejects.toMatchObject({
+      phase: "result",
+      path: "amount",
+      expected: "number",
+      actual: "string",
+    })
+    expect(orderFindCommands).toHaveLength(1)
+    orderFindCommands.length = 0
+    await expect(
+      optionalOrders.findOne({ id: ids[3] }, { projection: { id: 0, amount: 1 } }),
+    ).rejects.toMatchObject({ path: "amount", expected: "number", actual: "string" })
+    expect(orderFindCommands).toHaveLength(1)
+
+    const typed = await optionalOrders
+      .aggregate()
+      .match({ customerId: "c1", status: "paid" })
+      .group({ _id: "$customerId", total: { $sum: "$amount" }, count: { $count: {} } })
+      .toArray()
+    const directReport = await native
+      .aggregate([
+        { $match: { customer_id: "c1", status: "paid" } },
+        { $group: { _id: "$customer_id", total: { $sum: "$amount" }, count: { $count: {} } } },
+      ])
+      .toArray()
+    expect(typed).toStrictEqual([{ _id: "c1", total: 65, count: 2 }])
+    expect(directReport).toStrictEqual([{ _id: "c1", total: 65, count: 2 }])
+    expect(
+      await optionalOrders
+        .aggregate()
+        .match({ customerId: "c1", status: "paid" })
+        .group({ _id: "$customerId", total: { $sum: "$amount" }, count: { $count: {} } })
+        .match({ total: { $gte: 100 } })
+        .toArray(),
+    ).toEqual([])
+
+    const numericNative = database.collection("numeric_orders")
+    await numericNative.insertMany([
+      { _id: new shopApi.ObjectId(), customer_id: "c1", status: "paid", amount: 65 },
+      { _id: new shopApi.ObjectId(), customer_id: "c1", status: "paid", amount: 45 },
+    ])
+    const numericDefinition = shopApi.collection("numeric_orders", {
+      id: shopApi.objectId("_id"),
+      customerId: shopApi.string("customer_id"),
+      status: shopApi.oneOf(["open", "paid"]),
+      amount: shopApi.number(),
+    })
+    const numericOrders = shopApi.mongoshape(database, {
+      schema: { orders: numericDefinition },
+    }).orders
+    const numericTyped = await numericOrders
+      .aggregate()
+      .match({ customerId: "c1", status: "paid" })
+      .group({ _id: "$customerId", total: { $sum: "$amount" }, count: { $count: {} } })
+      .match({ total: { $gte: 100 } })
+      .toArray()
+    expect(numericTyped).toEqual([{ _id: "c1", total: 110, count: 2 }])
+    const numericDirect = await numericNative
+      .aggregate([
+        { $match: { customer_id: "c1", status: "paid" } },
+        { $group: { _id: "$customer_id", total: { $sum: "$amount" }, count: { $count: {} } } },
+        { $match: { total: { $gte: 100 } } },
+      ])
+      .toArray()
+    expect(numericDirect).toStrictEqual([{ _id: "c1", total: 110, count: 2 }])
+  } finally {
+    await database.dropDatabase()
+    await shopClient.close()
+    await rm(shopDirectory, { recursive: true, force: true })
+  }
 })
