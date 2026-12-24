@@ -63,6 +63,10 @@ copiedAddress.match({/*completion:copied*/})
 copiedAddress.match({ "destination.city": "Athens" })
 
 bound.updateOne({ id: new ObjectId() }, { $set: { "shipping.postalCode": "10558" } })
+const missingGuardFilter = { id: new ObjectId() } as const
+bound.updateOne(missingGuardFilter, { $set: { "shipping.postalCode": "11527" } })
+const returnedMissingGuardFilter = () => ({ id: new ObjectId() }) as const
+bound.updateMany(returnedMissingGuardFilter(), { $set: { "shipping.postalCode": "10001" } })
 const withAddress = () => ({ shipping: { $ne: null } })
 bound.updateOne(
   { id: new ObjectId(), ...withAddress() },

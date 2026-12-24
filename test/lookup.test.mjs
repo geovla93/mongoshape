@@ -244,6 +244,7 @@ it("diagnoses missing parent guards on saved and returned nested updates", async
       'const definition = collection("orders", { id: objectId("_id"), shipping: object({ postalCode: string(), details: object({ label: string() }).optional() }).nullable().optional() })',
       "declare const native: Db",
       "const bound = mongoshape(native, { schema: { orders: definition } }).orders",
+      'bound.updateOne({ id: new ObjectId() }, { $set: { "shipping.postalCode": "10558" } })',
       "const saved = { id: new ObjectId() } as const",
       'bound.updateOne(saved, { $set: { "shipping.postalCode": "11527" } })',
       "const returned = () => ({ $and: [{ id: new ObjectId() }, { $or: [{ shipping: { $hasValue: true } }, { id: new ObjectId() }] }] }) as const",
@@ -260,16 +261,16 @@ it("diagnoses missing parent guards on saved and returned nested updates", async
       line: diagnostic.file.getLineAndCharacterOfPosition(diagnostic.start).line,
       message: ts.flattenDiagnosticMessageText(diagnostic.messageText, "\n"),
     }))
-    expect(diagnostics).toHaveLength(3)
-    expect(diagnostics.map(({ line }) => line)).toEqual([7, 9, 10])
-    for (const { message } of diagnostics.slice(0, 2)) {
+    expect(diagnostics).toHaveLength(4)
+    expect(diagnostics.map(({ line }) => line)).toEqual([6, 8, 10, 11])
+    for (const { message } of diagnostics.slice(0, 3)) {
       expect(message).toContain("Update path 'shipping.postalCode'")
       expect(message).toContain("condition on 'shipping'")
       expect(message).not.toContain("__mongoshape_nested_update_guard__")
       expect(message).not.toMatch(/Property .+ is missing/)
     }
-    expect(diagnostics[2].message).toContain("Update path 'shipping.details.label'")
-    expect(diagnostics[2].message).toContain("condition on 'shipping.details'")
+    expect(diagnostics[3].message).toContain("Update path 'shipping.details.label'")
+    expect(diagnostics[3].message).toContain("condition on 'shipping.details'")
   } finally {
     await rm(fileName, { force: true })
   }
@@ -1732,7 +1733,7 @@ describe("installed application on a replica set", () => {
             elapsedMs: editor.elapsedMs,
             diagnostics: editor.diagnostics.length,
             completionContexts: editor.completions.map(({ context }) => context),
-            manualReview: editor.manualReview.reviewResult,
+            manualReview: editor.manualReview.reviewRecord,
           },
         }),
       )

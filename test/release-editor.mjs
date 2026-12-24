@@ -13,22 +13,30 @@ function compilerApi(consumerDirectory) {
   return { appRequire, ts: appRequire(tsPath), tsPath }
 }
 
+function nativeDiagnosticMessage(diagnostic) {
+  return [diagnostic.text, ...(diagnostic.messageChain ?? []).map(nativeDiagnosticMessage)].join(
+    "\n",
+  )
+}
+
 function completionPosition(source, marker) {
   const token = `/*completion:${marker}*/`
   const found = source.indexOf(token)
   assert.notEqual(found, -1, `missing completion marker ${marker}`)
-  return source.slice(0, found).replaceAll(/\/\*completion:[a-z]+\*\//g, "").length
+  return source.slice(0, found).replaceAll(/\/\*completion:[A-Za-z]+\*\//g, "").length
 }
 
-function normaliseDiagnostic(diagnostic, native) {
+function normaliseDiagnostic(diagnostic, native, ts) {
   const start = native ? diagnostic.pos : diagnostic.start
   const end = native ? diagnostic.end : start + diagnostic.length
-  const message = native ? diagnostic.text : diagnostic.messageText
+  const message = native
+    ? nativeDiagnosticMessage(diagnostic)
+    : ts.flattenDiagnosticMessageText(diagnostic.messageText, "\n")
   return {
     code: diagnostic.code,
     start,
     end,
-    message: typeof message === "string" ? message : message.messageText,
+    message,
   }
 }
 
@@ -73,7 +81,7 @@ export async function verifyEditor(consumerDirectory) {
     files: ["editor.ts"],
   }
   await writeFile(configPath, JSON.stringify(config, null, 2))
-  const source = sourceTemplate.replaceAll(/\/\*completion:[a-z]+\*\//g, "")
+  const source = sourceTemplate.replaceAll(/\/\*completion:[A-Za-z]+\*\//g, "")
   await writeFile(fixture, source)
 
   let diagnostics
@@ -100,7 +108,7 @@ export async function verifyEditor(consumerDirectory) {
     diagnostics = [
       ...service.getSyntacticDiagnostics(fixture),
       ...service.getSemanticDiagnostics(fixture),
-    ].map((item) => normaliseDiagnostic(item, false))
+    ].map((item) => normaliseDiagnostic(item, false, ts))
     getCompletions = (position) => service.getCompletionsAtPosition(fixture, position, {})
     close = () => service.dispose()
   } else {
@@ -122,7 +130,7 @@ export async function verifyEditor(consumerDirectory) {
     diagnostics = [
       ...project.program.getSyntacticDiagnostics(fixture),
       ...project.program.getSemanticDiagnostics(fixture),
-    ].map((item) => normaliseDiagnostic(item, true))
+    ].map((item) => normaliseDiagnostic(item, true, ts))
     const languageService = is71 ? project.languageService : project.checker
     getCompletions = (position) => languageService.getCompletionsAtPosition(fixture, position)
     close = () => {
@@ -139,7 +147,9 @@ export async function verifyEditor(consumerDirectory) {
       ["grouped.match({ status", "field after grouping"],
       ["renamed.match({ _id", "field after renaming"],
       ["bound.aggregate().group(widenedGroup)", "widened saved group"],
-      ["shipping.postalCode", "missing address condition"],
+      ['"shipping.postalCode": "10558"', "inline missing address condition"],
+      ['"shipping.postalCode": "11527"', "saved missing address condition"],
+      ['"shipping.postalCode": "10001"', "returned missing address condition"],
     ]
     const samples = diagnosticCases.map(([needle, label]) => ({
       label,
@@ -150,6 +160,26 @@ export async function verifyEditor(consumerDirectory) {
       samples.length,
       `unexpected editor diagnostics: ${JSON.stringify(diagnostics)}`,
     )
+    for (const sample of samples.filter(({ label }) =>
+      label.includes("missing address condition"),
+    )) {
+      assert.ok(
+        sample.message.includes("Update path 'shipping.postalCode'"),
+        `${version} ${sample.label} omits the nested update path: ${sample.message}`,
+      )
+      assert.ok(
+        sample.message.includes("condition on 'shipping'"),
+        `${version} ${sample.label} omits the required parent condition: ${sample.message}`,
+      )
+      assert.ok(
+        !sample.message.includes("__mongoshape_nested_update_guard__"),
+        `${version} ${sample.label} exposes an internal guard marker`,
+      )
+      assert.ok(
+        !/Property .+ is missing/.test(sample.message),
+        `${version} ${sample.label} reports a missing internal property: ${sample.message}`,
+      )
+    }
 
     const completionCases = [
       ["inline", ["id", "customerId", "amount", "shipping"]],
@@ -203,7 +233,7 @@ export async function verifyEditor(consumerDirectory) {
           "widened filter and group inputs",
           "missing parent condition",
         ],
-        reviewResult: "pending human review",
+        reviewRecord: ".scratch/mongodb-odm/release-37-editor-review.md",
       },
     }
   } finally {

@@ -4,7 +4,6 @@ import type { Db } from "mongodb"
 type Equal<A, B> =
   (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false
 type IsAny<T> = 0 extends 1 & T ? true : false
-type RejectAny<T> = IsAny<T> extends true ? never : T
 
 declare const nativeDb: Db
 const orders = collection("release-type-orders", {
@@ -71,10 +70,10 @@ void inferredPostalRow.amount
 
 type ReplacedPostalCode = { shipping: { postalCode: any } }["shipping"]["postalCode"]
 // @ts-expect-error A deep any regression must fail the public assertion.
-const anyPostalSubstitutionRejected: RejectAny<ReplacedPostalCode> = 0
+const anyPostalSubstitutionRejected: Equal<IsAny<ReplacedPostalCode>, false> = true
 void anyPostalSubstitutionRejected
 
 type ReplacedTotal = { _id: string; total: any }["total"]
 // @ts-expect-error A total any regression must fail the public assertion.
-const anyTotalSubstitutionRejected: RejectAny<ReplacedTotal> = 0
+const anyTotalSubstitutionRejected: Equal<IsAny<ReplacedTotal>, false> = true
 void anyTotalSubstitutionRejected

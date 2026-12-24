@@ -71,15 +71,21 @@ try {
   const price = Decimal128.fromString("12.50")
   const payload = new Binary(Buffer.from([0, 1, 2]))
   const token = new UUID()
-  await database.collection("bson-orders").insertOne({ _id: bsonId, price, payload, token })
+  await bsonBound.insertOne({ id: bsonId, price, payload, token })
   const direct = await database.collection("bson-orders").findOne({ _id: bsonId })
   const typed = await bsonBound.findOne({ id: bsonId })
   if (
+    direct === null ||
     !(direct?._id instanceof ObjectId) ||
     !(direct.price instanceof Decimal128) ||
     !(direct.payload instanceof Binary) ||
     !(direct.token instanceof UUID) ||
     typed === null ||
+    !direct._id.equals(bsonId) ||
+    direct.price.toString() !== price.toString() ||
+    Buffer.compare(Buffer.from(direct.payload.buffer), Buffer.from(payload.buffer)) !== 0 ||
+    direct.token.toHexString() !== token.toHexString() ||
+    !typed.id.equals(bsonId) ||
     !(typed.id instanceof ObjectId) ||
     !(typed.price instanceof Decimal128) ||
     !(typed.payload instanceof Binary) ||

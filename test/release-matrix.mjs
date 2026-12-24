@@ -56,13 +56,8 @@ const runTypes = runAll || selected.has("--types")
 const runRuntime = runAll || selected.has("--runtime")
 const runMinimum = runAll || selected.has("--minimum")
 
-const resume = selected.has("--resume")
-if (
-  [...selected].some(
-    (arg) => !["--all", "--types", "--runtime", "--minimum", "--resume"].includes(arg),
-  )
-) {
-  throw new Error("Use only --types, --runtime, --minimum, --resume or --all")
+if ([...selected].some((arg) => !["--all", "--types", "--runtime", "--minimum"].includes(arg))) {
+  throw new Error("Use only --types, --runtime, --minimum or --all")
 }
 
 const workspace = await mkdtemp(join(tmpdir(), "mongoshape-release-matrix-"))
@@ -75,66 +70,18 @@ const resultsPath = resolve(
 )
 await mkdir(dirname(resultsPath), { recursive: true })
 if (!process.env.MONGOSHAPE_RELEASE_TARBALL)
-  execFileSync("corepack", ["pnpm", "pack", "--out", artifact], { cwd: root, stdio: "inherit" })
+  execFileSync("pnpm", ["pack", "--out", artifact], { cwd: root, stdio: "inherit" })
 const tarballHash = createHash("sha256")
   .update(await readFile(artifact))
   .digest("hex")
-let results = {
+const results = {
   artifact: { name: "mongoshape.tgz", sha256: tarballHash },
   matrixSpec,
   scope: [],
   startedAt: new Date().toISOString(),
   rows: [],
 }
-if (resume) {
-  results = JSON.parse(await readFile(resultsPath, "utf8"))
-  if (results.artifact?.sha256 !== tarballHash)
-    throw new Error("resume tarball hash does not match the saved evidence")
-  if (results.matrixSpec && JSON.stringify(results.matrixSpec) !== JSON.stringify(matrixSpec))
-    throw new Error("resume matrix version pins differ from the saved evidence")
-  for (const existing of results.rows) {
-    const expected = expectedRows.find(
-      (row) =>
-        row.suite === existing.suite &&
-        row.node === nodeLineOf(existing) &&
-        row.typescript === existing.typescript &&
-        row.module === existing.module &&
-        row.driver === existing.driver &&
-        row.server === serverLineOf(existing),
-    )
-    if (!expected) throw new Error("resume ledger contains a row outside the pinned matrix")
-    assertPassedResult(expected, existing)
-    if (existing.command?.[0] === "node" && existing.command?.[1] === "run")
-      existing.command = ["node", "node_modules/vitest/vitest.mjs", ...existing.command.slice(1)]
-  }
-  const keys = results.rows.map((row) =>
-    [row.suite, nodeLineOf(row), row.typescript, row.module, row.driver, serverLineOf(row)].join(
-      "/",
-    ),
-  )
-  if (new Set(keys).size !== keys.length) throw new Error("resume ledger contains duplicate rows")
-  const completePriorScope = expectedRows.every((expected) =>
-    results.rows.some(
-      (row) =>
-        row.suite === expected.suite &&
-        nodeLineOf(row) === expected.node &&
-        row.typescript === expected.typescript &&
-        row.module === expected.module &&
-        row.driver === expected.driver &&
-        serverLineOf(row) === expected.server,
-    ),
-  )
-  results.matrixSpec = matrixSpec
-  results.scope = [
-    ...new Set([
-      ...(results.scope ?? (completePriorScope ? ["--all"] : [])),
-      ...[...selected].filter((arg) => arg !== "--resume"),
-    ]),
-  ].sort()
-  results.continuedAt = new Date().toISOString()
-} else {
-  results.scope = runAll ? ["--all"] : [...selected].sort()
-}
+results.scope = runAll ? ["--all"] : [...selected].sort()
 
 function nodeFor(line) {
   return process.env[`MONGOSHAPE_NODE_${line}_BIN`]
@@ -148,36 +95,23 @@ function nodeLineOf(row) {
   return row.nodeLine ?? String(row.node).split(".")[0]
 }
 
+function rowKey(row) {
+  return [
+    row.suite,
+    nodeLineOf(row),
+    row.typescript,
+    row.module,
+    row.driver,
+    row.suite === "consumer" ? undefined : serverLineOf(row),
+  ].join("/")
+}
+
 function serverLineOf(row) {
   if (row.suite === "consumer") return undefined
   if (row.serverLine !== undefined || row.suite === "minimum") return row.serverLine ?? row.server
   return typeof row.server === "string" && row.server.includes(".")
     ? row.server.split(".").slice(0, 2).join("_")
     : row.server
-}
-
-function assertPassedResult(expected, result) {
-  if (result.status !== "passed") return
-  const expectedServer =
-    expected.suite === "minimum" ? "8.0.0" : latestServer[expected.server ?? "8_0"]
-  const versions = result.versions
-  const expectedPassedTests = expected.suite === "consumer" ? 1 : 173
-  if (
-    result.node !== latestNode[expected.node] ||
-    result.server !== expectedServer ||
-    versions?.node !== latestNode[expected.node] ||
-    versions?.typescript !== expected.typescript ||
-    versions?.nodeTypes !== nodeTypes[expected.node] ||
-    versions?.module !== expected.module ||
-    versions?.freshDriver !== expected.driver ||
-    versions?.shopDriverBefore !== expected.driver ||
-    versions?.shopDriverAfter !== expected.driver ||
-    versions?.peerRange !== "^7.6.0 || ^8.0.0" ||
-    versions?.engineRange !== "^22.24.0 || ^24.0.0 || ^26.0.0" ||
-    !versions?.editor ||
-    !result.execution?.some((line) => line.includes(`${expectedPassedTests} passed`))
-  )
-    throw new Error("saved passed row does not match the pinned installed components")
 }
 
 function safeLines(text, uri) {
@@ -202,25 +136,7 @@ async function runRow(row, nodeBin, config = {}) {
   ]
     .filter(Boolean)
     .join(" / ")
-  const index = results.rows.findIndex(
-    (existing) =>
-      existing.suite === row.suite &&
-      nodeLineOf(existing) === row.node &&
-      existing.typescript === row.typescript &&
-      existing.module === row.module &&
-      existing.driver === row.driver &&
-      serverLineOf(existing) === row.server,
-  )
-  const previous = index < 0 ? undefined : results.rows[index]
-  if (resume && previous?.status === "passed") {
-    console.log(`[matrix] retained passed: ${label}`)
-    return
-  }
-  const attempts =
-    previous?.attempts ??
-    (previous
-      ? [{ status: previous.status, failure: previous.failure, diagnostics: previous.diagnostics }]
-      : [])
+  const attempts = []
   const save = (result) => {
     attempts.push({
       status: result.status,
@@ -232,8 +148,7 @@ async function runRow(row, nodeBin, config = {}) {
     result.nodeLine = row.node
     result.serverLine = row.server
     result.attempts = attempts
-    if (index < 0) results.rows.push(result)
-    else results.rows[index] = result
+    results.rows.push(result)
   }
   console.log(`[matrix] ${label}`)
   const missing = []
@@ -334,20 +249,11 @@ const selectedRows = expectedRows.filter(
     (row.suite === "runtime" && runRuntime) ||
     (row.suite === "minimum" && runMinimum),
 )
-const rowsToCheck =
-  runAll || (resume && results.scope?.includes("--all")) ? expectedRows : selectedRows
-const failed = rowsToCheck.filter((expected) => {
-  const nodeRow = results.rows.find(
-    (row) =>
-      row.suite === expected.suite &&
-      nodeLineOf(row) === expected.node &&
-      row.typescript === expected.typescript &&
-      row.module === expected.module &&
-      row.driver === expected.driver &&
-      serverLineOf(row) === expected.server,
-  )
-  return nodeRow?.status !== "passed"
-})
+const rowsToCheck = runAll ? expectedRows : selectedRows
+const resultsByKey = new Map(results.rows.map((row) => [rowKey(row), row]))
+const failed = rowsToCheck.filter(
+  (expected) => resultsByKey.get(rowKey(expected))?.status !== "passed",
+)
 console.log(
   `Release matrix: ${rowsToCheck.length} checked rows, ${failed.length} not passed; artifact sha256 ${tarballHash}`,
 )
