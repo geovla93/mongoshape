@@ -2511,6 +2511,7 @@ const extremaDefinition = collection("extrema-orders", {
   id: objectId("_id"),
   amount: number(),
   decimalAmount: decimal128(),
+  optionalDecimalAmount: decimal128().optional(),
   placedAt: date(),
   tags: array(string()),
   maybeAmount: number().nullable().optional(),
@@ -2542,6 +2543,40 @@ const extremaFieldProbes: [number, number, Date, Decimal128, number | null, numb
 ]
 void extremaFieldProbes
 void extremaRows
+const averageReport = extremaOrders.aggregate().group({
+  _id: null,
+  mean: { $avg: "$amount" },
+  decimalMean: { $avg: "$decimalAmount" },
+  optionalDecimalMean: { $avg: "$optionalDecimalAmount" },
+  maybeDecimalMean: { $avg: "$maybeAmount" },
+  chosenMean: { $avg: choosePrice ? "$amount" : "$decimalAmount" },
+  rows: { $count: {} },
+})
+type AverageReportRow = InferQueryRow<typeof averageReport>
+const averageReportExact: Equal<
+  AverageReportRow,
+  {
+    _id: null
+    mean: number
+    decimalMean: Decimal128
+    optionalDecimalMean: Decimal128 | null
+    maybeDecimalMean: number | null
+    chosenMean: number | Decimal128
+    rows: number
+  }
+> = true
+void averageReportExact
+// @ts-expect-error Dates are not average operands.
+extremaOrders.aggregate().group({ _id: null, mean: { $avg: "$placedAt" } })
+// @ts-expect-error Average accumulator operands must be numeric references.
+extremaOrders.aggregate().group({ _id: null, mean: { $avg: "$tags" } })
+// @ts-expect-error Average accumulator expressions cannot mix operators.
+extremaOrders.aggregate().group({ _id: null, mean: { $avg: "$amount", $sum: "$amount" } })
+declare const malformedAverageChoice: { $avg: "$amount" } | { $avg: "$amount"; extra: true }
+// @ts-expect-error Every possible average accumulator alternative must be exact.
+extremaOrders.aggregate().group({ _id: null, mean: malformedAverageChoice })
+// @ts-expect-error Average rejects unrecognized accumulator operators.
+extremaOrders.aggregate().group({ _id: null, mean: { $average: "$amount" } })
 const extremaFiltered = extremaOrders
   .aggregate()
   .group({ _id: null, low: { $min: "$amount" } })
