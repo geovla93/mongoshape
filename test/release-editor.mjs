@@ -190,11 +190,12 @@ export async function verifyEditor(consumerDirectory) {
       ["copied", ["destination", '"destination.city"', '"destination.postalCode"']],
       ["arrayField", ["tags"]],
       ["arrayOperators", ["$all", "$size", "$exists"]],
-      ["arrayChoice", ['"sale"', '"vip"']],
+      ["arrayChoice", ["sale", "vip"]],
       ["elementOperator", ["$elemMatch"]],
       ["elementField", ["country"]],
       ["elementFieldWithContainers", ["country", "priority"]],
-      ["elementChoice", ['"GR"', '"US"']],
+      ["elementCondition", ["$ne", "$gt"]],
+      ["elementChoice", ["GR", "US"]],
     ]
     const completions = []
     for (const [label, expected] of completionCases) {
@@ -204,17 +205,21 @@ export async function verifyEditor(consumerDirectory) {
       for (const name of expected)
         assert.ok(names.includes(name), `${version} ${label} completions omit ${name}: ${names}`)
       const forbidden =
-        label === "elementOperator"
-          ? ["$contains", "$all", "$isNull", "postal_code"]
-          : label === "elementField"
-            ? ["postal_code", "$in", "$isNull"]
-            : label === "elementFieldWithContainers"
-              ? ["nested", "aliases", "$in", "$isNull"]
-              : label === "grouped"
-                ? ["status", "customerId", "amount"]
-                : label === "renamed"
-                  ? ["_id", "status"]
-                  : []
+        label === "arrayOperators"
+          ? ["$elemMatch"]
+          : label === "elementOperator"
+            ? ["$contains", "$all", "$isNull", "postal_code"]
+            : label === "elementField"
+              ? ["postal_code", "$in", "$isNull"]
+              : label === "elementFieldWithContainers"
+                ? ["nested", "aliases", "$in", "$isNull"]
+                : label === "elementCondition"
+                  ? ["$exists", "$isNull", "$in", "$nin"]
+                  : label === "grouped"
+                    ? ["status", "customerId", "amount"]
+                    : label === "renamed"
+                      ? ["_id", "status"]
+                      : []
       for (const name of forbidden)
         assert.ok(
           !names.includes(name),

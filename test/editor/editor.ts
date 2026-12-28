@@ -34,7 +34,7 @@ const taggedBound = mongoshape(new MongoClient("mongodb://127.0.0.1:27017").db()
 }).taggedOrders
 taggedBound.find({/*completion:arrayField*/})
 taggedBound.find({
-  tags: { /*completion:arrayOperators*/ $contains: /*completion:arrayChoice*/ "sale" },
+  tags: { /*completion:arrayOperators*/ $contains: "/*completion:arrayChoice*/sale" },
 })
 taggedBound.find({ tags: { $all: ["sale"], $size: 2 } })
 const addressBound = mongoshape(new MongoClient("mongodb://127.0.0.1:27017").db(), {
@@ -56,8 +56,10 @@ const addressBound = mongoshape(new MongoClient("mongodb://127.0.0.1:27017").db(
 addressBound.find({ addresses: { /*completion:elementOperator*/ $size: 2 } })
 addressBound.find({
   addresses: {
-    /*completion:elementForbidden*/ $elemMatch: {
-      /*completion:elementFieldWithContainers*/ postalCode: "10558",
+    $elemMatch: {
+      /*completion:elementFieldWithContainers*/ postalCode: {
+        $eq: "10558" /*completion:elementCondition*/,
+      },
     },
   },
 })
@@ -66,7 +68,7 @@ addressBound.find({
     $elemMatch: { /*completion:elementField*/ postalCode: "10558" },
   },
 })
-addressBound.find({ addresses: { $elemMatch: { country: /*completion:elementChoice*/ "GR" } } })
+addressBound.find({ addresses: { $elemMatch: { country: "/*completion:elementChoice*/GR" } } })
 type Order = InferCollectionSelect<typeof orders>
 
 const inlineFilter = bound.find({ status: "paid" /*completion:inline*/ })
