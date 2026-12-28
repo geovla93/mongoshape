@@ -187,6 +187,7 @@ export async function verifyEditor(consumerDirectory) {
       ["returnedPipeline", ["_id", "total"]],
       ["grouped", ["_id", "total"]],
       ["renamed", ["customerId", "total"]],
+      ["inferredQueryRow", ["_id", "total"]],
       ["copied", ["destination", '"destination.city"', '"destination.postalCode"']],
       ["arrayField", ["tags"]],
       ["arrayOperators", ["$all", "$size", "$exists"]],
@@ -221,7 +222,9 @@ export async function verifyEditor(consumerDirectory) {
                     ? ["status", "customerId", "amount"]
                     : label === "renamed"
                       ? ["_id", "status"]
-                      : []
+                      : label === "inferredQueryRow"
+                        ? ["amount", "status"]
+                        : []
       for (const name of forbidden)
         assert.ok(
           !names.includes(name),
@@ -249,6 +252,7 @@ export async function verifyEditor(consumerDirectory) {
           "inline / saved / function-returned filters",
           "inline / saved / function-returned pipeline completions",
           "grouping and renamed key",
+          "row fields from InferQueryRow",
           "copied address fields",
           "widened filter and group inputs",
           "missing parent condition",

@@ -60,6 +60,7 @@ import { MongoClient, ObjectId } from "mongodb"
 import {
   collection,
   type InferCollectionInput,
+  type InferQueryRow,
   mongoshape,
   number,
   object,
@@ -357,6 +358,27 @@ if (
 ```
 
 Additional scalar constructors include `boolean`, `date`, `decimal128`, `binary`, `uuid`, and `oneOf(["open", "paid"])`. BSON constructors accept the application's values from its `mongodb` package.
+
+## Name a query row
+
+`InferQueryRow` extracts the row from a saved find or aggregation query without executing it. It reads the final row shape after projections and aggregation stages, and a filter does not narrow fields declared in the collection.
+
+```ts
+import type { InferQueryRow } from "mongoshape"
+
+const customers = db.shopOrders.find({}, { projection: { id: 0, customerId: 1 } })
+type Customer = InferQueryRow<typeof customers> // { customerId: string }
+
+function makeReport() {
+  return db.shopOrders
+    .aggregate()
+    .match({ status: "paid" })
+    .group({ _id: "$customerId", total: { $sum: "$amount" } })
+}
+type Total = InferQueryRow<ReturnType<typeof makeReport>> // { _id: string; total: number }
+```
+
+The type accepts any structural query with both asynchronous iteration and a zero-argument `toArray()` returning a promised array. Its row comes from asynchronous iteration. A promise from `findOne`, a `toArray()` promise, or a value that implements only one consumer does not qualify.
 
 ## Insert an ordered batch
 

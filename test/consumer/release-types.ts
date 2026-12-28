@@ -1,4 +1,15 @@
-import { collection, mongoshape, number, object, objectId, string } from "mongoshape"
+import {
+  collection,
+  decimal128,
+  mongoshape,
+  number,
+  object,
+  objectId,
+  oneOf,
+  string,
+} from "mongoshape"
+import { Decimal128 } from "mongodb"
+import type { InferQueryRow } from "mongoshape"
 import type { Db } from "mongodb"
 
 type Equal<A, B> =
@@ -16,6 +27,151 @@ const orders = collection("release-type-orders", {
 })
 const bound = mongoshape(nativeDb, { schema: { orders } }).orders
 
+const completeOrders = collection("complete-release-type-orders", {
+  id: objectId("_id"),
+  customerId: string("customer_id"),
+  status: oneOf(["open", "paid"]),
+  amount: number(),
+  price: decimal128(),
+  shipping: object({ postalCode: string("postal_code") })
+    .nullable()
+    .optional(),
+})
+const completeBound = mongoshape(nativeDb, { schema: { orders: completeOrders } }).orders
+const paidFind = completeBound.find({ status: "paid" })
+type PaidFindRow = InferQueryRow<typeof paidFind>
+const paidFindExact: Equal<
+  PaidFindRow,
+  {
+    id: import("mongodb").ObjectId
+    customerId: string
+    status: "open" | "paid"
+    amount: number
+    price: Decimal128
+    shipping?: { postalCode: string } | null
+  }
+> = true
+void paidFindExact
+const customerProjection = completeBound.find(
+  {},
+  { projection: { id: 0, "shipping.postalCode": 1 } },
+)
+type CustomerProjectionRow = InferQueryRow<typeof customerProjection>
+const customerProjectionExact: Equal<CustomerProjectionRow, { shipping?: { postalCode: string } }> =
+  true
+const customerProjectionRowNotAny: Equal<IsAny<CustomerProjectionRow>, false> = true
+const customerProjectionLeafNotAny: Equal<
+  IsAny<NonNullable<CustomerProjectionRow["shipping"]>["postalCode"]>,
+  false
+> = true
+void [customerProjectionExact, customerProjectionRowNotAny, customerProjectionLeafNotAny]
+const withoutAmount = completeBound.find({}, { projection: { amount: 0 } })
+type WithoutAmountRow = InferQueryRow<typeof withoutAmount>
+const withoutAmountExact: Equal<
+  WithoutAmountRow,
+  {
+    id: import("mongodb").ObjectId
+    customerId: string
+    status: "open" | "paid"
+    price: Decimal128
+    shipping?: { postalCode: string } | null
+  }
+> = true
+void withoutAmountExact
+const customerOrStatusOptions = (field: "customerId" | "status") =>
+  field === "customerId"
+    ? ({ projection: { id: 0, customerId: 1 } } as const)
+    : ({ projection: { id: 0, status: 1 } } as const)
+const customerOrStatusFind = completeBound.find({}, customerOrStatusOptions("customerId"))
+type CustomerOrStatusRow = InferQueryRow<typeof customerOrStatusFind>
+const customerOrStatusExact: Equal<
+  CustomerOrStatusRow,
+  { customerId: string } | { status: "open" | "paid" }
+> = true
+void customerOrStatusExact
+declare const paidFindRow: WithoutAmountRow
+// @ts-expect-error Excluded amount is absent from the query row.
+void paidFindRow.amount
+declare const customerOrStatusRow: CustomerOrStatusRow
+// @ts-expect-error An alternative projection row needs narrowing.
+void customerOrStatusRow.customerId
+
+function makeReleaseReport() {
+  return completeBound
+    .aggregate()
+    .match({ status: "paid" })
+    .group({ _id: "$status", total: { $sum: "$amount" } })
+}
+const releaseReport = makeReleaseReport()
+const releaseRenamed = releaseReport.project({ _id: 0, state: "$_id", total: 1 })
+const releaseRegrouped = releaseRenamed.group({ _id: null, sum: { $sum: "$total" } })
+type ReleaseReportRow = InferQueryRow<ReturnType<typeof makeReleaseReport>>
+type ReleaseRenamedRow = InferQueryRow<typeof releaseRenamed>
+type ReleaseRegroupedRow = InferQueryRow<typeof releaseRegrouped>
+const reportExact: Equal<ReleaseReportRow, { _id: "open" | "paid"; total: number }> = true
+const renamedExact: Equal<ReleaseRenamedRow, { state: "open" | "paid"; total: number }> = true
+const regroupedExact: Equal<ReleaseRegroupedRow, { _id: null; sum: number }> = true
+void [reportExact, renamedExact, regroupedExact]
+const nullableAddressBranch = completeBound.aggregate().project({
+  id: 0,
+  copiedShipping: "$shipping",
+})
+type NullableAddressRow = InferQueryRow<typeof nullableAddressBranch>
+const nullableAddressExact: Equal<
+  NullableAddressRow,
+  { copiedShipping?: { postalCode: string } | null }
+> = true
+void nullableAddressExact
+const numericOperand = Math.random() > 0.5 ? "$amount" : "$price"
+const decimalChoiceReport = completeBound
+  .aggregate()
+  .group({ _id: null, sum: { $sum: numericOperand } })
+type DecimalChoiceRow = InferQueryRow<typeof decimalChoiceReport>
+const decimalChoiceExact: Equal<DecimalChoiceRow, { _id: null; sum: number | Decimal128 }> = true
+void decimalChoiceExact
+type ToArrayRow = Awaited<ReturnType<typeof releaseReport.toArray>>[number]
+const toArrayAgreement: Equal<ReleaseReportRow, ToArrayRow> = true
+void toArrayAgreement
+for await (const releaseReportRow of releaseReport) {
+  const iteratorAgreement: Equal<typeof releaseReportRow, ReleaseReportRow> = true
+  void iteratorAgreement
+}
+const unionQuery = Math.random() > 0.5 ? paidFind : releaseReport
+type UnionQueryRow = InferQueryRow<typeof unionQuery>
+const unionQueryExact: Equal<UnionQueryRow, PaidFindRow | ReleaseReportRow> = true
+void unionQueryExact
+
+type StructuralQuery<Row> = {
+  toArray(): Promise<Row[]>
+  [Symbol.asyncIterator](): AsyncIterator<Row>
+}
+type StructuralRow = InferQueryRow<StructuralQuery<{ source: "external" }>>
+const structuralExact: Equal<StructuralRow, { source: "external" }> = true
+void structuralExact
+// @ts-expect-error A collection definition is not a query.
+type DefinitionIsNotQuery = InferQueryRow<typeof completeOrders>
+// @ts-expect-error An array does not expose the query consumers.
+type ArrayIsNotQuery = InferQueryRow<readonly [{ source: "external" }]>
+// @ts-expect-error findOne returns a promise of one row, not a query.
+type FindOneIsNotQuery = InferQueryRow<ReturnType<typeof completeBound.findOne>>
+// @ts-expect-error toArray returns a promise, not a query.
+type ArrayPromiseIsNotQuery = InferQueryRow<ReturnType<typeof paidFind.toArray>>
+// @ts-expect-error An array consumer alone is not the full query surface.
+type ArrayConsumerIsNotQuery = InferQueryRow<{ toArray(): Promise<{ source: "external" }[]> }>
+// @ts-expect-error An iterator alone is not the full query surface.
+type IteratorConsumerIsNotQuery = InferQueryRow<AsyncIterable<{ source: "external" }>>
+// @ts-expect-error A union containing a promise does not satisfy the query surface.
+type MixedQueryIsNotQuery = InferQueryRow<typeof paidFind | Promise<{ source: "external" }>>
+void (null as unknown as [
+  DefinitionIsNotQuery,
+  ArrayIsNotQuery,
+  FindOneIsNotQuery,
+  ArrayPromiseIsNotQuery,
+  ArrayConsumerIsNotQuery,
+  IteratorConsumerIsNotQuery,
+  MixedQueryIsNotQuery,
+])
+
 const totals = bound.aggregate().group({ _id: "$customerId", total: { $sum: "$amount" } })
 const rowsPromise = totals.toArray()
 type TotalRow = Awaited<typeof rowsPromise>[number]
@@ -23,15 +179,19 @@ const totalRowExact: Equal<TotalRow, { _id: string; total: number }> = true
 const totalPromiseNotAny: Equal<IsAny<typeof rowsPromise>, false> = true
 const totalArrayNotAny: Equal<IsAny<Awaited<typeof rowsPromise>>, false> = true
 const totalRowNotAny: Equal<IsAny<TotalRow>, false> = true
+const totalHelperRowNotAny: Equal<IsAny<InferQueryRow<typeof totals>>, false> = true
 const totalKeyNotAny: Equal<IsAny<TotalRow["_id"]>, false> = true
 const totalNotAny: Equal<IsAny<TotalRow["total"]>, false> = true
+const helperTotalNotAny: Equal<IsAny<InferQueryRow<typeof totals>["total"]>, false> = true
 void [
   totalRowExact,
   totalPromiseNotAny,
   totalArrayNotAny,
   totalRowNotAny,
+  totalHelperRowNotAny,
   totalKeyNotAny,
   totalNotAny,
+  helperTotalNotAny,
 ]
 declare const inferredTotalRow: TotalRow
 // @ts-expect-error The released total is a number, not an open or unknown field.

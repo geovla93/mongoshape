@@ -20,6 +20,10 @@ export type InferCollectionSelect<C> =
   C extends CollectionDefinition<string, infer F> ? DocumentOf<F> : never
 export type InferCollectionInput<C> =
   C extends CollectionDefinition<string, infer F> ? InsertDocument<F> : never
+type QuerySurface = AsyncIterable<unknown> & {
+  toArray(): Promise<unknown[]>
+}
+export type InferQueryRow<Q extends QuerySurface> = Q extends AsyncIterable<infer Row> ? Row : never
 type ObjectDocument<S extends Shape> = DocumentOf<S>
 type BadName<N> = N extends string
   ? N extends "" | `${string}.${string}` | `$${string}` | `${string}\0${string}`
