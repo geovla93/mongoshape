@@ -4631,6 +4631,162 @@ describe("installed application on a replica set", () => {
     expect(defaultCalls()).toBe(0)
   })
 
+  it("pushes one scalar through mapped array paths without reading documents", async () => {
+    let defaultCalls = 0
+    const definition = api.collection("partial_update_push", {
+      id: api.objectId("_id"),
+      status: api.oneOf(["open", "paid"]),
+      amount: api.number(),
+      tags: api.array(api.oneOf(["open", "paid"]).nullable()),
+      shipping: api
+        .object("shipping_address", { labels: api.array("label_list", api.string()) })
+        .nullable()
+        .optional(),
+      note: api
+        .string()
+        .optional()
+        .default(() => {
+          defaultCalls++
+          return "default"
+        }),
+    })
+    const native = first.collection("partial_update_push")
+    const ids = [new api.ObjectId(), new api.ObjectId(), new api.ObjectId()]
+    await native.insertMany([
+      {
+        _id: ids[0],
+        status: "paid",
+        amount: 1,
+        tags: ["paid"],
+        shipping_address: { label_list: [] },
+      },
+      {
+        _id: ids[1],
+        status: "paid",
+        amount: 2,
+        tags: ["open"],
+        shipping_address: { label_list: [] },
+      },
+      {
+        _id: ids[2],
+        status: "open",
+        amount: 3,
+        tags: ["open"],
+        shipping_address: { label_list: [] },
+      },
+    ])
+    const bound = api.mongoshape(first, { schema: { orders: definition } }).orders
+    const updateOneSpy = vi.spyOn(api.Collection.prototype, "updateOne")
+    const updateManySpy = vi.spyOn(api.Collection.prototype, "updateMany")
+    const findOneSpy = vi.spyOn(api.Collection.prototype, "findOne")
+    const findSpy = vi.spyOn(api.Collection.prototype, "find")
+
+    expect(await bound.updateOne({ id: ids[0] }, { $push: { tags: "paid" } })).toStrictEqual({
+      matchedCount: 1,
+      modifiedCount: 1,
+    })
+    expect(await bound.updateMany({ status: "paid" }, { $push: { tags: "paid" } })).toStrictEqual({
+      matchedCount: 2,
+      modifiedCount: 2,
+    })
+    expect(await bound.updateOne({ id: ids[1] }, { $push: { tags: null } })).toStrictEqual({
+      matchedCount: 1,
+      modifiedCount: 1,
+    })
+    expect(
+      await bound.updateOne({ id: ids[0] }, { $push: { tags: "paid" }, $inc: { amount: 1 } }),
+    ).toStrictEqual({ matchedCount: 1, modifiedCount: 1 })
+    expect(
+      await bound.updateOne(
+        { shipping: { $hasValue: true }, id: ids[0] },
+        { $push: { "shipping.labels": "fragile" } },
+      ),
+    ).toStrictEqual({ matchedCount: 1, modifiedCount: 1 })
+    expect(
+      await bound.updateOne({ id: new api.ObjectId() }, { $push: { tags: "paid" } }),
+    ).toStrictEqual({
+      matchedCount: 0,
+      modifiedCount: 0,
+    })
+    expect(updateOneSpy.mock.calls[3][1]).toMatchObject({
+      $push: { "shipping_address.label_list": "fragile" },
+    })
+    expect(updateOneSpy).toHaveBeenCalledTimes(5)
+    expect(updateManySpy).toHaveBeenCalledTimes(1)
+    expect(findOneSpy).not.toHaveBeenCalled()
+    expect(findSpy).not.toHaveBeenCalled()
+    expect(defaultCalls).toBe(0)
+    for (const filter of [
+      { id: ids[0] },
+      { id: ids[0], shipping: { $exists: true } },
+      { $or: [{ id: ids[0], shipping: { $hasValue: true } }, { id: ids[1] }] },
+    ])
+      await expect(
+        bound.updateOne(filter, { $push: { "shipping.labels": "fragile" } }),
+      ).rejects.toMatchObject({ path: "shipping.labels", reason: "unsafeNestedUpdate" })
+    findOneSpy.mockClear()
+    findSpy.mockClear()
+    expect(await native.findOne({ _id: ids[0] })).toMatchObject({
+      tags: ["paid", "paid", "paid", "paid"],
+      amount: 2,
+      shipping_address: { label_list: ["fragile"] },
+    })
+    expect(await native.findOne({ _id: ids[1] })).toMatchObject({ tags: ["open", "paid", null] })
+    expect(await native.findOne({ _id: ids[2] })).toMatchObject({ tags: ["open"] })
+    const legacyIds = [new api.ObjectId(), new api.ObjectId(), new api.ObjectId()]
+    await native.insertMany([
+      { _id: legacyIds[0], status: "open", shipping_address: { label_list: [] } },
+      { _id: legacyIds[1], status: "open", tags: null, shipping_address: { label_list: [] } },
+      { _id: legacyIds[2], status: "open", tags: "open", shipping_address: { label_list: [] } },
+    ])
+    expect(await bound.updateOne({ id: legacyIds[0] }, { $push: { tags: "paid" } })).toStrictEqual({
+      matchedCount: 1,
+      modifiedCount: 1,
+    })
+    expect(await native.findOne({ _id: legacyIds[0] })).toMatchObject({ tags: ["paid"] })
+    await expect(
+      bound.updateOne({ id: legacyIds[1] }, { $push: { tags: "paid" } }),
+    ).rejects.toBeInstanceOf(Error)
+    await expect(
+      bound.updateOne({ id: legacyIds[2] }, { $push: { tags: "paid" } }),
+    ).rejects.toBeInstanceOf(Error)
+  })
+
+  it("rejects invalid push targets and operands before driver work", async () => {
+    const { bound } = await makePartialUpdateFixture("partial_update_push_invalid")
+    const choiceDefinition = api.collection("partial_update_push_choices", {
+      id: api.objectId("_id"),
+      tags: api.array(api.oneOf(["open", "paid"])),
+    })
+    const choiceNative = first.collection("partial_update_push_choices")
+    const choiceId = new api.ObjectId()
+    await choiceNative.insertOne({ _id: choiceId, tags: ["open"] })
+    const choiceBound = api.mongoshape(first, { schema: { orders: choiceDefinition } }).orders
+    const updateOneSpy = vi.spyOn(api.Collection.prototype, "updateOne")
+    const updateManySpy = vi.spyOn(api.Collection.prototype, "updateMany")
+    for (const [filter, update] of [
+      [{ amount: 10 }, { $push: { amount: 1 } }],
+      [{ amount: 10 }, { $push: { tags: 1 } }],
+      [{ amount: 10 }, { $push: { tags: { $each: ["paid"] } } }],
+      [{ amount: 10 }, { $push: { tags: "paid" }, $set: { tags: ["paid"] } }],
+      [{ amount: 10 }, { $push: {} }],
+    ]) {
+      await expect(bound.updateOne(filter, update)).rejects.toBeInstanceOf(
+        api.MongoShapeValidationError,
+      )
+    }
+    await expect(
+      choiceBound.updateOne({ id: choiceId }, { $push: { tags: "other" } }),
+    ).rejects.toBeInstanceOf(api.MongoShapeValidationError)
+    const hiddenTarget = { tags: "paid" }
+    Object.defineProperty(hiddenTarget, "hidden", { enumerable: false, value: "extra" })
+    await expect(bound.updateMany({}, { $push: hiddenTarget })).rejects.toBeInstanceOf(
+      api.MongoShapeValidationError,
+    )
+    expect(updateOneSpy).not.toHaveBeenCalled()
+    expect(updateManySpy).not.toHaveBeenCalled()
+  })
+
   it("increments required numeric fields with the matching numeric value type", async () => {
     const { bound, ids, native } = await makePartialUpdateFixture("partial_update_numeric_types")
     const updateOneSpy = vi.spyOn(api.Collection.prototype, "updateOne")
@@ -6570,7 +6726,7 @@ describe("installed application on a replica set", () => {
       ).toThrow(
         expect.objectContaining({
           reason: "invalidAccumulator",
-          expected: "$min, $max, $sum or $count",
+          expected: "$min, $max, $avg, $sum or $count",
         }),
       )
       for (const count of [null, [], 5, "count", { extra: true }]) {
@@ -6742,7 +6898,7 @@ describe("installed application on a replica set", () => {
       ).toThrow(api.MongoShapeValidationError)
       expect(() =>
         bound.aggregate().group({ _id: "$customerId", low: { $maximum: "$amount" } }),
-      ).toThrow(expect.objectContaining({ expected: "$min, $max, $sum or $count" }))
+      ).toThrow(expect.objectContaining({ expected: "$min, $max, $avg, $sum or $count" }))
       const cursorFor = (row) => {
         let returned = false
         return {
@@ -6792,6 +6948,203 @@ describe("installed application on a replica set", () => {
             .project({ _id: 0, high: 1 })
             .toArray(),
         ).resolves.toStrictEqual([{ high: 65 }])
+      } finally {
+        aggregateBoundary.mockRestore()
+      }
+    } finally {
+      await native.drop()
+    }
+  })
+
+  it("computes numeric averages without changing counts and validates their result kinds", async () => {
+    const definition = api.collection("group_average_orders", {
+      id: api.objectId("_id"),
+      customerId: api.string("customer_id"),
+      amount: api.number("total_amount"),
+      decimalAmount: api.decimal128("decimal_amount"),
+      optionalDecimal: api.decimal128("optional_decimal").optional(),
+      nullableAmount: api.number("nullable_amount").nullable(),
+      details: api.object({ amount: api.number() }).nullable().optional(),
+      placedAt: api.date("placed_at"),
+    })
+    const native = first.collection("group_average_orders")
+    await native.insertMany([
+      {
+        _id: new api.ObjectId(),
+        customer_id: "paid",
+        total_amount: 65,
+        decimal_amount: api.Decimal128.fromString("1.25"),
+        nullable_amount: null,
+        placed_at: new Date("2026-01-02T00:00:00.000Z"),
+      },
+      {
+        _id: new api.ObjectId(),
+        customer_id: "paid",
+        total_amount: "45",
+        decimal_amount: api.Decimal128.fromString("2.75"),
+        optional_decimal: api.Decimal128.fromString("5.00"),
+        nullable_amount: null,
+        details: null,
+        placed_at: new Date("2026-01-03T00:00:00.000Z"),
+      },
+      {
+        _id: new api.ObjectId(),
+        customer_id: "empty-values",
+        total_amount: null,
+        decimal_amount: null,
+        nullable_amount: null,
+        placed_at: new Date("2026-01-04T00:00:00.000Z"),
+      },
+      {
+        _id: new api.ObjectId(),
+        customer_id: "string-only",
+        total_amount: "not numeric",
+        decimal_amount: null,
+        nullable_amount: null,
+        placed_at: new Date("2026-01-05T00:00:00.000Z"),
+      },
+    ])
+    const bound = api.mongoshape(first, { schema: { orders: definition } }).orders
+    try {
+      const paidQuery = bound
+        .aggregate()
+        .match({ customerId: "paid" })
+        .group({
+          _id: "$customerId",
+          mean: { $avg: "$amount" },
+          decimalMean: { $avg: "$decimalAmount" },
+          optionalMean: { $avg: "$optionalDecimal" },
+          rows: { $count: {} },
+        })
+      const rows = await paidQuery.toArray()
+      const nativeRows = await native
+        .aggregate([
+          { $match: { customer_id: "paid" } },
+          {
+            $group: {
+              _id: "$customer_id",
+              mean: { $avg: "$total_amount" },
+              decimalMean: { $avg: "$decimal_amount" },
+              optionalMean: { $avg: "$optional_decimal" },
+              rows: { $count: {} },
+            },
+          },
+        ])
+        .toArray()
+      expect(rows).toStrictEqual(nativeRows)
+      expect(rows.find((row) => row._id === "paid")).toMatchObject({
+        mean: 65,
+        rows: 2,
+      })
+      expect(rows).toHaveLength(1)
+      expect(rows.find((row) => row._id === "paid").decimalMean.toString()).toBe("2.00")
+      expect(rows.find((row) => row._id === "paid").optionalMean.toString()).toBe("5.00")
+      expect(rows.find((row) => row._id === "paid").decimalMean).toBeInstanceOf(api.Decimal128)
+      expect(await paidQuery.toArray()).toStrictEqual(rows)
+      expect(
+        await bound
+          .aggregate()
+          .match({ customerId: "empty-values" })
+          .group({
+            _id: "$customerId",
+            nullableMean: { $avg: "$nullableAmount" },
+            optionalMean: { $avg: "$optionalDecimal" },
+            rows: { $count: {} },
+          })
+          .toArray(),
+      ).toStrictEqual([{ _id: "empty-values", nullableMean: null, optionalMean: null, rows: 1 }])
+      await expect(
+        bound
+          .aggregate()
+          .match({ customerId: "string-only" })
+          .group({ _id: "$customerId", mean: { $avg: "$amount" } })
+          .toArray(),
+      ).rejects.toMatchObject({
+        phase: "result",
+        path: "mean",
+        rowIndex: 0,
+        expected: "number",
+        actual: "null",
+      })
+      expect(
+        await bound
+          .aggregate()
+          .group({ _id: "$customerId", mean: { $avg: "$amount" } })
+          .match({ mean: { $gte: 60 } })
+          .group({ _id: null, mean: { $avg: "$mean" }, rows: { $count: {} } })
+          .toArray(),
+      ).toStrictEqual([{ _id: null, mean: 65, rows: 1 }])
+      expect(
+        await bound
+          .aggregate()
+          .match({ customerId: "absent" })
+          .group({ _id: null, mean: { $avg: "$amount" } })
+          .toArray(),
+      ).toStrictEqual([])
+      expect(() => bound.aggregate().group({ _id: null, mean: { $avg: "$placedAt" } })).toThrow(
+        api.MongoShapeValidationError,
+      )
+      for (const accumulator of [
+        { $avg: "$amount", extra: true },
+        { $avg: "$amount", $sum: "$amount" },
+        { $average: "$amount" },
+      ])
+        expect(() => bound.aggregate().group({ _id: null, mean: accumulator })).toThrow(
+          api.MongoShapeValidationError,
+        )
+
+      const cursorFor = (row) => {
+        let returned = false
+        return {
+          async next() {
+            if (returned) return null
+            returned = true
+            return row
+          },
+          async close() {},
+        }
+      }
+      const aggregateBoundary = vi.spyOn(api.Collection.prototype, "aggregate")
+      try {
+        aggregateBoundary.mockImplementationOnce(() => cursorFor({ _id: "paid", mean: null }))
+        await expect(
+          bound
+            .aggregate()
+            .group({ _id: "$customerId", mean: { $avg: "$amount" } })
+            .toArray(),
+        ).rejects.toMatchObject({
+          phase: "result",
+          path: "mean",
+          rowIndex: 0,
+          expected: "number",
+          actual: "null",
+        })
+        aggregateBoundary.mockImplementationOnce(() => cursorFor({ _id: null, decimalMean: 0 }))
+        await expect(
+          bound
+            .aggregate()
+            .group({ _id: null, decimalMean: { $avg: "$decimalAmount" } })
+            .toArray(),
+        ).rejects.toMatchObject({
+          phase: "result",
+          path: "decimalMean",
+          expected: "decimal128",
+          actual: "number",
+        })
+        aggregateBoundary.mockImplementationOnce(() =>
+          cursorFor({ _id: null, mean: api.Long.fromString("65") }),
+        )
+        await expect(
+          bound
+            .aggregate()
+            .group({ _id: null, mean: { $avg: "$amount" } })
+            .toArray(),
+        ).rejects.toMatchObject({
+          phase: "result",
+          path: "mean",
+          expected: "number",
+          actual: "Long",
+        })
       } finally {
         aggregateBoundary.mockRestore()
       }

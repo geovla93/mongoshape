@@ -40,6 +40,15 @@ type UpdateConflicts<U> =
       UpdatePathsOf<U, "$unset"> | UpdatePathsOf<U, "$inc">
     >
   | UpdatePathConflict<UpdatePathsOf<U, "$unset">, UpdatePathsOf<U, "$inc">>
+  | UpdatePathConflict<
+      UpdatePathsOf<U, "$push">,
+      UpdatePathsOf<U, "$set"> | UpdatePathsOf<U, "$unset"> | UpdatePathsOf<U, "$inc">
+    >
+  | UpdatePathConflict<
+      UpdatePathsOf<U, "$set"> | UpdatePathsOf<U, "$unset"> | UpdatePathsOf<U, "$inc">,
+      UpdatePathsOf<U, "$push">
+    >
+  | UpdateMapWithinPathConflict<U, "$push">
   | UpdateMapWithinPathConflict<U, "$set">
   | UpdateMapWithinPathConflict<U, "$unset">
   | UpdateMapWithinPathConflict<U, "$inc">
@@ -111,6 +120,7 @@ type UpdateGuardPaths<U> =
   | UpdatePathsOf<U, "$set">
   | UpdatePathsOf<U, "$unset">
   | UpdatePathsOf<U, "$inc">
+  | UpdatePathsOf<U, "$push">
 type UpdateGuardErrors<S extends FieldShape, F, U> = {
   [Path in UpdateGuardPaths<U> & string]: MissingUpdateGuard<S, Path, F>
 }[UpdateGuardPaths<U> & string]

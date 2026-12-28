@@ -115,6 +115,10 @@ const widenedGroup = { _id: "$customerId", total: { $sum: "$amount" } }
 bound.aggregate().group(widenedGroup)
 bound.aggregate().group({ _id: null, latest: { $max: "$p/*completion:extremaDatePath*/lacedAt" } })
 bound.aggregate().group({ _id: null, low: { $min: "$a/*completion:extremaAmountPath*/mount" } })
+bound.aggregate().group({
+  _id: null,
+  mean: { /*completion:averageOperator*/ $avg: "$a/*completion:averageAmountPath*/mount" },
+})
 
 const copiedAddress = bound.aggregate().project({ id: 0, destination: "$shipping" })
 copiedAddress.match({/*completion:copied*/})

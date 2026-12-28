@@ -116,6 +116,14 @@ type SumPath<S extends FieldShape> = {
     : never
 }[ScalarPathEveryBranch<S>]
 type SumReference<S extends FieldShape> = `$${Extract<SumPath<S>, string>}`
+type AveragePath<S extends FieldShape> = {
+  [P in ScalarPathEveryBranch<S>]: [PipelineField<S, P>] extends [
+    { readonly kind: "number" } | { readonly kind: "decimal128" },
+  ]
+    ? P
+    : never
+}[ScalarPathEveryBranch<S>]
+type AverageReference<S extends FieldShape> = `$${Extract<AveragePath<S>, string>}`
 type ExtremaPath<S extends FieldShape> = {
   [P in ScalarPathEveryBranch<S>]: [PipelineField<S, P>] extends [
     { readonly kind: "number" } | { readonly kind: "decimal128" } | { readonly kind: "date" },
@@ -366,13 +374,24 @@ type SumField<F> = F extends { readonly kind: "decimal128" }
 type ExtremaField<F, Nullable extends boolean> = F extends FieldDefinition
   ? Field<F["kind"], undefined, FieldValueOf<F>, false, Nullable>
   : never
+type AverageField<F, S extends FieldShape, R> = R extends `$${infer P}`
+  ? F extends FieldDefinition
+    ? Field<F["kind"], undefined, FieldValueOf<F>, false, ExtremaPathNullable<S, P>>
+    : never
+  : never
 type AccumulatorField<S extends FieldShape, E> = E extends { readonly $count: Record<never, never> }
   ? Field<"number", undefined>
-  : E extends { readonly $sum: `$${infer P}` }
-    ? SumField<PipelineField<S, P>>
-    : E extends { readonly $min: `$${infer P}` } | { readonly $max: `$${infer P}` }
-      ? ExtremaField<PipelineField<S, P>, ExtremaPathNullable<S, P>>
-      : never
+  : E extends { readonly $avg: AverageReference<S> }
+    ? AverageField<
+        PipelineField<S, Extract<E["$avg"], string> extends `$${infer P}` ? P : never>,
+        S,
+        E["$avg"]
+      >
+    : E extends { readonly $sum: `$${infer P}` }
+      ? SumField<PipelineField<S, P>>
+      : E extends { readonly $min: `$${infer P}` } | { readonly $max: `$${infer P}` }
+        ? ExtremaField<PipelineField<S, P>, ExtremaPathNullable<S, P>>
+        : never
 type GroupAccumulatorKeys<A> = Exclude<PresentKeys<A>, "_id">
 type ValidGroupAlias<K> = K extends string
   ? K extends "" | `$${string}` | `${string}.${string}` | `${string}\0${string}`
@@ -390,33 +409,39 @@ type GroupShape<S extends FieldShape, A> = S extends unknown
   : never
 type AccumulatorValid<S extends FieldShape, E> = [E] extends [never]
   ? false
-  : E extends { readonly $sum: SumReference<S> }
-    ? PresentKeys<E> extends "$sum"
-      ? [E["$sum"]] extends [never]
+  : E extends { readonly $avg: AverageReference<S> }
+    ? PresentKeys<E> extends "$avg"
+      ? [E["$avg"]] extends [never]
         ? false
         : true
       : false
-    : E extends { readonly $min: ExtremaReference<S> }
-      ? PresentKeys<E> extends "$min"
-        ? [E["$min"]] extends [never]
+    : E extends { readonly $sum: SumReference<S> }
+      ? PresentKeys<E> extends "$sum"
+        ? [E["$sum"]] extends [never]
           ? false
           : true
         : false
-      : E extends { readonly $max: ExtremaReference<S> }
-        ? PresentKeys<E> extends "$max"
-          ? [E["$max"]] extends [never]
+      : E extends { readonly $min: ExtremaReference<S> }
+        ? PresentKeys<E> extends "$min"
+          ? [E["$min"]] extends [never]
             ? false
             : true
           : false
-        : E extends { readonly $count: infer C extends object }
-          ? PresentKeys<E> extends "$count"
-            ? [C] extends [never]
+        : E extends { readonly $max: ExtremaReference<S> }
+          ? PresentKeys<E> extends "$max"
+            ? [E["$max"]] extends [never]
               ? false
-              : KeysOfUnion<C> extends never
-                ? true
-                : false
+              : true
             : false
-          : false
+          : E extends { readonly $count: infer C extends object }
+            ? PresentKeys<E> extends "$count"
+              ? [C] extends [never]
+                ? false
+                : KeysOfUnion<C> extends never
+                  ? true
+                  : false
+              : false
+            : false
 
 type AggregateValue<F> = FieldValueOf<F> | (F extends { readonly isNullable: true } ? null : never)
 type AggregateRow<S extends FieldShape> = S extends unknown
@@ -719,7 +744,7 @@ export function createAggregate<S extends FieldShape>(
             : inputError(
                 `group.${name}`,
                 "invalidAccumulator",
-                "$min, $max, $sum or $count accumulator",
+                "$min, $max, $avg, $sum or $count accumulator",
                 actualKind(expression),
                 undefined,
                 "aggregate",
@@ -729,7 +754,7 @@ export function createAggregate<S extends FieldShape>(
             inputError(
               `group.${name}`,
               "invalidAccumulator",
-              "$min, $max, $sum or $count accumulator",
+              "$min, $max, $avg, $sum or $count accumulator",
               actualKind(expression),
               undefined,
               "aggregate",
@@ -792,6 +817,50 @@ export function createAggregate<S extends FieldShape>(
               )
             defineOwn(mapped, name, { $sum: `$${resolved.storedPath}` })
             defineOwn(output, name, new Field(decimal ? "decimal128" : "number", undefined))
+          } else if (Object.hasOwn(accumulator, "$avg")) {
+            const reference = accumulator.$avg
+            if (typeof reference !== "string" || !reference.startsWith("$"))
+              return inputError(
+                `group.${name}.$avg`,
+                "invalidAccumulator",
+                "scalar field reference",
+                actualKind(reference),
+                undefined,
+                "aggregate",
+              )
+            const resolved = resolveFieldPath(
+              fields,
+              reference.slice(1),
+              "aggregate",
+              `group.${name}.$avg`,
+              "string",
+              "unsupportedAverage",
+            )
+            if (resolved.field.kind !== "number" && resolved.field.kind !== "decimal128")
+              inputError(
+                `group.${name}.$avg`,
+                "unsupportedAverage",
+                "number or Decimal128 field path",
+                resolved.field.kind,
+                resolved.storedPath,
+                "aggregate",
+              )
+            defineOwn(mapped, name, { $avg: `$${resolved.storedPath}` })
+            defineOwn(
+              output,
+              name,
+              new Field(
+                resolved.field.kind,
+                undefined,
+                undefined,
+                undefined,
+                undefined,
+                false,
+                resolved.field.isNullable ||
+                  resolved.field.isOptional ||
+                  resolved.parents.some((parent) => parent.isNullable || parent.isOptional),
+              ),
+            )
           } else if (Object.hasOwn(accumulator, "$min") || Object.hasOwn(accumulator, "$max")) {
             const operator = Object.hasOwn(accumulator, "$min") ? "$min" : "$max"
             const reference = accumulator[operator]
@@ -847,7 +916,7 @@ export function createAggregate<S extends FieldShape>(
             inputError(
               `group.${name}`,
               "invalidAccumulator",
-              "$min, $max, $sum or $count",
+              "$min, $max, $avg, $sum or $count",
               "object",
               undefined,
               "aggregate",
