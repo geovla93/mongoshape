@@ -1,0 +1,57 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    name: ${{ matrix.job }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        job: [Static checks, Unit tests, Integration and package tests]
+    steps:
+      - uses: actions/checkout@v6
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm check
+        if: matrix.job == 'Static checks'
+      - run: pnpm test:unit
+        if: matrix.job == 'Unit tests'
+      - name: Start MongoDB and wait for a writable primary
+        if: matrix.job == 'Integration and package tests'
+        run: |
+          docker run -d --name mongo -p 127.0.0.1:27017:27017 mongo:8.0 --replSet rs0 --bind_ip_all
+          for attempt in {1..60}; do
+            if docker exec mongo mongosh --quiet --eval '
+              if (!db.hello().setName) {
+                rs.initiate({_id: "rs0", members: [{_id: 0, host: "127.0.0.1:27017"}]})
+              }
+              quit(db.hello().isWritablePrimary ? 0 : 1)
+            '; then
+              exit 0
+            fi
+            sleep 1
+          done
+          docker logs mongo
+          exit 1
+      - name: Test the packed library
+        if: matrix.job == 'Integration and package tests'
+        env:
+          MONGODB_URI: mongodb://127.0.0.1:27017/?replicaSet=rs0
+        run: pnpm test --project integration --project package

@@ -20,16 +20,21 @@
   },
   "scripts": {
     "build": "pnpm run typecheck && tsdown",
-    "check": "pnpm run lint && pnpm run format:check && pnpm run typecheck && pnpm run typecheck:consumer",
+    "check": "pnpm run lint && pnpm run format:check && pnpm run typecheck && pnpm run typecheck:test && pnpm run typecheck:consumer",
     "lint": "oxlint --deny-warnings",
     "lint:fix": "oxlint --deny-warnings --fix",
     "format": "oxfmt --write",
     "format:check": "oxfmt --check",
     "typecheck": "tsc --noEmit",
+    "typecheck:test": "tsc -p tsconfig.test.json",
     "typecheck:consumer": "tsc -p tsconfig.consumer.json && tsc -p tsconfig.consumer.json --module ESNext --moduleResolution bundler",
     "prepack": "pnpm run build",
     "test": "vitest run",
-    "test:release": "node test/release-matrix.mjs"
+    "test:unit": "vitest run --project unit",
+    "test:integration": "vitest run --project integration",
+    "test:package": "vitest run --project package",
+    "test:watch": "vitest watch --project unit",
+    "test:release": "node test/release/matrix.ts"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",

@@ -1,0 +1,13 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "rootDir": ".",
+    "noEmit": true,
+    "declaration": false,
+    "allowImportingTsExtensions": true,
+    "lib": ["ES2023"],
+    "paths": { "mongoshape": ["./src/index.ts"] }
+  },
+  "include": ["vitest.config.ts", "test/**/*.ts"],
+  "exclude": ["test/editor", "test/consumer"]
+}
