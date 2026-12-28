@@ -1,6 +1,6 @@
 # Verify the integrated package from public imports
 
-Status: claimed
+Status: resolved
 Type: task
 Blocked by: 01, 02, 03, 04, infer-query-row/01, facet-joins/01
 
@@ -25,25 +25,25 @@ Repository verification used pnpm 12.10.1 and TypeScript 5.9.3:
 
 - `pnpm --config.verifyDepsBeforeRun=false check` — passed; the configuration flag lets pinned pnpm run from the worktree's required `node_modules` symlink.
 - `pnpm --config.verifyDepsBeforeRun=false build` — passed.
-- `pnpm --config.verifyDepsBeforeRun=false test` — 225 tests passed. This includes the installed editor completion probes in `test/lookup.test.mjs`.
+- `pnpm --config.verifyDepsBeforeRun=false test` — 226 tests passed. This includes the installed editor completion probes in `test/lookup.test.mjs` and the final alias union regressions.
 - `node test/release-matrix.mjs --all` — 36 of 36 rows passed, no skipped or missing rows. The ledger is [release-results.json](../release-results.json); it contains no MongoDB URI.
-- Frozen artifact: [mongoshape.tgz](../mongoshape.tgz) (ignored local copy), SHA-256 `905376317659335bf93c9ba54f1f4a3f768fbb6fcc16a0b37b9431e109211940`.
+- Frozen artifact: [mongoshape.tgz](../mongoshape.tgz) (retained for the merger), SHA-256 `6c5708ce12c7f8c05062639ed6a5215396db4c747338b40e711b1d7a12a638e9`.
 
 The compiler comparison used the same `run.mjs` fixture, schemas, branch counts and TypeScript 5.9.3. Baseline values are from `b97f126` and its archived review samples; current values are repeated runs in this worktree.
 
 | Fixture | Baseline instantiations / time | Current instantiations / time |
 | --- | ---: | ---: |
-| 12 fields, 2 branches | 120,893 / 0.85, 0.86 s | 151,018 / 0.85, 0.84 s |
-| 12 fields, 8 branches | 122,849 / 0.86, 0.87 s | 152,986 / 0.85, 0.92 s |
-| 80 fields, 2 branches | 231,393 / 0.91, 0.90 s | 261,518 / 0.89, 0.88 s |
-| 80 fields, 8 branches | 238,245 / 0.91, 0.92 s | 268,382 / 0.91, 0.90 s |
+| 12 fields, 2 branches | 120,893 / 0.85, 0.86 s | 151,106 / 0.84, 0.84 s |
+| 12 fields, 8 branches | 122,849 / 0.86, 0.87 s | 153,104 / 0.85, 0.84 s |
+| 80 fields, 2 branches | 231,393 / 0.91, 0.90 s | 261,606 / 0.91, 0.96 s |
+| 80 fields, 8 branches | 238,245 / 0.91, 0.92 s | 268,500 / 0.89, 0.97 s |
 
-The no-join fixture has a consistent increase of 30,125–30,137 instantiations across widths and branch counts. That fixed increase comes from the cumulative package type surface since the archived baseline; it does not grow with this fixture's joins because the fixture has none. It remains below one second in these runs, with no recursion diagnostic. Separate repeated lookup samples used 156,100 / 162,496 / 274,828 / 300,400 instantiations for the four fixtures; facet samples used 151,229 / 153,923 / 260,097 / 267,687. Their repeated check times stayed between 0.84 and 0.97 seconds. Exactness remained unchanged.
+The no-join fixture has a consistent increase of 30,213–30,255 instantiations across widths and branch counts. That fixed increase comes from the cumulative package type surface since the archived baseline; it remains independent of width and branch count in these fixtures. It stays below one second in the repeated runs, with no recursion diagnostic. Separate repeated lookup samples used 155,697 / 162,159 / 274,901 / 300,539 instantiations for the four fixtures; facet samples used 151,267 / 153,895 / 260,135 / 267,659. Their check times ranged from 0.84 to 0.97 seconds. Exactness remained unchanged after the aggregate alias union controls.
 
 The final diff only adds consumer type/runtime evidence and the local release ledger. It adds no runtime export, driver copy, experimental fixture, or public API. Publication and release approval remain with the maintainer.
 
 ## Comments
 
 - 2026-12-28: The first local consumer compile identified corrections needed in the new expected result types; final public import checks passed without package source changes.
-- 2026-12-28: Probed all four disposable replica sets as writable primaries before the matrix. All 36 installed-package rows passed from the one frozen tarball; no release failures or missing rows remain.
-- 2026-12-28: Claimed a verification rerun after merging `expansion/review` (`f3dec27`) into `integration/expansion`. The source and consumer/editor checks changed, so the prior frozen artifact and matrix evidence remain historical until the revised integrated package is checked and a new release matrix is recorded.
+- 2026-12-28: Merged final aggregate alias fixes through `819e271`; check and build passed, and the full suite passed 226 tests.
+- 2026-12-28: Probed all four disposable replica sets as writable primaries before the final matrix. All 36 installed-package rows passed from the one frozen tarball; no release failures or missing rows remain.
