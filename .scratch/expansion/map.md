@@ -54,6 +54,7 @@ Follow the [local tracker](../../docs/agents/issue-tracker.md). Choose the lowes
 - [017 issue 02](../typed-lookup/issues/02-reshaped-joins.md) verifies projected and grouped local keys, exact inference and editor scope, mapped malformed nested lookup rows, array filtering and unwind behavior. Native aggregate comparison and the full 224-test package suite passed.
 - [018 issue 02](../typed-facet/issues/02-facet-reports.md) adds typed facet branches with one aggregate command and recursive result validation; public, editor and replica-set checks passed.
 - [Facet joins issue 01](../facet-joins/issues/01-preserve-summary.md) enables lookup and unwind inside facet branches; check, build, installed editor probes and all 225 tests passed, including native-pipeline parity for independent detail and summary branches.
+- [Package issue 05](issues/05-installed-package.md) verifies the integrated package from public ESM imports in both installed applications. All operation families, `InferQueryRow`, and the composed report passed independent type/native checks; the frozen release matrix passed all 36 rows with no missing evidence.
 - **Deferred by the maintainer** — [011 · Cursor pagination](../../plans/011-cursor-pagination.md). No implementation issues or approved `findPage` API. Preserve current offset paging. Revisit boundary visibility, ordering and stable traversal if this feature returns.
 
 ## Fog

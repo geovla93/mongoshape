@@ -325,3 +325,95 @@ const alternateProjectionExact: Equal<
 void alternateProjectionExact
 // @ts-expect-error An array cannot be traversed to select a distinct scalar path.
 void firstAlternateBinding.alternateOrders.distinct("tags.0", {})
+
+// Installed public imports cover every operation family and the composed report.
+const operationCount = completeBound.countDocuments({ status: "paid" })
+const operationCountExact: Equal<typeof operationCount, Promise<number>> = true
+const operationDistinct = completeBound.distinct("status", { amount: { $gte: 0 } })
+const operationDistinctExact: Equal<typeof operationDistinct, Promise<("open" | "paid")[]>> = true
+const operationInsert = completeBound.insertOne({
+  customerId: "c1",
+  status: "paid",
+  amount: 12,
+  placedAt: new Date(),
+  price: Decimal128.fromString("12"),
+})
+const operationInsertExact: Equal<
+  typeof operationInsert,
+  Promise<import("mongodb").ObjectId>
+> = true
+const operationBatch = completeBound.insertMany([
+  {
+    customerId: "c1",
+    status: "open",
+    amount: 12,
+    placedAt: new Date(),
+    price: Decimal128.fromString("12"),
+  },
+])
+const operationBatchExact: Equal<
+  typeof operationBatch,
+  Promise<import("mongodb").ObjectId[]>
+> = true
+const operationUpdateOne = completeBound.updateOne({ status: "open" }, { $set: { status: "paid" } })
+const operationUpdateMany = completeBound.updateMany(
+  { amount: { $gte: 0 } },
+  { $inc: { amount: 1 } },
+)
+const operationDeleteOne = completeBound.deleteOne({ status: "paid" })
+const operationDeleteMany = completeBound.deleteMany({ status: "open" })
+const updateCountsAreNumbers: Equal<
+  | Awaited<typeof operationUpdateOne>["matchedCount"]
+  | Awaited<typeof operationUpdateOne>["modifiedCount"]
+  | Awaited<typeof operationUpdateMany>["matchedCount"]
+  | Awaited<typeof operationUpdateMany>["modifiedCount"],
+  number
+> = true
+const deleteCountsAreNumbers: Equal<
+  Awaited<typeof operationDeleteOne> | Awaited<typeof operationDeleteMany>,
+  number
+> = true
+void [
+  operationCountExact,
+  operationDistinctExact,
+  operationInsertExact,
+  operationBatchExact,
+  updateCountsAreNumbers,
+  deleteCountsAreNumbers,
+]
+
+const reportCustomers = collection("release-report-customers", {
+  id: objectId("_id"),
+  code: string("customer_code"),
+  label: string("display_name"),
+})
+const reportBinding = mongoshape(nativeDb, {
+  schema: { orders: completeOrders, customers: reportCustomers },
+})
+const composedReport = reportBinding.orders
+  .aggregate()
+  .match({ status: "paid" })
+  .group({ _id: "$customerId", total: { $sum: "$amount" } })
+  .facet({
+    leaders: (branch) =>
+      branch
+        .sort({ total: -1 })
+        .limit(2)
+        .lookup({ from: "customers", localField: "_id", foreignField: "code", as: "matches" })
+        .unwind("$matches", { preserveNullAndEmptyArrays: true }),
+    summary: (branch) =>
+      branch.group({ _id: null, customers: { $count: {} }, revenue: { $sum: "$total" } }),
+  })
+type ComposedReportRow = InferQueryRow<typeof composedReport>
+const composedReportExact: Equal<
+  ComposedReportRow,
+  {
+    leaders: Array<{
+      _id: string
+      total: number
+      matches?: { id: import("mongodb").ObjectId; code: string; label: string }
+    }>
+    summary: { _id: null; customers: number; revenue: number }[]
+  }
+> = true
+void composedReportExact
