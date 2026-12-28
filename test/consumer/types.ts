@@ -2515,6 +2515,52 @@ const keysTotal = (await summedKeys.toArray())[0]!.total
 const keysExact: Equal<typeof keysTotal, number | Decimal128> = true
 // @ts-expect-error Decimal128 has no toFixed.
 keysTotal.toFixed(2)
+const componentKey = reportOrdersBound.aggregate().group({
+  _id: { customer: "$customerId", state: "$status" },
+  total: { $sum: "$amount" },
+})
+const paidComponentKey = componentKey.match({ "_id.state": "paid" }).sort({ "_id.customer": 1 })
+const componentProjection = paidComponentKey.project({
+  _id: 0,
+  customerId: "$_id.customer",
+  total: 1,
+})
+const componentRegroup = componentKey.group({ _id: "$_id.state", total: { $sum: "$total" } })
+const copiedComponentKey = componentKey
+  .project({ _id: 0, key: "$_id" })
+  .match({ "key.state": "paid" })
+const copiedComponentRows = await copiedComponentKey.toArray()
+const copiedComponentRow = copiedComponentRows[0]!
+const copiedComponentKeyExact: Equal<
+  typeof copiedComponentRow.key,
+  { customer: string; state: "open" | "paid" }
+> = true
+const componentKeyRows = await componentKey.toArray()
+const componentKeyRowsExact: Equal<
+  typeof componentKeyRows,
+  { _id: { customer: string; state: "open" | "paid" }; total: number }[]
+> = true
+const componentProjectionRows = await componentProjection.toArray()
+const componentProjectionRowsExact: Equal<
+  typeof componentProjectionRows,
+  { customerId: string; total: number }[]
+> = true
+void [
+  componentKeyRowsExact,
+  componentProjectionRowsExact,
+  copiedComponentKeyExact,
+  componentRegroup,
+]
+// @ts-expect-error A whole embedded key cannot be sorted.
+componentKey.sort({ _id: 1 })
+// @ts-expect-error Key component names are literal and complete.
+componentKey.match({ "_id.customer_id": "c1" })
+// @ts-expect-error The source field is not carried through grouping.
+componentKey.match({ customerId: "c1" })
+// @ts-expect-error Component choices stay constrained after grouping.
+componentKey.match({ "_id.state": "pending" })
+// @ts-expect-error Missing component names are rejected.
+componentKey.match({ "_id.unknown": "x" })
 const mixedSource = conditionalSums
   .aggregate()
   .project({ id: 0, v: choosePrice ? "$maybePrice" : "$amount" })
