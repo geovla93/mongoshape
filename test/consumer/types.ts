@@ -959,6 +959,8 @@ const filterOrders = collection("filter-orders", {
   enabled: boolean(),
 })
 const filterDb = mongoshape(nativeDb, { schema: { orders: filterOrders } }).orders
+const mutableCustomerIds: string[] = ["c1", "c2"]
+void filterDb.find({ customerId: { $in: mutableCustomerIds } })
 const savedCustomer = (customerId: string) => ({ customerId })
 const paidFilter = () =>
   ({ status: "paid" }) satisfies Partial<InferCollectionSelect<typeof filterOrders>>
@@ -1027,6 +1029,8 @@ void membershipFilterBound.find({ tags: { $size: 2_147_483_647 } })
 const dynamicArraySize: number = Math.random() > 0.5 ? 2 : 3
 void membershipFilterBound.find({ tags: { $size: dynamicArraySize } })
 const allTagsFilter = { tags: { $all: ["sale", "vip"], $size: 2 } } as const
+const mutableAllTags: ["sale", "vip"] = ["sale", "vip"]
+void membershipFilterBound.find({ tags: { $all: mutableAllTags } })
 void membershipFilterBound.findOne(allTagsFilter)
 void membershipFilterBound.countDocuments(allTagsFilter)
 void membershipFilterBound.distinct("id", allTagsFilter)
