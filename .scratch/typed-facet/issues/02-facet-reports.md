@@ -1,6 +1,6 @@
 # Execute named branches in one aggregate command
 
-Status: open
+Status: resolved
 Type: task
 Blocked by: 01
 
@@ -12,9 +12,27 @@ Expose facet on executable pipelines with separately inferred branch arrays and 
 
 ## Acceptance
 
-- [ ] For c1 paid 65 and 45, c2 paid 65 and c2 open 45, expect one report with `leaders: [{ customerId: "c1", total: 110 }]` and `summary: [{ _id: null, customers: 2, revenue: 175 }]`. Compare with a native facet and two independent reads on unchanged data. No paid orders yields one report with two empty arrays. An empty leader branch leaves the summary intact.
-- [ ] Verify the prefix once, one parent command and session per consumption, callbacks once total, fresh cursors, repeated reads and early cleanup. Test a mapped branch before grouping and another projection after the facet.
-- [ ] Probe completions, conditional shapes and rejected returns. Test invalid aliases, hidden keys, mutation, thrown callbacks and stale builders. A malformed `leaders.0.total` reports the outer index. Verify separate nested stored paths and success after dropping an invalid branch.
-- [ ] Compare two and eight branches using `pnpm exec tsc -p tsconfig.consumer.json --extendedDiagnostics`. Record instantiations and check time with the same compiler and baseline. Keep array element types distinct without exposing terminal methods.
+- [x] For c1 paid 65 and 45, c2 paid 65 and c2 open 45, expect one report with `leaders: [{ customerId: "c1", total: 110 }]` and `summary: [{ _id: null, customers: 2, revenue: 175 }]`. Compare with a native facet and two independent reads on unchanged data. No paid orders yields one report with two empty arrays. An empty leader branch leaves the summary intact.
+- [x] Verify the prefix once, one parent command and session per consumption, callbacks once total, fresh cursors, repeated reads and early cleanup. Test a mapped branch before grouping and another projection after the facet.
+- [x] Probe completions, conditional shapes and rejected returns. Test invalid aliases, hidden keys, mutation, thrown callbacks and stale builders. A malformed `leaders.0.total` reports the outer index. Verify separate nested stored paths and success after dropping an invalid branch.
+- [x] Compare two and eight branches using `pnpm exec tsc -p tsconfig.consumer.json --extendedDiagnostics`. Record instantiations and check time with the same compiler and baseline. Keep array element types distinct without exposing terminal methods.
+
+## Answer
+
+Added public `AggregateQuery.facet`, with callback-specific final row arrays, strict output aliases and runtime branch identity checks. Each callback runs once over the parent’s current mapped row and can only build stages; the parent emits its prefix and one `$facet` stage and retains its session. The source remains reusable and each consumption opens a fresh parent cursor. The temporary test-only branch factory/export was removed.
+
+Public consumer types verify distinct branch rows, `InferQueryRow`, conditional branch outputs and a later projection. The installed editor probe confirms current branch fields and the six allowed methods while hiding `toArray`, `unwind` and nested `facet`. Runtime cases compare the c1/c2 report with MongoDB’s native facet and two independent reads, check no-input and empty-leader behavior, nested stored paths, repeated consumption, callback mutation, invalid and hidden aliases, thrown callbacks and stale builders. A malformed element reports `leaders.0.total` and row index 0. README documents facet output shape and server limits.
+
+Verification on 2026-12-28 with Node 26.15.1, pnpm 12.10.1, TypeScript 5.9.3, MongoDB driver 8.0.0 and the isolated MongoDB 8.0 replica set:
+
+- `pnpm check` — passed lint, format, package types and consumer types in NodeNext and bundler modes.
+- `pnpm build` — passed.
+- `pnpm test` — 222 tests passed across 2 files on the successful full run. A previous full run had one unrelated order-sensitive group assertion fail; that test passed when isolated.
+- The compiler harness copy is `/private/tmp/mongoshape-facet-bench.mjs`. On the 12-field sample, the same TypeScript 5.9.3 compiler measured the pre-expansion no-facet baseline at 120,893 / 122,849 instantiations for 2 / 8 ordinary branches; the current checkout’s no-facet control at 146,085 / 148,041; and facet branches at 146,265 / 148,899. Sequential check times were 0.83 / 0.84 s for the no-facet control and 0.84 / 0.83 s for facets. Counts show 180 extra instantiations at 2 branches and 858 at 8; check-time differences are within run noise. All fixtures compiled without diagnostics.
 
 ## Comments
+
+- 2026-12-28: Claimed on `expansion/facet`, based on `integration/expansion` at `7568302`.
+- 2026-12-28: Resolved after the public type, editor, replica-set and installed-package checks passed.
+
+- 2026-12-28: Claimed on `expansion/facet`, based on `integration/expansion` at `7568302`.
