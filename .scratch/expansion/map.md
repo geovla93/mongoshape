@@ -38,6 +38,7 @@ Follow the [local tracker](../../docs/agents/issue-tracker.md). Choose the lowes
 - [010 issue 01](../infer-query-row/issues/01-export-query-row.md) is implemented and resolved. `InferQueryRow` extracts the row from a public query type; installed consumer, editor and type checks passed.
 - [013 issue 01](../group-accumulators/issues/01-extrema.md) implements `$min` and `$max` for number, Decimal128 and Date references, with inferred nullability and runtime result validation.
 - [013 issue 02](../group-accumulators/issues/02-average.md) implements `$avg` for number and Decimal128 references, including inferred nullability and retained-result validation. Pinned checks and the full replica-set suite passed.
+- [015 issue 01](../compound-group-keys/issues/01-named-keys.md) implements named keys from required scalar paths, with mapped stored paths and exact row inference; consumer checks, build and all 217 tests passed.
 - [014 issue 01](../unwind/issues/01-unwind-elements.md) adds a typed `$unwind` stage for top-level arrays, with branch-specific paths and legal next-stage methods.
 - [014 issue 02](../unwind/issues/02-preserve-parents.md) adds `preserveNullAndEmptyArrays` with exact and dynamic-boolean inference, and passed the integrated check, build and full 216-test suite.
 - [Package issue 01](issues/01-definitions-and-reads.md) is resolved. Shared definitions and existing read APIs passed the expanded consumer, editor and runtime coverage; no source fix was needed.
