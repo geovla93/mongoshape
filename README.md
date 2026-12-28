@@ -230,6 +230,8 @@ Selections of declared fields keep their field name mappings through a projectio
 
 Group by a scalar field reference or use `null` to combine all incoming rows. If the field or a parent is optional or nullable, missing and null values share a group with `_id: null`. `$count: {}` counts every row, including those skipped by `$sum`. A Decimal128 sum requires the field and all its parents to be required and non-nullable. JavaScript numbers cannot represent every integer above `Number.MAX_SAFE_INTEGER` exactly, and floating-point sums can round. MongoShape rejects a returned BSON `Long` for numeric totals or counts, and rejects a plain number such as `0` when a Decimal128 result is expected.
 
+`$min` and `$max` accept references to number, Decimal128 or Date fields. They preserve the field kind, including BSON Decimal128 and JavaScript Date results. Their output becomes nullable when the referenced field or a parent can be absent or null. Use the literal output aliases in later pipeline stages.
+
 This example combines all qualifying customer rows into one summary with their total and count.
 
 ```ts
@@ -241,6 +243,16 @@ const summary = qualifying.group({
 ```
 
 Two paid orders of 65 and 45 for the same customer give `{ _id: null, sum: 110, customers: 1 }` when that customer alone qualifies.
+
+Use extrema to report a range from those per-customer totals:
+
+```ts
+const range = qualifying.group({
+  _id: null,
+  low: { $min: "$total" },
+  high: { $max: "$total" },
+})
+```
 
 ## Project aggregation results
 

@@ -2432,6 +2432,71 @@ const copiedAmountsExact: Equal<
   { _id: null; total: number | Decimal128; price: Decimal128; rows: number }[]
 > = true
 void [mixedKeyExact, copiedAmountsExact]
+const extremaDefinition = collection("extrema-orders", {
+  id: objectId("_id"),
+  amount: number(),
+  decimalAmount: decimal128(),
+  placedAt: date(),
+  tags: array(string()),
+  maybeAmount: number().nullable().optional(),
+  detail: object({ value: number() }).nullable().optional(),
+})
+const extremaOrders = mongoshape(nativeDb, {
+  schema: { extremaOrders: extremaDefinition },
+}).extremaOrders
+const extremaRows = extremaOrders
+  .aggregate()
+  .group({
+    _id: null,
+    low: { $min: "$amount" },
+    high: { $max: "$amount" },
+    latest: { $max: "$placedAt" },
+    lowDecimal: { $min: "$decimalAmount" },
+    maybe: { $min: "$maybeAmount" },
+    nested: { $max: "$detail.value" },
+  })
+  .toArray()
+declare const extremaRow: Awaited<typeof extremaRows>[number]
+const extremaFieldProbes: [number, number, Date, Decimal128, number | null, number | null] = [
+  extremaRow.low,
+  extremaRow.high,
+  extremaRow.latest,
+  extremaRow.lowDecimal,
+  extremaRow.maybe,
+  extremaRow.nested,
+]
+void extremaFieldProbes
+void extremaRows
+const extremaFiltered = extremaOrders
+  .aggregate()
+  .group({ _id: null, low: { $min: "$amount" } })
+  .match({ low: { $gte: 0 } })
+const extremaProjected = extremaFiltered.project({ low: 1 })
+const extremaRegrouped = extremaProjected.group({ _id: null, high: { $max: "$low" } })
+void extremaRegrouped
+declare const extremaChoice: "$amount" | "$decimalAmount"
+const extremaAlternative = extremaOrders
+  .aggregate()
+  .group({ _id: null, high: { $max: extremaChoice } })
+declare const extremaAlternativeRow: Awaited<ReturnType<typeof extremaAlternative.toArray>>[number]
+const extremaAlternativeValue: number | Decimal128 = extremaAlternativeRow.high
+void extremaAlternativeValue
+declare const invalidExtremaChoice: "$amount" | "$status"
+// @ts-expect-error Every possible extrema reference must have a supported scalar kind.
+extremaOrders.aggregate().group({ _id: null, high: { $max: invalidExtremaChoice } })
+declare const broadExtremaReference: string
+// @ts-expect-error Extrema reject broad string references.
+extremaOrders.aggregate().group({ _id: null, high: { $max: broadExtremaReference } })
+// @ts-expect-error Extrema reject string paths.
+extremaOrders.aggregate().group({ _id: null, low: { $min: "$id" } })
+// @ts-expect-error Extrema reject array paths.
+extremaOrders.aggregate().group({ _id: null, low: { $max: "$tags" } })
+// @ts-expect-error Date is not an average operand.
+extremaOrders.aggregate().group({ _id: null, latest: { $avg: "$placedAt" } })
+// @ts-expect-error Accumulators must have exactly one operator.
+extremaOrders.aggregate().group({ _id: null, low: { $min: "$amount", extra: 1 } })
+// @ts-expect-error An extrema accumulator cannot define both operators.
+extremaOrders.aggregate().group({ _id: null, low: { $min: "$amount", $max: "$amount" } })
 declare const extraSumKey: { $sum: "$amount" } | { $sum: "$amount"; extra: 1 }
 // @ts-expect-error An accumulator expression must have exactly one operator.
 conditionalSums.aggregate().group({ _id: null, total: extraSumKey })
