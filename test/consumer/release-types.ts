@@ -1,6 +1,7 @@
 import {
   collection,
   decimal128,
+  array,
   mongoshape,
   number,
   object,
@@ -9,7 +10,7 @@ import {
   string,
 } from "mongoshape"
 import { Decimal128 } from "mongodb"
-import type { InferQueryRow } from "mongoshape"
+import type { InferCollectionInput, InferCollectionSelect, InferQueryRow } from "mongoshape"
 import type { Db } from "mongodb"
 
 type Equal<A, B> =
@@ -237,3 +238,56 @@ type ReplacedTotal = { _id: string; total: any }["total"]
 // @ts-expect-error A total any regression must fail the public assertion.
 const anyTotalSubstitutionRejected: Equal<IsAny<ReplacedTotal>, false> = true
 void anyTotalSubstitutionRejected
+
+const alternateIdDefinition = collection("alternate-id-orders", {
+  orderId: objectId("_id"),
+  _id: string("legacy_id"),
+  status: oneOf(["open", "paid"]).default("open"),
+  tags: array(string().nullable()).optional(),
+  shipping: object({ postalCode: string("postal_code") })
+    .nullable()
+    .optional(),
+})
+declare const secondNativeDb: Db
+const firstAlternateBinding = mongoshape(nativeDb, {
+  schema: { alternateOrders: alternateIdDefinition },
+})
+const secondAlternateBinding = mongoshape(secondNativeDb, {
+  schema: { alternateOrders: alternateIdDefinition },
+})
+void [firstAlternateBinding.alternateOrders, secondAlternateBinding.alternateOrders]
+type AlternateSelect = InferCollectionSelect<typeof alternateIdDefinition>
+type AlternateInput = InferCollectionInput<typeof alternateIdDefinition>
+const alternateSelectExact: Equal<
+  AlternateSelect,
+  {
+    orderId: import("mongodb").ObjectId
+    _id: string
+    status: "open" | "paid"
+    tags?: (string | null)[]
+    shipping?: { postalCode: string } | null
+  }
+> = true
+const alternateInputExact: Equal<
+  AlternateInput,
+  {
+    orderId?: import("mongodb").ObjectId
+    _id: string
+    status?: "open" | "paid"
+    tags?: (string | null)[]
+    shipping?: { postalCode: string } | null
+  }
+> = true
+void [alternateSelectExact, alternateInputExact]
+const alternateIdProjection = firstAlternateBinding.alternateOrders.find(
+  {},
+  { projection: { _id: 1 } },
+)
+type AlternateProjectionRow = InferQueryRow<typeof alternateIdProjection>
+const alternateProjectionExact: Equal<
+  AlternateProjectionRow,
+  { orderId: import("mongodb").ObjectId; _id: string }
+> = true
+void alternateProjectionExact
+// @ts-expect-error An array cannot be traversed to select a distinct scalar path.
+void firstAlternateBinding.alternateOrders.distinct("tags.0", {})
