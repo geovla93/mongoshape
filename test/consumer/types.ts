@@ -1055,6 +1055,32 @@ const requestedAddress = { country: "GR", postalCode: { $eq: "10558", $ne: "0000
 void elementFilterBound.find({ addresses: { $elemMatch: requestedAddress } })
 const projectedElementBound = elementFilterBound.aggregate().project({ destinations: "$addresses" })
 projectedElementBound.match({ destinations: { $elemMatch: { country: "GR" } } })
+const projectedElementUnion =
+  Math.random() > 0.5 ? ({ destinations: "$addresses" } as const) : ({ id: 1 } as const)
+elementFilterBound
+  .aggregate()
+  .project(projectedElementUnion)
+  .match({
+    // @ts-expect-error A projected-row union is rejected if one alternative omits the array.
+    destinations: { $elemMatch: { country: "GR" } },
+  })
+const unchangedElementRows = elementFilterBound.find({
+  addresses: { $elemMatch: { country: "GR", postalCode: "10558" } },
+})
+type ExpectedElementReadRow = {
+  id: ObjectId
+  addresses: {
+    country: "GR" | "US"
+    postalCode?: string | null
+    priority: number
+  }[]
+  shipping?: { postalCode: string } | null
+}
+const unchangedElementRowExact: Equal<
+  Awaited<ReturnType<typeof unchangedElementRows.toArray>>[number],
+  ExpectedElementReadRow
+> = true
+void unchangedElementRowExact
 const alternativeWithoutAddresses =
   Math.random() > 0.5
     ? ({ addresses: { $elemMatch: { country: "GR" } } } as const)
@@ -1123,6 +1149,9 @@ void membershipFilterBound.find({ tags: { $all: [] } })
 void membershipFilterBound.find({ tags: { $all: [null] } })
 // @ts-expect-error $all values must be declared element choices.
 void membershipFilterBound.find({ tags: { $all: ["pending"] } })
+const allTagsWithExtraKey = Object.assign(["sale"] as const, { extra: true })
+// @ts-expect-error A saved $all tuple rejects visible named extra keys.
+void membershipFilterBound.find({ tags: { $all: allTagsWithExtraKey } })
 // @ts-expect-error array filter operators reject extra keys.
 void membershipFilterBound.find({ tags: { $all: ["sale"], typo: true } })
 // @ts-expect-error $size rejects negative literals.
@@ -1133,7 +1162,7 @@ void membershipFilterBound.find({ tags: { $size: 3 } })
 void membershipFilterBound.find({ tags: { $size: 999_999_999 } })
 // @ts-expect-error $size rejects values over the server integer limit.
 void membershipFilterBound.find({ tags: { $size: 2_147_483_648 } })
-// @ts-expect-error $size rejects ten-digit values beyond the server integer limit.
+// @ts-expect-error $size rejects eleven-digit values beyond the server integer limit.
 void membershipFilterBound.find({ tags: { $size: 10_000_000_000 } })
 // @ts-expect-error $all is only available for arrays.
 void membershipFilterBound.find({ id: { $all: ["sale"] } })

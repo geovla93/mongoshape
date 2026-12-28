@@ -133,13 +133,17 @@ type ValidSizeLiteral<N extends number> = number extends N
         : true
     : false
 type ValidSizeValue<N> = N extends number ? (ValidSizeLiteral<N> extends true ? N : never) : N
+type ExactArrayValue<T extends readonly unknown[], AllowedItem, Logical extends boolean> = T &
+  Record<Exclude<KeysOfUnion<T>, keyof (readonly unknown[]) | `${number}`>, never> & {
+    [K in keyof T]: Logical extends true
+      ? ExactFilter<T[K], AllowedItem>
+      : ExactFilterValue<T[K], AllowedItem>
+  }
 type ExactFilterValue<T, Allowed, Logical extends boolean = false> = T extends null | undefined
   ? T
-  : T extends readonly (infer Item)[]
+  : T extends readonly unknown[]
     ? [NonNullable<Allowed>] extends [readonly (infer AllowedItem)[]]
-      ? readonly (Logical extends true
-          ? ExactFilter<Item, AllowedItem>
-          : ExactFilterValue<Item, AllowedItem>)[]
+      ? ExactArrayValue<T, AllowedItem, Logical>
       : T
     : T extends Record<string, unknown>
       ? [Extract<Allowed, Record<string, unknown>>] extends [never]

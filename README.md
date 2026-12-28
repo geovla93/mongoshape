@@ -489,7 +489,7 @@ const greekDelivery = {
 const ordersWithGreekDelivery = await nestedBound.find(greekDelivery).toArray()
 ```
 
-`$size` applies to any declared array and requires an integer from 0 through 2,147,483,647. `$all` applies only to scalar arrays and requires a nonempty dense list of non-null declared element values; combine it with `$size` when the exact length matters. `$contains` applies only to scalar arrays, while `$elemMatch` applies only to arrays of embedded documents.
+`$size` applies to any declared array and requires an integer from 0 through 2,147,483,647. `$all` applies only to scalar arrays and requires a nonempty dense list of non-null declared element values. Combine `$all` with `$size` when the exact length matters. `$contains` applies only to scalar arrays. `$elemMatch` applies only to arrays of embedded documents.
 
 ```ts
 // `nestedBound` is defined in the preceding example.

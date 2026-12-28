@@ -1807,6 +1807,11 @@ describe("installed application on a replica set", () => {
         .map((row) => row.id)
         .toSorted(),
     ).toEqual([ids[0], ids[1], ids[2]].toSorted())
+    expect(
+      await bound
+        .find({ tags: { $contains: "missing", $all: ["sale", "vip"], $size: 2 } })
+        .toArray(),
+    ).toEqual([])
     let elementOwnKeysCalls = 0
     const changingElement = new Proxy(
       { country: "GR" },
@@ -1940,21 +1945,47 @@ describe("installed application on a replica set", () => {
     ).rejects.toMatchObject({ path: "shipping.postalCode", reason: "unsafeNestedUpdate" })
     await native.deleteMany({})
     const writeIds = await Promise.all([
-      bound.insertOne({ addresses: [{ country: "GR", postalCode: "11527" }], tags: ["sale"] }),
-      bound.insertOne({ addresses: [{ country: "GR", postalCode: "10558" }], tags: ["sale"] }),
+      bound.insertOne({
+        addresses: [
+          { country: "GR", postalCode: "11527" },
+          { country: "US", postalCode: "10558" },
+        ],
+        tags: ["sale"],
+      }),
+      bound.insertOne({
+        addresses: [
+          { country: "GR", postalCode: "10558" },
+          { country: "US", postalCode: "10001" },
+        ],
+        tags: ["sale"],
+      }),
+      bound.insertOne({
+        addresses: [
+          { country: "GR", postalCode: "10558" },
+          { country: "US", postalCode: "10001" },
+        ],
+        tags: ["sale"],
+      }),
     ])
-    const writeFilter = { addresses: { $elemMatch: { country: "GR", postalCode: "10558" } } }
+    const writeFilter = {
+      addresses: { $elemMatch: { country: "GR", postalCode: "10558" }, $size: 2 },
+    }
     await expect(
       bound.updateMany(writeFilter, { $set: { tags: ["ready"] } }),
     ).resolves.toMatchObject({
-      matchedCount: 1,
-      modifiedCount: 1,
+      matchedCount: 2,
+      modifiedCount: 2,
     })
     expect(await native.findOne({ _id: writeIds[0] })).toMatchObject({ labels: ["sale"] })
     expect(await native.findOne({ _id: writeIds[1] })).toMatchObject({ labels: ["ready"] })
+    expect(await native.findOne({ _id: writeIds[2] })).toMatchObject({ labels: ["ready"] })
+    await expect(
+      bound.updateOne(writeFilter, { $set: { tags: ["updated"] } }),
+    ).resolves.toMatchObject({ matchedCount: 1, modifiedCount: 1 })
+    expect(await bound.deleteOne(writeFilter)).toBe(1)
     expect(await bound.deleteMany(writeFilter)).toBe(1)
     expect(await native.findOne({ _id: writeIds[0] })).not.toBeNull()
-    expect(await native.findOne({ _id: writeIds[1] })).toBeNull()
+    expect(await native.countDocuments({ _id: { $in: [writeIds[1], writeIds[2]] } })).toBe(0)
     await native.deleteMany({})
   })
 
