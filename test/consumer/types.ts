@@ -1120,6 +1120,97 @@ const unwoundTagHelperRowExact: Equal<
 > = true
 void unwoundTagRowExact
 void unwoundTagHelperRowExact
+const preservedTags = membershipFilterBound.aggregate().unwind("$tags", {
+  preserveNullAndEmptyArrays: true,
+})
+type ExpectedPreservedTagRow = { id: ObjectId; tags?: "sale" | "vip" | null }
+const preservedTagRowExact: Equal<
+  InferQueryRow<typeof preservedTags>,
+  ExpectedPreservedTagRow
+> = true
+const defaultTagsWithFalse = membershipFilterBound
+  .aggregate()
+  .unwind("$tags", { preserveNullAndEmptyArrays: false })
+type ExpectedDefaultTagRow = { id: ObjectId; tags: "sale" | "vip" | null }
+const defaultTagRowExact: Equal<
+  InferQueryRow<typeof defaultTagsWithFalse>,
+  ExpectedDefaultTagRow
+> = true
+declare const preserveAtRuntime: boolean
+const maybePreservedTags = membershipFilterBound
+  .aggregate()
+  .unwind("$tags", { preserveNullAndEmptyArrays: preserveAtRuntime })
+const maybePreservedTagRowExact: Equal<
+  InferQueryRow<typeof maybePreservedTags>,
+  ExpectedPreservedTagRow
+> = true
+// @ts-expect-error Preservation must be a boolean.
+void membershipFilterBound.aggregate().unwind("$tags", { preserveNullAndEmptyArrays: "yes" })
+// @ts-expect-error Explicit undefined is not a valid preservation flag.
+void membershipFilterBound.aggregate().unwind("$tags", { preserveNullAndEmptyArrays: undefined })
+const invalidUnwindOptions = membershipFilterBound
+  .aggregate()
+  // @ts-expect-error Unwind options reject extra keys.
+  .unwind("$tags", { preserveNullAndEmptyArrays: true, extra: true })
+void preservedTagRowExact
+void defaultTagRowExact
+void maybePreservedTagRowExact
+void invalidUnwindOptions
+void preservedTags.match({ tags: null })
+void preservedTags.project({ id: 1, tags: 1 })
+void preservedTags.group({ _id: "$tags", count: { $count: {} } })
+const independentUnwindBound = mongoshape(nativeDb, {
+  schema: {
+    orders: collection("independent-unwind-orders", {
+      id: objectId("_id"),
+      required: array(string()),
+      nullableContainer: array(string()).nullable(),
+      nullableElement: array(string().nullable()),
+    }),
+  },
+}).orders
+const independentlyPreserved = independentUnwindBound
+  .aggregate()
+  .unwind("$required", { preserveNullAndEmptyArrays: true })
+type ExpectedRequiredPreservedRow = {
+  id: ObjectId
+  required?: string
+  nullableContainer: string[] | null
+  nullableElement: (string | null)[]
+}
+const requiredPreservedExact: Equal<
+  InferQueryRow<typeof independentlyPreserved>,
+  ExpectedRequiredPreservedRow
+> = true
+const independentlyPreservedNullable = independentUnwindBound
+  .aggregate()
+  .unwind("$nullableContainer", { preserveNullAndEmptyArrays: true })
+type ExpectedNullableContainerRow = {
+  id: ObjectId
+  required: string[]
+  nullableContainer?: string | null
+  nullableElement: (string | null)[]
+}
+const nullableContainerPreservedExact: Equal<
+  InferQueryRow<typeof independentlyPreservedNullable>,
+  ExpectedNullableContainerRow
+> = true
+const independentlyPreservedElement = independentUnwindBound
+  .aggregate()
+  .unwind("$nullableElement", { preserveNullAndEmptyArrays: true })
+type ExpectedNullableElementRow = {
+  id: ObjectId
+  required: string[]
+  nullableContainer: string[] | null
+  nullableElement?: string | null
+}
+const nullableElementPreservedExact: Equal<
+  InferQueryRow<typeof independentlyPreservedElement>,
+  ExpectedNullableElementRow
+> = true
+void requiredPreservedExact
+void nullableContainerPreservedExact
+void nullableElementPreservedExact
 const nestedArrayDefinition = collection("nested-array-orders", {
   id: objectId("_id"),
   groups: array(array(string())),

@@ -7466,6 +7466,7 @@ describe("unwind aggregate rows", () => {
       { _id: ids[3], status: "paid", tags: [] },
       { _id: ids[4], status: "paid" },
       { _id: ids[5], status: "open", tags: ["sale"] },
+      { _id: new api.ObjectId(), status: "paid", tags: null },
     ])
 
     const base = bound.aggregate().match({ status: "paid" })
@@ -7481,11 +7482,95 @@ describe("unwind aggregate rows", () => {
       .aggregate([{ $match: { status: "paid" } }, { $unwind: "$tags" }])
       .toArray()
     expect(rows).toStrictEqual(nativeRows.map(({ _id, ...row }) => ({ id: _id, ...row })))
+    const preserved = base.unwind("$tags", { preserveNullAndEmptyArrays: true })
+    const preservedRows = await preserved.toArray()
+    expect(
+      await base.unwind("$tags", { preserveNullAndEmptyArrays: false }).toArray(),
+    ).toStrictEqual(rows)
+    const makePreserveFlag = () => true
+    expect(
+      await base.unwind("$tags", { preserveNullAndEmptyArrays: makePreserveFlag() }).toArray(),
+    ).toStrictEqual(preservedRows)
+    expect(preservedRows).toHaveLength(7)
+    expect(preservedRows.filter((row) => row.tags === null)).toHaveLength(2)
+    expect(preservedRows.filter((row) => !Object.hasOwn(row, "tags"))).toHaveLength(2)
+    const nativePreserved = await native
+      .aggregate([
+        { $match: { status: "paid" } },
+        { $unwind: { path: "$tags", preserveNullAndEmptyArrays: true } },
+      ])
+      .toArray()
+    expect(preservedRows).toStrictEqual(
+      nativePreserved.map(({ _id, ...row }) => ({ id: _id, ...row })),
+    )
+    expect(
+      await preserved
+        .project({ id: 1, tags: 1 })
+        .match({ tags: null })
+        .group({ _id: "$tags", rows: { $count: {} } })
+        .toArray(),
+    ).toStrictEqual([{ _id: null, rows: 4 }])
+    const noPreservedInput = await bound
+      .aggregate()
+      .match({ id: new api.ObjectId() })
+      .unwind("$tags", { preserveNullAndEmptyArrays: true })
+      .toArray()
+    expect(noPreservedInput).toStrictEqual([])
+    const mutableOptions = { preserveNullAndEmptyArrays: true }
+    const capturedPreservation = base.unwind("$tags", mutableOptions)
+    mutableOptions.preserveNullAndEmptyArrays = false
+    expect(await capturedPreservation.toArray()).toStrictEqual(preservedRows)
+    expect(() => base.unwind("$tags", { preserveNullAndEmptyArrays: undefined })).toThrow(
+      api.MongoShapeValidationError,
+    )
+    expect(() => base.unwind("$tags", { preserveNullAndEmptyArrays: 1 })).toThrow(
+      api.MongoShapeValidationError,
+    )
+    expect(() => base.unwind("$tags", { preserveNullAndEmptyArrays: true, extra: true })).toThrow(
+      api.MongoShapeValidationError,
+    )
+    const hiddenExtraOptions = { preserveNullAndEmptyArrays: true }
+    Object.defineProperty(hiddenExtraOptions, "extra", { value: true })
+    expect(() => base.unwind("$tags", hiddenExtraOptions)).toThrow(api.MongoShapeValidationError)
+    const accessorOptions = {}
+    Object.defineProperty(accessorOptions, "preserveNullAndEmptyArrays", {
+      get() {
+        throw new Error("must not invoke option getters")
+      },
+    })
+    expect(() => base.unwind("$tags", accessorOptions)).toThrow(api.MongoShapeValidationError)
+    const emptyJoinDefinition = api.collection("unwind_empty_join_orders", {
+      id: api.objectId("_id"),
+      matches: api.array(api.object({ label: api.string() })),
+    })
+    const emptyJoinNative = database.collection("unwind_empty_join_orders")
+    const emptyJoinId = new api.ObjectId()
+    await emptyJoinNative.insertOne({ _id: emptyJoinId, matches: [] })
+    const emptyJoinBound = api.mongoshape(database, {
+      schema: { orders: emptyJoinDefinition },
+    }).orders
+    expect(
+      await emptyJoinBound
+        .aggregate()
+        .unwind("$matches", { preserveNullAndEmptyArrays: true })
+        .toArray(),
+    ).toStrictEqual(
+      await emptyJoinNative
+        .aggregate([{ $unwind: { path: "$matches", preserveNullAndEmptyArrays: true } }])
+        .map(({ _id, ...row }) => ({ id: _id, ...row }))
+        .toArray(),
+    )
+    expect(
+      await emptyJoinBound
+        .aggregate()
+        .unwind("$matches", { preserveNullAndEmptyArrays: true })
+        .toArray(),
+    ).toStrictEqual([{ id: emptyJoinId }])
     expect(await occurrences.toArray()).toStrictEqual(rows)
     const iterated = []
     for await (const row of occurrences) iterated.push(row)
     expect(iterated).toStrictEqual(rows)
-    expect(await base.toArray()).toHaveLength(5)
+    expect(await base.toArray()).toHaveLength(6)
     expect((await base.toArray()).find((row) => row.id.equals(ids[0])).tags).toStrictEqual([
       "sale",
       "sale",

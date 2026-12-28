@@ -25,6 +25,7 @@ import {
   inputError,
   plainRecord,
   ownDataSnapshot,
+  readOptionValues,
   validateSessionOptions,
 } from "./validation.js"
 
@@ -492,24 +493,50 @@ type UnwindablePath<S extends FieldShape> = {
     : never
 }[keyof S & string]
 type UnwindReference<S extends FieldShape> = `$${UnwindablePath<S>}`
-type UnwoundField<F> =
-  F extends Field<"array", infer Stored, unknown, boolean, boolean, boolean, undefined, infer E>
+type UnwindOptions = { readonly preserveNullAndEmptyArrays?: boolean }
+type ExactUnwindOptions<O> = O extends UnwindOptions
+  ? [Exclude<keyof O, keyof UnwindOptions>] extends [never]
+    ? unknown
+    : never
+  : never
+type UnwindPreserve<O> = O extends { readonly preserveNullAndEmptyArrays: infer P }
+  ? boolean extends P
+    ? true
+    : P extends true
+      ? true
+      : false
+  : false
+type UnwoundField<F, Preserve extends boolean> =
+  F extends Field<
+    "array",
+    infer Stored,
+    unknown,
+    boolean,
+    infer ContainerNullable extends boolean,
+    boolean,
+    undefined,
+    infer E
+  >
     ? E extends FieldDefinition
       ? Field<
           E["kind"],
           Stored,
           FieldValueOf<E>,
-          false,
-          E["isNullable"],
+          Preserve,
+          E["isNullable"] extends true ? true : ContainerNullable extends true ? Preserve : false,
           false,
           E["children"],
           E["element"]
         >
       : never
     : never
-type UnwoundShape<S extends FieldShape, Ref extends string> = Ref extends `$${infer K}`
+type UnwoundShape<
+  S extends FieldShape,
+  Ref extends string,
+  Preserve extends boolean = false,
+> = Ref extends `$${infer K}`
   ? K extends keyof S
-    ? Simplify<Omit<S, K> & { [P in K]: UnwoundField<S[K]> }>
+    ? Simplify<Omit<S, K> & { [P in K]: UnwoundField<S[K], Preserve> }>
     : never
   : never
 
@@ -543,6 +570,10 @@ export interface AggregateQuery<S extends FieldShape> extends AsyncIterable<Aggr
   unwind<const R extends UnwindReference<S>>(
     path: R & (string extends R ? never : unknown),
   ): AggregateQuery<UnwoundShape<S, R>>
+  unwind<const R extends UnwindReference<S>, const O extends UnwindOptions>(
+    path: R & (string extends R ? never : unknown),
+    options: O & NoInfer<ExactUnwindOptions<O>>,
+  ): AggregateQuery<UnwoundShape<S, R, UnwindPreserve<O>>>
 }
 type FieldConditionValid<F, V> = F extends FieldDefinition
   ? [V] extends [FieldFilterValue<F>]
@@ -1261,13 +1292,28 @@ export function createAggregate<S extends FieldShape>(
         }
         return append({ $project: mapped }, Object.freeze(output))
       },
-      unwind(path: string) {
-        if (arguments.length > 1)
+      unwind(path: string, options?: unknown) {
+        if (arguments.length > 2)
           inputError(
             "arguments",
             "unsupportedArguments",
-            "one array field reference",
+            "one array field reference and optional options",
             "extra arguments",
+            undefined,
+            "aggregate",
+          )
+        const optionValues = readOptionValues(options, "aggregate", ["preserveNullAndEmptyArrays"])
+        const preserve = optionValues?.preserveNullAndEmptyArrays
+        if (
+          optionValues &&
+          Object.hasOwn(optionValues, "preserveNullAndEmptyArrays") &&
+          typeof preserve !== "boolean"
+        )
+          inputError(
+            "preserveNullAndEmptyArrays",
+            "invalidOption",
+            "boolean",
+            actualKind(preserve),
             undefined,
             "aggregate",
           )
@@ -1341,12 +1387,22 @@ export function createAggregate<S extends FieldShape>(
               element.choices,
               element.children,
               element.element,
-              false,
-              element.isNullable,
+              preserve === true,
+              element.isNullable || (preserve === true && field.isNullable),
             ),
           )
         }
-        return append({ $unwind: `$${resolved.storedPath}` }, Object.freeze(output))
+        return append(
+          preserve === true
+            ? {
+                $unwind: {
+                  path: `$${resolved.storedPath}`,
+                  preserveNullAndEmptyArrays: true,
+                },
+              }
+            : { $unwind: `$${resolved.storedPath}` },
+          Object.freeze(output),
+        )
       },
       async toArray() {
         const rows: DocumentOf<FieldShape>[] = []
