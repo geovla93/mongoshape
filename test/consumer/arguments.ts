@@ -49,8 +49,12 @@ const lookupCustomers = collection("customers", {
   displayName: string("display_name"),
   optionalDetails: object({ code: string() }).optional(),
 })
+const topLevelOnly = collection("top_level_only", {
+  id: objectId("_id"),
+  details: object({ code: string() }),
+})
 const lookupBound = mongoshape(client.db(), {
-  schema: { shopOrders: orders, shopCustomers: lookupCustomers },
+  schema: { shopOrders: orders, shopCustomers: lookupCustomers, topLevelOnly },
 })
 const customerJoin = lookupBound.shopOrders.aggregate().lookup({
   from: "shopCustomers",
@@ -226,6 +230,63 @@ storedAliasQuery.lookup({
   localField: "customerId",
   foreignField: "code",
   as: "customer_id",
+})
+// @ts-expect-error Lookup operands are top-level fields on the current row.
+lookupBound.topLevelOnly.aggregate().lookup({
+  from: "shopCustomers",
+  localField: "details.code",
+  foreignField: "code",
+  as: "matches",
+})
+// @ts-expect-error Stored `_id.component` is not an application field path for lookup.
+lookupBound.topLevelOnly.aggregate().lookup({
+  from: "shopCustomers",
+  localField: "_id.component",
+  foreignField: "code",
+  as: "matches",
+})
+// @ts-expect-error Lookup operands are top-level fields on the selected definition.
+lookupBound.shopOrders.aggregate().lookup({
+  from: "shopCustomers",
+  localField: "customerId",
+  foreignField: "optionalDetails.code",
+  as: "matches",
+})
+const dottedForeignDefinition = collection("dotted_foreign", {
+  id: objectId("_id"),
+  details: object({ code: string() }),
+})
+const dottedForeignBound = mongoshape(client.db(), {
+  schema: { orders, dottedForeignDefinition },
+})
+// @ts-expect-error Lookup operands are top-level fields on the selected definition.
+dottedForeignBound.orders.aggregate().lookup({
+  from: "dottedForeignDefinition",
+  localField: "customerId",
+  foreignField: "details.code",
+  as: "matches",
+})
+const joinAliasUnion =
+  Math.random() > 0.5
+    ? lookupBound.shopOrders.aggregate().project({ customerId: 1, amount: 1 })
+    : lookupBound.shopOrders.aggregate().project({ customerId: 1, buyer: "$amount" })
+// @ts-expect-error An output alias must be free on every row alternative.
+joinAliasUnion.lookup({
+  from: "shopCustomers",
+  localField: "customerId",
+  foreignField: "code",
+  as: "amount",
+})
+const incompatibleLookupAlternatives =
+  Math.random() > 0.5
+    ? lookupBound.shopOrders.aggregate().project({ joinKey: "$customerId" })
+    : lookupBound.shopOrders.aggregate().project({ joinKey: "$id" })
+// @ts-expect-error Every current-row alternative must agree on the selected lookup key kind.
+incompatibleLookupAlternatives.lookup({
+  from: "shopCustomers",
+  localField: "joinKey",
+  foreignField: "code",
+  as: "matches",
 })
 // @ts-expect-error Nested keys under an optional parent are not valid join operands.
 lookupBound.shopOrders.aggregate().lookup({

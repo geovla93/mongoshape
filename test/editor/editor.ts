@@ -31,6 +31,7 @@ const lookupCustomers = collection("customers", {
   id: objectId("_id"),
   code: string("customer_code"),
   displayName: string("display_name"),
+  profile: object("profile_doc", { label: string("full_label") }),
 })
 const lookupBound = mongoshape(new MongoClient("mongodb://127.0.0.1:27017").db(), {
   schema: { shopOrders: orders, shopCustomers: lookupCustomers },
