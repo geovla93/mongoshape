@@ -34,10 +34,11 @@ Verification on 2026-12-28 with Node 26.15.1, pnpm 12.10.1 and the isolated Mong
 
 - `pnpm --config.verify-deps-before-run=false check` passed (lint, formatting, source types and consumer types in both module modes).
 - `pnpm --config.verify-deps-before-run=false build` passed.
-- `pnpm --config.verify-deps-before-run=false test` passed: 213 tests across 2 files, including installed-package and replica-set checks.
+- `pnpm --config.verify-deps-before-run=false test` passed: 216 tests across 2 files, including installed-package and replica-set checks, after merging the current `integration/expansion` tip.
 
 ## Comments
 
 - 2026-12-28: Implemented preservation as an option on the existing typed unwind stage. Verified parity against native MongoDB output and recorded inferred row shapes independently through `InferQueryRow`.
+- 2026-12-28: Merged integration tip `128a012`; reran check, build and the complete 216-test suite successfully.
 
 ## Comments
