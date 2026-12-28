@@ -330,6 +330,32 @@ const averages = db.shopOrders.aggregate({ session })
   })
 ```
 
+## Build reports with facets
+
+Use `facet` to run a nonempty set of named, independent pipeline branches over the same incoming rows in one aggregate command. Each callback receives the current row shape and can use `match`, `group`, `sort`, `skip`, `limit` and `project`. It must return a staged branch. Branches cannot execute their own cursors or sessions, and the original pipeline remains reusable.
+
+```ts
+const report = totals.facet({
+  leaders: (branch) => branch
+    .sort({ total: -1, _id: 1 })
+    .limit(10)
+    .project({ _id: 0, customerId: "$_id", total: 1 }),
+  summary: (branch) => branch.group({
+    _id: null,
+    customers: { $count: {} },
+    revenue: { $sum: "$total" },
+  }),
+})
+
+const rows = await report.toArray()
+// [{ leaders: { customerId: string, total: number }[],
+//    summary: { _id: null, customers: number, revenue: number }[] }]
+```
+
+A facet replaces the input row, including its root ID. Each alias is a required mutable array of that branch's final rows. With no input rows, MongoDB still returns one document whose arrays are empty. A projection after the facet can keep, rename or discard those arrays.
+
+MongoDB limits the document produced by `$facet` to 100 MB, and `$facet` cannot spill to disk. The final returned BSON document must fit within 16 MiB. An outer `limit` does not bound the arrays inside a facet. Put selective indexed filters before the facet when possible, bound each branch with its own limit, and use separate queries for large or streaming results. See [MongoDB's `$facet` limits](https://www.mongodb.com/docs/manual/reference/operator/aggregation/facet/).
+
 ## Project aggregation results
 
 `project` selects fields from the current pipeline row and can copy a field under a new top-level name. `id` and `_id` are not interchangeable. A collection that declares `id` for stored `_id` selects or drops it with `id`. A grouped row exposes `_id` as its application field and uses that name directly. The root ID stays by default when it exists. Set its declared application name to `0` to drop it. After grouping, `customerId` below becomes an ordinary output field and the result type no longer includes `_id`.

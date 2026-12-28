@@ -144,6 +144,63 @@ const paidTotals = reportOrdersBound
     _id: "$customerId",
     total: { $sum: "$amount" },
   })
+const paidReport = paidTotals.facet({
+  leaders: (branch) =>
+    branch.sort({ total: -1, _id: 1 }).limit(1).project({ _id: 0, customerId: "$_id", total: 1 }),
+  summary: (branch) =>
+    branch.group({
+      _id: null,
+      customers: { $count: {} },
+      revenue: { $sum: "$total" },
+    }),
+})
+const paidReportRows = paidReport.toArray()
+const paidReportRowsExact: Equal<
+  Awaited<typeof paidReportRows>,
+  {
+    leaders: { customerId: string; total: number }[]
+    summary: { _id: null; customers: number; revenue: number }[]
+  }[]
+> = true
+void paidReportRowsExact
+type PaidReportQueryRow = InferQueryRow<typeof paidReport>
+const paidReportQueryRowExact: Equal<
+  PaidReportQueryRow,
+  {
+    leaders: { customerId: string; total: number }[]
+    summary: { _id: null; customers: number; revenue: number }[]
+  }
+> = true
+void paidReportQueryRowExact
+const mappedFacetRows = reportOrdersBound.aggregate().facet({
+  rows: (branch) => branch.project({ id: 0, customerId: 1, amount: 1 }),
+})
+const mappedFacetRowsExact: Equal<
+  InferQueryRow<typeof mappedFacetRows>,
+  { rows: { customerId: string; amount: number }[] }
+> = true
+void mappedFacetRowsExact
+const conditionalFacet = paidTotals.facet({
+  rows: (branch) =>
+    Math.random() > 0.5
+      ? branch.project({ _id: 0, customerId: "$_id" })
+      : branch.project({ _id: 0, total: 1 }),
+})
+const conditionalFacetExact: Equal<
+  InferQueryRow<typeof conditionalFacet>,
+  { rows: ({ customerId: string } | { total: number })[] }
+> = true
+void conditionalFacetExact
+const projectedFacet = paidReport.project({ leaders: 1 })
+const projectedFacetExact: Equal<
+  InferQueryRow<typeof projectedFacet>,
+  { leaders: { customerId: string; total: number }[] }
+> = true
+void projectedFacetExact
+// @ts-expect-error facet callbacks cannot consume their branch.
+void paidTotals.facet({ leaders: (branch) => branch.toArray() })
+// @ts-expect-error facet callback branches cannot unwind.
+void paidTotals.facet({ leaders: (branch) => branch.unwind("customerId") })
 const combinedContracts = reportOrdersBound.aggregate().group({
   _id: { customer: "$customerId", state: "$status" },
   low: { $min: "$amount" },

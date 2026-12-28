@@ -30,6 +30,7 @@ import {
 } from "./validation.js"
 
 declare const invalidSortArgument: unique symbol
+declare const facetFields: unique symbol
 
 // Resolve each object choice separately so a missing parent only affects its own leaf.
 // An undeclared path returns undefined instead of disappearing from a union as never.
@@ -651,6 +652,9 @@ type UnwoundShape<
   : never
 
 interface AggregateStageBuilder<S extends FieldShape> {
+  facet<const B extends FacetBranches<S>>(
+    branches: B & NoInfer<ValidFacetBranches<B>>,
+  ): AggregateStageBuilder<FacetShape<B>>
   match<const F>(
     filter: F &
       Filter<S> &
@@ -687,6 +691,7 @@ interface AggregateStageBuilder<S extends FieldShape> {
 }
 
 export interface FacetStageBuilder<S extends FieldShape> {
+  readonly [facetFields]: S
   match<const F>(
     filter: F &
       Filter<S> &
@@ -714,11 +719,45 @@ export interface FacetStageBuilder<S extends FieldShape> {
   ): FacetStageBuilder<PipelineProjectShape<S, A>>
 }
 
+type FacetCallback<S extends FieldShape> = (branch: FacetStageBuilder<S>) => unknown
+type FacetBranches<S extends FieldShape> = Record<string, FacetCallback<S>>
+type FacetBranchShape<C> = C extends (...args: infer _A) => FacetStageBuilder<infer F> ? F : never
+type FacetBranchRow<F extends FieldShape> = F extends unknown ? DocumentOf<F> : never
+type FacetArrayField<F extends FieldShape> = Field<
+  "array",
+  undefined,
+  FacetBranchRow<F>[],
+  false,
+  false,
+  false,
+  undefined,
+  Field<"object", undefined, FacetBranchRow<F>, false, false, false, F>
+>
+type FacetShape<B> = {
+  [K in keyof B]: B[K] extends (...args: never[]) => unknown
+    ? FacetArrayField<FacetBranchShape<B[K]>>
+    : never
+}
+type ValidFacetBranches<B> = keyof B extends never
+  ? never
+  : {
+      [K in keyof B]: K extends string
+        ? K extends "" | "_id" | `$${string}` | `${string}.${string}` | `${string}\0${string}`
+          ? never
+          : B[K] extends (...args: never[]) => unknown
+            ? B[K]
+            : never
+        : never
+    }
+
 export interface AggregateQuery<
   S extends FieldShape,
   Registry extends Record<string, FieldShape> = Record<string, FieldShape>,
 > extends AsyncIterable<AggregateRow<S>> {
   toArray(): Promise<AggregateRow<S>[]>
+  facet<const B extends FacetBranches<S>>(
+    branches: B & NoInfer<ValidFacetBranches<B>>,
+  ): AggregateQuery<FacetShape<B>, Registry>
   match<const F>(
     filter: F &
       Filter<S> &
@@ -834,6 +873,85 @@ function createStageBuilder(
   const append = (stage: Stage, nextFields = fields): AggregateStageBuilder<FieldShape> =>
     createStageBuilder(nextFields, [...stages, stage], origin, registry)
   const builder = {
+    facet(branches: Record<string, unknown>) {
+      if (arguments.length > 1)
+        inputError(
+          "arguments",
+          "unsupportedArguments",
+          "one branch record",
+          "extra arguments",
+          undefined,
+          "aggregate",
+        )
+      if (!plainRecord(branches))
+        inputError(
+          "facet",
+          "invalidFacet",
+          "nonempty plain object",
+          actualKind(branches),
+          undefined,
+          "aggregate",
+        )
+      const callbacks = ownDataSnapshot(branches, "aggregate", "facet", "input")
+      for (const name of Object.keys(callbacks)) {
+        if (!Object.getOwnPropertyDescriptor(branches, name)?.enumerable)
+          inputError(
+            `facet.${name}`,
+            "invalidFacet",
+            "enumerable branch callback",
+            "hidden property",
+            name,
+            "aggregate",
+          )
+      }
+      const names = Object.keys(callbacks)
+      if (names.length === 0)
+        inputError(
+          "facet",
+          "invalidFacet",
+          "nonempty branch record",
+          "empty record",
+          undefined,
+          "aggregate",
+        )
+      const mapped: Record<string, Stage[]> = {}
+      const output: Record<string, FieldShape[string]> = {}
+      for (const name of names) {
+        if (
+          !name ||
+          name === "_id" ||
+          name.startsWith("$") ||
+          name.includes(".") ||
+          name.includes("\0")
+        )
+          inputError(
+            `facet.${name}`,
+            "invalidAlias",
+            "nonempty output alias",
+            "invalid alias",
+            name,
+            "aggregate",
+          )
+        const callback = callbacks[name]
+        if (typeof callback !== "function")
+          inputError(
+            `facet.${name}`,
+            "invalidFacet",
+            "synchronous branch callback",
+            actualKind(callback),
+            name,
+            "aggregate",
+          )
+        const state = createFacetBranch(
+          fields,
+          callback as (branch: FacetStageBuilder<FieldShape>) => unknown,
+        )
+        defineOwn(mapped, name, [...state.stages])
+        const element = new Field("object", undefined, undefined, state.fields)
+        defineOwn(output, name, new Field("array", undefined, undefined, undefined, element))
+      }
+      return append({ $facet: mapped }, Object.freeze(output))
+    },
     match(filter: Filter<FieldShape>) {
       if (arguments.length > 1)
         inputError(
@@ -1720,10 +1838,10 @@ const facetStageMethods = new Set<PropertyKey>([
   "project",
 ])
 
-export function createFacetBranch<S extends FieldShape>(
+function createFacetBranch<S extends FieldShape>(
   fields: S,
   callback: (branch: FacetStageBuilder<S>) => unknown,
-): readonly Stage[] {
+): BuilderState {
   const origin = {}
   const initial = createStageBuilder(fields, Object.freeze([]), origin)
   const restrict = (builder: AggregateStageBuilder<FieldShape>): FacetStageBuilder<FieldShape> => {
@@ -1739,14 +1857,14 @@ export function createFacetBranch<S extends FieldShape>(
     if (state) builderStates.set(branch, state)
     return branch as unknown as FacetStageBuilder<FieldShape>
   }
-  const returned = callback(restrict(initial))
+  const returned = callback(restrict(initial) as unknown as FacetStageBuilder<S>)
   const state =
     (typeof returned === "object" && returned !== null) || typeof returned === "function"
       ? builderStates.get(returned)
       : undefined
   if (!state || state.origin !== origin || state.stages.length === 0)
     throw new TypeError("Facet callback must return a staged descendant of its own branch")
-  return Object.freeze([...state.stages])
+  return state
 }
 
 export function createAggregate<S extends FieldShape, Registry extends Record<string, FieldShape>>(
