@@ -688,21 +688,35 @@ const matchingOrders = await nestedBound.find({ tags: { $contains: null } }).toA
 
 Use the pnpm version pinned in `package.json` and run `pnpm install --frozen-lockfile` in the checkout. Use `pnpm typecheck` to check the source without emitting files. `pnpm build` runs that check and bundles the ESM entry point and declarations with tsdown. MongoDB stays external so the application supplies the driver.
 
-Run `pnpm run typecheck:consumer` to compile the existing consumer fixtures against the checkout's source with NodeNext and bundler resolution. After installing dependencies, this check requires no build or database and emits no files.
+Run `pnpm check` for Oxlint, Oxfmt and all TypeScript checks. Lint warnings fail the check. Run `pnpm lint:fix` and `pnpm format` to apply automatic fixes.
 
-Run `pnpm check` to lint, check formatting and run both the source and consumer typechecks without changing files. To run the checks separately, use `pnpm lint` for Oxlint and `pnpm format:check` for Oxfmt. Lint warnings fail the check. To apply automatic fixes, run `pnpm lint:fix` followed by `pnpm format`.
+| Command | What it checks | Requires MongoDB |
+| --- | --- | --- |
+| `pnpm typecheck:test` | Strict checking of Vitest suites, helpers and release scripts | No |
+| `pnpm typecheck:consumer` | Consumer examples and type assertions against source under NodeNext and bundler resolution | No |
+| `pnpm test:unit` | Public API behavior against source, using driver doubles where needed | No |
+| `pnpm test:watch` | Unit tests in watch mode | No |
+| `pnpm test:integration` | Reads, writes and aggregation against MongoDB through the installed package | Yes |
+| `pnpm test:package` | Installation, existing shop, compiled examples and editor diagnostics and completions | Yes |
+| `pnpm test` | All three Vitest projects | Yes |
 
-Run the Vitest suite with `MONGODB_URI` pointing to an isolated MongoDB replica set.
+Group new tests by public feature. Put compile-time assertions in `test/consumer/*.types.ts`. The editor fixture intentionally contains errors and is checked through the installed compiler's language service.
+
+Use an isolated MongoDB replica set for database tests. Pass a test file path to focus on one feature.
 
 ```sh
-MONGODB_URI='mongodb://127.0.0.1:27017/?replicaSet=rs0' pnpm test
+export MONGODB_URI='mongodb://127.0.0.1:27017/?replicaSet=rs0'
+pnpm test:integration test/integration/aggregate/lookup.test.ts
+pnpm test
 ```
+
+On pull requests and pushes to `main`, GitHub Actions runs static checks, unit tests and the two database-backed suites in three independent jobs using Node 24 and MongoDB 8.0.
 
 Vitest builds one tarball and installs the same file in a fresh application and a driver-only shop to verify the bundled declarations, peer-driver identity and runtime behavior. The fresh application and shop compile the strict consumer fixtures and run the paid-order report and BSON round trips with their own driver. The shop runs the same direct driver checks before and after installation, then the suite exercises typed lookups and reports against an isolated database. The suite removes its temporary databases and application after each run.
 
 ## Release matrix
 
-`node test/release-matrix.mjs --all` builds one tarball, records its SHA-256, installs those bytes in both applications for every row, and writes a JSON ledger to `.scratch/mongodb-odm/release-37-results.json`. The command exits nonzero when a row is missing or fails. Keep the results file with the release review and retain the tarball for reruns.
+`pnpm test:release --all` builds one tarball, records its SHA-256, installs those bytes in both applications for every row, and writes a JSON ledger to `.scratch/mongodb-odm/release-37-results.json`. The command exits nonzero when a row is missing or fails. Keep the results file with the release review and retain the tarball for reruns.
 
 The type rows use Node 26.15.1, TypeScript 5.9.3, 6.0.3, 7.0.2 and 7.1.2, NodeNext and bundler resolution, and drivers 7.10.1 and 8.0.0. Each row compiles all consumer fixtures with the strict options above and runs the paid-order and BSON round-trip example in both applications. The runtime rows use Node 22.24.0, 24.24.0 and 26.15.1, both drivers, and MongoDB Server 8.0.40, 8.3.18 and 9.0.9. Two minimum rows use Node 22.24.0, TypeScript 5.9.2, MongoDB Server 8.0.0 and drivers 7.6.0 and 8.0.0.
 
@@ -716,7 +730,7 @@ export MONGOSHAPE_MONGO_8_0_URI='mongodb://127.0.0.1:27017/?replicaSet=rs0'
 export MONGOSHAPE_MONGO_8_3_URI='mongodb://127.0.0.1:27018/?replicaSet=rs0'
 export MONGOSHAPE_MONGO_9_0_URI='mongodb://127.0.0.1:27019/?replicaSet=rs0'
 export MONGOSHAPE_MONGO_8_0_MIN_URI='mongodb://127.0.0.1:27020/?replicaSet=rs0'
-node test/release-matrix.mjs --all
+pnpm test:release --all
 ```
 
 Run only `--types`, `--runtime` or `--minimum` while preparing the environment. To reuse an already-reviewed tarball, set `MONGOSHAPE_RELEASE_TARBALL` to its path. Set `MONGOSHAPE_RELEASE_RESULTS` to retain each attempt in a separate ledger.

@@ -4,31 +4,47 @@ import { createRequire } from "node:module"
 import { dirname, join } from "node:path"
 import { pathToFileURL } from "node:url"
 
-const sourcePath = join(import.meta.dirname, "editor", "editor.ts")
+import type tsApi from "typescript"
+
+type NativeDiagnostic = {
+  pos: number
+  end: number
+  code: number
+  text: string
+  messageChain?: NativeDiagnostic[]
+}
+type Diagnostic = { start: number; end: number; code: number; message: string }
+type Completions = { entries: readonly { name: string }[] }
+
+const sourcePath = join(import.meta.dirname, "..", "editor", "editor.ts")
 const sourceTemplate = await readFile(sourcePath, "utf8")
 
-function compilerApi(consumerDirectory) {
+function compilerApi(consumerDirectory: string) {
   const appRequire = createRequire(join(consumerDirectory, "package.json"))
   const tsPath = appRequire.resolve("typescript")
-  return { appRequire, ts: appRequire(tsPath), tsPath }
+  return { appRequire, ts: appRequire(tsPath) as typeof tsApi, tsPath }
 }
 
-function nativeDiagnosticMessage(diagnostic) {
+function nativeDiagnosticMessage(diagnostic: NativeDiagnostic): string {
   return [diagnostic.text, ...(diagnostic.messageChain ?? []).map(nativeDiagnosticMessage)].join(
     "\n",
   )
 }
 
-function completionPosition(source, marker) {
+function completionPosition(source: string, marker: string) {
   const token = `/*completion:${marker}*/`
   const found = source.indexOf(token)
   assert.notEqual(found, -1, `missing completion marker ${marker}`)
   return source.slice(0, found).replaceAll(/\/\*completion:[A-Za-z]+\*\//g, "").length
 }
 
-function normaliseDiagnostic(diagnostic, native, ts) {
-  const start = native ? diagnostic.pos : diagnostic.start
-  const end = native ? diagnostic.end : start + diagnostic.length
+function normaliseDiagnostic(
+  diagnostic: NativeDiagnostic | tsApi.Diagnostic,
+  ts: typeof tsApi,
+): Diagnostic {
+  const native = "pos" in diagnostic
+  const start = native ? diagnostic.pos : diagnostic.start!
+  const end = native ? diagnostic.end : start + diagnostic.length!
   const message = native
     ? nativeDiagnosticMessage(diagnostic)
     : ts.flattenDiagnosticMessageText(diagnostic.messageText, "\n")
@@ -40,7 +56,7 @@ function normaliseDiagnostic(diagnostic, native, ts) {
   }
 }
 
-function assertAt(source, diagnostics, needle, label) {
+function assertAt(source: string, diagnostics: Diagnostic[], needle: string, label: string) {
   const start = source.indexOf(needle)
   assert.notEqual(start, -1, `missing diagnostic anchor ${label}: ${needle}`)
   const end = start + needle.length
@@ -49,7 +65,7 @@ function assertAt(source, diagnostics, needle, label) {
   return diagnostic
 }
 
-function readableDiagnostic(source, diagnostic) {
+function readableDiagnostic(source: string, diagnostic: Diagnostic) {
   const before = source.slice(0, diagnostic.start)
   const line = before.split("\n").length
   const column = before.length - before.lastIndexOf("\n")
@@ -65,7 +81,7 @@ function readableDiagnostic(source, diagnostic) {
   }
 }
 
-export async function verifyEditor(consumerDirectory) {
+export async function verifyEditor(consumerDirectory: string) {
   const started = performance.now()
   const { appRequire, ts, tsPath } = compilerApi(consumerDirectory)
   const version = ts.version
@@ -84,13 +100,13 @@ export async function verifyEditor(consumerDirectory) {
   const source = sourceTemplate.replaceAll(/\/\*completion:[A-Za-z]+\*\//g, "")
   await writeFile(fixture, source)
 
-  let diagnostics
-  let getCompletions
+  let diagnostics: Diagnostic[]
+  let getCompletions: (position: number) => Completions | undefined
   let close
   if (major < 7) {
     const configFile = ts.readConfigFile(configPath, ts.sys.readFile)
     const parsed = ts.parseJsonConfigFileContent(configFile.config, ts.sys, fixtureDirectory)
-    const host = {
+    const host: tsApi.LanguageServiceHost = {
       getScriptFileNames: () => [fixture],
       getScriptVersion: () => "1",
       getScriptSnapshot: (fileName) => {
@@ -108,7 +124,7 @@ export async function verifyEditor(consumerDirectory) {
     diagnostics = [
       ...service.getSyntacticDiagnostics(fixture),
       ...service.getSemanticDiagnostics(fixture),
-    ].map((item) => normaliseDiagnostic(item, false, ts))
+    ].map((item) => normaliseDiagnostic(item, ts))
     getCompletions = (position) => service.getCompletionsAtPosition(fixture, position, {})
     close = () => service.dispose()
   } else {
@@ -116,7 +132,7 @@ export async function verifyEditor(consumerDirectory) {
     try {
       nativeModulePath = appRequire.resolve("typescript/unstable/sync")
     } catch (error) {
-      assert.equal(error.code, "ERR_PACKAGE_PATH_NOT_EXPORTED")
+      assert.equal((error as NodeJS.ErrnoException).code, "ERR_PACKAGE_PATH_NOT_EXPORTED")
       // TS 7.0.2 and 7.1.2 ship the unstable sync API here but omit it from
       // package exports. The documented native API probe verified this fallback.
       nativeModulePath = join(dirname(tsPath), "..", "dist", "api", "sync", "api.js")
@@ -130,7 +146,7 @@ export async function verifyEditor(consumerDirectory) {
     diagnostics = [
       ...project.program.getSyntacticDiagnostics(fixture),
       ...project.program.getSemanticDiagnostics(fixture),
-    ].map((item) => normaliseDiagnostic(item, true, ts))
+    ].map((item) => normaliseDiagnostic(item, ts))
     const languageService = is71 ? project.languageService : project.checker
     getCompletions = (position) => languageService.getCompletionsAtPosition(fixture, position)
     close = () => {
@@ -140,7 +156,7 @@ export async function verifyEditor(consumerDirectory) {
   }
 
   try {
-    const diagnosticCases = [
+    const diagnosticCases: [string, string][] = [
       ["bound.find({ statuz", "inline misspelling"],
       ["bound.find(misspelledFilter)", "saved filter misspelling"],
       ['widenedFilter("paid")', "widened returned status"],
@@ -181,7 +197,7 @@ export async function verifyEditor(consumerDirectory) {
       )
     }
 
-    const completionCases = [
+    const completionCases: [string, string[]][] = [
       ["inline", ["id", "customerId", "amount", "shipping"]],
       ["inlinePipeline", ["_id", "total"]],
       ["returnedPipeline", ["_id", "total"]],

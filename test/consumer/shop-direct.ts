@@ -18,7 +18,7 @@ try {
       new ObjectId("000000000000000000000012"),
       new ObjectId("000000000000000000000013"),
       new ObjectId("000000000000000000000014"),
-    ]
+    ] as const
     if (process.argv[2] !== "--verify")
       await orders.insertMany([
         { _id: ids[0], customer_id: "c2", status: "open", amount: 45 },

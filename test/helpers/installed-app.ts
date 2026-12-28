@@ -2,9 +2,14 @@ import { execFileSync } from "node:child_process"
 import { cp, mkdir, readFile, realpath, writeFile } from "node:fs/promises"
 import { createRequire } from "node:module"
 import { delimiter, dirname, join } from "node:path"
-import { pathToFileURL } from "node:url"
 
-function installDependencies(cwd) {
+type PackageMetadata = {
+  version: string
+  engines: { node: string }
+  peerDependencies: { mongodb: string }
+}
+
+function installDependencies(cwd: string) {
   execFileSync("pnpm", ["install", "--prefer-offline", "--no-frozen-lockfile"], {
     cwd,
     stdio: "inherit",
@@ -17,14 +22,14 @@ function compilerOptions() {
     : { module: "NodeNext", moduleResolution: "NodeNext" }
 }
 
-async function writeConsumerConfig(cwd) {
+async function writeConsumerConfig(cwd: string) {
   const configPath = join(cwd, "tsconfig.json")
   const config = JSON.parse(await readFile(configPath, "utf8"))
   Object.assign(config.compilerOptions, compilerOptions())
   await writeFile(configPath, JSON.stringify(config, null, 2))
 }
 
-async function loadInstalledConsumer(cwd, manifest) {
+async function loadInstalledConsumer(cwd: string, manifest: string) {
   const installedManifest = await realpath(join(cwd, "node_modules", "mongoshape", "package.json"))
   const appRequire = createRequire(manifest)
   const driverPath = await realpath(join(cwd, "node_modules", "mongodb"))
@@ -36,27 +41,29 @@ async function loadInstalledConsumer(cwd, manifest) {
     await readFile(join(cwd, "node_modules", "@types", "node", "package.json"), "utf8"),
   )
   return {
-    api: await import(pathToFileURL(join(cwd, "api.mjs")).href),
     consumerDirectory: cwd,
-    metadata: JSON.parse(await readFile(installedManifest, "utf8")),
-    installedPackage: JSON.parse(await readFile(manifest, "utf8")),
-    driverVersion: driverPackage.version,
-    typescriptVersion: typescriptPackage.version,
-    nodeTypesVersion: nodeTypesPackage.version,
-    installedManifest,
-    appRequire,
+    metadata: JSON.parse(await readFile(installedManifest, "utf8")) as PackageMetadata,
+    installedPackage: JSON.parse(await readFile(manifest, "utf8")) as {
+      dependencies: { mongodb: string }
+    },
+    driverVersion: driverPackage.version as string,
+    typescriptVersion: typescriptPackage.version as string,
+    nodeTypesVersion: nodeTypesPackage.version as string,
     appDriver: appRequire.resolve("mongodb"),
     packageDriver: createRequire(installedManifest).resolve("mongodb"),
   }
 }
 
-async function snapshotDriver(cwd) {
+async function snapshotDriver(cwd: string) {
   const packagePath = await realpath(join(cwd, "node_modules", "mongodb"))
   const packageJson = JSON.parse(await readFile(join(packagePath, "package.json"), "utf8"))
-  return { packagePath, version: packageJson.version }
+  return { packagePath, version: packageJson.version as string }
 }
 
-function compileConsumer(cwd) {
+const compilations = new Map<string, number>()
+
+function compileConsumer(cwd: string) {
+  compilations.set(cwd, (compilations.get(cwd) ?? 0) + 1)
   const tsc = join(cwd, "node_modules", ".bin", "tsc")
   const env = {
     ...process.env,
@@ -65,41 +72,24 @@ function compileConsumer(cwd) {
   execFileSync(tsc, ["--project", "tsconfig.json"], { cwd, env, stdio: "inherit" })
 }
 
-function createConsumerCompiler(cwd) {
-  let compiled = false
-  let compilationCount = 0
-
-  return {
-    compile() {
-      if (compiled) return
-      compileConsumer(cwd)
-      compilationCount += 1
-      compiled = true
-    },
-    getCompilationCount() {
-      return compilationCount
-    },
-  }
-}
-
-function runConsumer(cwd, fileName) {
+export function runConsumer(cwd: string, fileName: "paid-orders" | "lookup") {
   execFileSync(process.execPath, [`dist/${fileName}.js`], { cwd, stdio: "inherit" })
 }
 
-export async function packConsumer(directory) {
+export async function packConsumer(directory: string) {
   if (process.env.MONGOSHAPE_RELEASE_TARBALL) return process.env.MONGOSHAPE_RELEASE_TARBALL
   const tarball = "mongoshape.tgz"
   execFileSync("pnpm", ["pack", "--out", join(directory, tarball)], {
-    cwd: join(import.meta.dirname, ".."),
+    cwd: join(import.meta.dirname, "../.."),
     stdio: "inherit",
   })
   return join(directory, tarball)
 }
 
-export async function installConsumer(directory, tarballPath) {
+export async function installConsumer(directory: string, tarballPath: string) {
   const cwd = join(directory, "app")
   await mkdir(cwd)
-  await cp(join(import.meta.dirname, "consumer"), cwd, { recursive: true })
+  await cp(join(import.meta.dirname, "../consumer"), cwd, { recursive: true })
   await writeConsumerConfig(cwd)
   const manifest = join(cwd, "package.json")
   const nodeMajor = process.versions.node.split(".")[0]
@@ -120,26 +110,21 @@ export async function installConsumer(directory, tarballPath) {
   // This fresh application has no lockfile, including when running under CI.
   installDependencies(cwd)
 
-  const consumer = await loadInstalledConsumer(cwd, manifest)
-  const { compile, getCompilationCount } = createConsumerCompiler(cwd)
+  compileConsumer(cwd)
   return {
-    ...consumer,
-    getCompilationCount,
-    runLookup() {
-      compile()
-      runConsumer(cwd, "lookup")
-    },
-    runPaidOrders() {
-      compile()
-      runConsumer(cwd, "paid-orders")
-    },
+    ...(await loadInstalledConsumer(cwd, manifest)),
+    compilationCount: compilations.get(cwd),
   }
 }
 
-export async function installExistingShop(directory, databaseName, tarballPath) {
+export async function installExistingShop(
+  directory: string,
+  databaseName: string,
+  tarballPath: string,
+) {
   const cwd = join(directory, "existing-shop")
   await mkdir(cwd)
-  await cp(join(import.meta.dirname, "consumer"), cwd, { recursive: true })
+  await cp(join(import.meta.dirname, "../consumer"), cwd, { recursive: true })
   await writeConsumerConfig(cwd)
   const manifest = join(cwd, "package.json")
   const packageJson = {
@@ -158,13 +143,13 @@ export async function installExistingShop(directory, databaseName, tarballPath) 
 
   try {
     // Seed the shop while the application has only its original driver dependency.
-    execFileSync(process.execPath, ["shop-direct.mjs"], {
+    execFileSync(process.execPath, ["shop-direct.ts"], {
       cwd,
       env: { ...process.env, SHOP_DATABASE: databaseName },
       stdio: "inherit",
     })
     const driverBefore = await snapshotDriver(cwd)
-    packageJson.dependencies.mongoshape = `file:${tarballPath}`
+    Object.assign(packageJson.dependencies, { mongoshape: `file:${tarballPath}` })
     await writeFile(manifest, JSON.stringify(packageJson))
     installDependencies(cwd)
 
@@ -172,30 +157,22 @@ export async function installExistingShop(directory, databaseName, tarballPath) 
     const driverAfter = await snapshotDriver(cwd)
     const appDriverPath = await realpath(consumer.appDriver)
     const packageDriverPath = await realpath(consumer.packageDriver)
-    execFileSync(process.execPath, ["shop-direct.mjs", "--verify"], {
+    execFileSync(process.execPath, ["shop-direct.ts", "--verify"], {
       cwd,
       env: { ...process.env, SHOP_DATABASE: databaseName },
       stdio: "inherit",
     })
-    const { compile, getCompilationCount } = createConsumerCompiler(cwd)
+    compileConsumer(cwd)
     return {
       ...consumer,
-      getCompilationCount,
-      appPackage: JSON.parse(await readFile(manifest, "utf8")),
+      compilationCount: compilations.get(cwd),
       driverBefore,
       driverAfter,
       appDriverPath,
       packageDriverPath,
-      runLookup() {
-        compile()
-      },
-      runPaidOrders() {
-        compile()
-        runConsumer(cwd, "paid-orders")
-      },
     }
   } catch (error) {
-    execFileSync(process.execPath, ["shop-direct.mjs", "--drop"], {
+    execFileSync(process.execPath, ["shop-direct.ts", "--drop"], {
       cwd,
       env: { ...process.env, SHOP_DATABASE: databaseName },
       stdio: "inherit",
@@ -204,8 +181,8 @@ export async function installExistingShop(directory, databaseName, tarballPath) 
   }
 }
 
-export async function dropExistingShop(directory, databaseName) {
-  execFileSync(process.execPath, ["shop-direct.mjs", "--drop"], {
+export async function dropExistingShop(directory: string, databaseName: string) {
+  execFileSync(process.execPath, ["shop-direct.ts", "--drop"], {
     cwd: join(directory, "existing-shop"),
     env: { ...process.env, SHOP_DATABASE: databaseName },
     stdio: "inherit",

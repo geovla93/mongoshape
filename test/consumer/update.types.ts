@@ -1,0 +1,315 @@
+import { paymentOrdersBound, type Equal, readSession, db, nativeDb } from "./fixtures.types.js"
+import { ObjectId, Decimal128 } from "mongodb"
+import {
+  collection,
+  objectId,
+  number,
+  decimal128,
+  string,
+  object,
+  array,
+  oneOf,
+  mongoshape,
+} from "mongoshape"
+
+const paymentUpdate = paymentOrdersBound.updateOne(
+  { customerId: "c1" },
+  { $set: { status: "paid" } },
+)
+const updateResultExact: Equal<
+  Awaited<typeof paymentUpdate>,
+  { matchedCount: number; modifiedCount: number }
+> = true
+void updateResultExact
+void paymentOrdersBound.updateOne({ customerId: "c1" }, { $set: { status: "paid" } })
+void paymentOrdersBound.updateMany({}, { $set: { status: "paid" } })
+const deleteOneCount: Equal<Awaited<ReturnType<typeof paymentOrdersBound.deleteOne>>, number> = true
+const deleteManyCount: Equal<
+  Awaited<ReturnType<typeof paymentOrdersBound.deleteMany>>,
+  number
+> = true
+void deleteOneCount
+void deleteManyCount
+void paymentOrdersBound.deleteOne({ customerId: "c1" }, { session: readSession })
+void paymentOrdersBound.deleteMany({}, { session: readSession })
+// @ts-expect-error deleteOne requires a visibly non-empty filter.
+void paymentOrdersBound.deleteOne({})
+// @ts-expect-error Explicit undefined is not omission in a partial update.
+void paymentOrdersBound.updateOne({ customerId: "c1" }, { $set: { status: undefined } })
+// @ts-expect-error Every update needs a non-empty operator.
+void paymentOrdersBound.updateOne({ customerId: "c1" }, {})
+// @ts-expect-error Every update operator needs at least one path.
+void paymentOrdersBound.updateOne({ customerId: "c1" }, { $set: {} })
+// @ts-expect-error updateOne requires a visibly non-empty filter.
+void paymentOrdersBound.updateOne({}, { $set: { status: "paid" } })
+// @ts-expect-error Payment updates require a filter.
+void db.shopOrders.updateOne()
+// @ts-expect-error Required fields cannot be unset.
+void db.shopOrders.updateOne({ customerId: "c1" }, { $unset: { amount: 1 } })
+// @ts-expect-error The immutable root ID cannot be changed.
+void db.shopOrders.updateOne({ customerId: "c1" }, { $set: { id: new ObjectId() } })
+// @ts-expect-error Increment values must match numeric field types.
+void db.shopOrders.updateOne({ customerId: "c1" }, { $inc: { amount: "1" } })
+const partialUpdateShape = collection("partial-update-shape", {
+  id: objectId("_id"),
+  amount: number(),
+  amountDecimal: decimal128(),
+  nullableAmount: number().nullable(),
+  optionalAmount: number().optional(),
+  note: string().optional().default("new"),
+  box: object({
+    id: objectId("_id"),
+    innerCode: string("inner_code"),
+    count: number(),
+    optionalLabel: string().optional(),
+  }),
+  maybeBox: object({ label: string() }).nullable(),
+  optionalBox: object({ label: string() }).optional(),
+  shipping: object({
+    postalCode: string(),
+    labels: array("label_list", string()),
+    details: object({ label: string() }).optional(),
+  })
+    .nullable()
+    .optional(),
+  guardedBox: object({
+    label: string(),
+    count: number(),
+    optionalLabel: string().optional(),
+  })
+    .nullable()
+    .optional(),
+  tags: array(oneOf(["sale", "paid"])),
+  addresses: array(object({ postalCode: string("postal_code") })),
+  nullableNote: string().nullable(),
+})
+const partialUpdateBound = mongoshape(nativeDb, {
+  schema: { partialUpdateShape },
+}).partialUpdateShape
+void partialUpdateBound.updateOne(
+  { amount: 1 },
+  { $set: { "box.innerCode": "x" } },
+  { session: readSession },
+)
+void partialUpdateBound.updateOne(
+  { guardedBox: { $hasValue: true } },
+  { $set: { "guardedBox.label": "x" } },
+)
+void partialUpdateBound.updateMany(
+  { $and: [{ amount: 1 }, { guardedBox: { $ne: null } }] },
+  { $inc: { "guardedBox.count": 1 }, $unset: { "guardedBox.optionalLabel": 1 } },
+)
+const savedGuardedFilter = { guardedBox: { $hasValue: true } } as const
+void partialUpdateBound.updateOne(savedGuardedFilter, { $set: { "guardedBox.label": "x" } })
+const makeGuardedFilter = () => ({ guardedBox: { $hasValue: true } }) as const
+void partialUpdateBound.updateMany(makeGuardedFilter(), { $set: { "guardedBox.label": "x" } })
+void partialUpdateBound.updateOne(
+  {
+    optionalBox: {
+      // @ts-expect-error `$ne: null` only guards a nullable parent, not an optional-only parent.
+      $ne: null,
+    },
+  },
+  { $set: { "optionalBox.label": "x" } },
+)
+void partialUpdateBound.updateOne(
+  { shipping: { $hasValue: true } },
+  // @ts-expect-error Every optional ancestor needs its own parent condition.
+  { $set: { "shipping.details.label": "x" } },
+)
+void partialUpdateBound.updateOne(
+  { shipping: { $hasValue: true } },
+  // @ts-expect-error An adequate parent guard does not change postalCode's string type.
+  { $set: { "shipping.postalCode": 11527 } },
+)
+const unionInsideGuard = {
+  guardedBox: { $hasValue: true } as { $hasValue: true } | { $ne: null },
+}
+void partialUpdateBound.updateOne(unionInsideGuard, { $set: { "guardedBox.label": "x" } })
+const mutuallyExclusiveSetMaps: {
+  $set: { guardedBox: { label: string; count: number } } | { "guardedBox.label": string }
+} = { $set: { "guardedBox.label": "x" } }
+void partialUpdateBound.updateOne({ guardedBox: { $hasValue: true } }, mutuallyExclusiveSetMaps)
+const conditionalAndGuard = {
+  $and: [
+    { amount: 1 },
+    Math.random() > 0.5 ? ({ guardedBox: { $hasValue: true } } as const) : ({ amount: 2 } as const),
+  ],
+} as const
+// @ts-expect-error A possibly absent guard inside $and is not unconditional.
+void partialUpdateBound.updateOne(conditionalAndGuard, { $set: { "guardedBox.label": "x" } })
+void partialUpdateBound.updateOne(
+  {
+    $and: [
+      { amount: 1 },
+      Math.random() > 0.5
+        ? ({ guardedBox: { $hasValue: true } } as const)
+        : ({ amount: 2 } as const),
+      { guardedBox: { $hasValue: true } },
+    ],
+  },
+  { $set: { "guardedBox.label": "x" } },
+)
+const nestedSetAlternative = {
+  $set: { "guardedBox.label": "x" } as { "guardedBox.label": string } | { note: string },
+}
+// @ts-expect-error Every possible $set map must be checked for nested guards.
+void partialUpdateBound.updateOne({ amount: 1 }, nestedSetAlternative)
+// @ts-expect-error A nested update requires a parent guard.
+void partialUpdateBound.updateOne({ amount: 1 }, { $set: { "guardedBox.label": "x" } })
+void partialUpdateBound.updateOne(
+  { guardedBox: { $exists: true } },
+  // @ts-expect-error A nullable parent needs $hasValue: true or $ne: null.
+  { $set: { "guardedBox.label": "x" } },
+)
+void partialUpdateBound.updateOne(
+  // @ts-expect-error A widened guard cannot establish a nested update precondition.
+  { guardedBox: { $hasValue: true as boolean } },
+  { $set: { "guardedBox.label": "x" } },
+)
+void partialUpdateBound.updateOne(
+  { $or: [{ guardedBox: { $hasValue: true } }, { amount: 1 }] },
+  // @ts-expect-error Guards inside OR do not constrain every possible match.
+  { $set: { "guardedBox.label": "x" } },
+)
+void partialUpdateBound.updateOne(
+  { $and: [{ amount: 1 }, { $or: [{ guardedBox: { $hasValue: true } }, { amount: 2 }] }] },
+  // @ts-expect-error A conditional guard inside AND is not unconditional.
+  { $set: { "guardedBox.label": "x" } },
+)
+void partialUpdateBound.updateOne(
+  { $or: [{ guardedBox: { $hasValue: true } }, { guardedBox: { $hasValue: true } }] },
+  // @ts-expect-error Repeating a parent guard only inside every OR branch is not sufficient.
+  { $set: { "guardedBox.label": "x" } },
+)
+const makeConditionalGuard = () =>
+  Math.random() > 0.5 ? ({ guardedBox: { $hasValue: true } } as const) : ({ amount: 1 } as const)
+void partialUpdateBound.updateMany(
+  makeConditionalGuard(),
+  // @ts-expect-error Every possible function-returned filter needs the guard.
+  { $set: { "guardedBox.label": "x" } },
+)
+void partialUpdateBound.updateOne({ amount: 1 }, { $set: { "box.id": new ObjectId() } })
+void partialUpdateBound.updateOne(
+  { amount: 1 },
+  { $set: { box: { id: new ObjectId(), innerCode: "complete", count: 2 } } },
+)
+// @ts-expect-error A whole embedded value must contain its required fields.
+void partialUpdateBound.updateOne({ amount: 1 }, { $set: { box: {} } })
+void partialUpdateBound.updateMany(
+  {},
+  {
+    $set: {
+      tags: ["sale"],
+      addresses: [{ postalCode: "10558" }],
+      nullableNote: null,
+    },
+    $unset: { note: 1 },
+    $inc: { amount: 2 },
+  },
+)
+void partialUpdateBound.updateOne({ amount: 1 }, { $push: { tags: "sale" } })
+const conditionalPushUpdate: { $push: { tags: "sale" } } | { $set: { amount: 2 } } =
+  Math.random() > 0.5 ? { $push: { tags: "sale" } } : { $set: { amount: 2 } }
+void partialUpdateBound.updateOne({ amount: 1 }, conditionalPushUpdate)
+void partialUpdateBound.updateOne(
+  { shipping: { $hasValue: true } },
+  { $push: { "shipping.labels": "fragile" } },
+)
+void partialUpdateBound.updateOne({ amount: 1 }, { $addToSet: { tags: "sale" } })
+const conditionalAddToSetUpdate: { $addToSet: { tags: "sale" } } | { $set: { amount: 2 } } =
+  Math.random() > 0.5 ? { $addToSet: { tags: "sale" } } : { $set: { amount: 2 } }
+void partialUpdateBound.updateMany({ amount: 1 }, conditionalAddToSetUpdate)
+void partialUpdateBound.updateOne(
+  { shipping: { $hasValue: true } },
+  { $addToSet: { "shipping.labels": "fragile" } },
+)
+// @ts-expect-error Add-to-set values must match the array element type.
+void partialUpdateBound.updateOne({ amount: 1 }, { $addToSet: { tags: 1 } })
+// @ts-expect-error Add-to-set values must preserve array element choices.
+void partialUpdateBound.updateOne({ amount: 1 }, { $addToSet: { tags: "other" } })
+// @ts-expect-error Array fields cannot be add-to-set scalar targets.
+void partialUpdateBound.updateOne({ amount: 1 }, { $addToSet: { amount: 1 } })
+void partialUpdateBound.updateOne(
+  { amount: 1 },
+  // @ts-expect-error A path cannot be pushed and add-to-set in one update.
+  { $push: { tags: "sale" }, $addToSet: { tags: "sale" } },
+)
+void partialUpdateBound.updateOne(
+  { amount: 1 },
+  // @ts-expect-error A path cannot be set and add-to-set in one update.
+  { $set: { tags: ["sale"] }, $addToSet: { tags: "sale" } },
+)
+void partialUpdateBound.updateOne(
+  { shipping: { $hasValue: true } },
+  // @ts-expect-error A parent and its child cannot be updated together.
+  { $set: { shipping: { postalCode: "x", labels: [] } }, $addToSet: { "shipping.labels": "x" } },
+)
+// @ts-expect-error Dotted add-to-set targets require an unconditional parent guard.
+void partialUpdateBound.updateOne({ amount: 1 }, { $addToSet: { "shipping.labels": "x" } })
+// @ts-expect-error Push values must match the array element type.
+void partialUpdateBound.updateOne({ amount: 1 }, { $push: { tags: 1 } })
+// @ts-expect-error Push values must preserve array element choices.
+void partialUpdateBound.updateOne({ amount: 1 }, { $push: { tags: "other" } })
+// @ts-expect-error Array fields cannot be pushed as a scalar target.
+void partialUpdateBound.updateOne({ amount: 1 }, { $push: { amount: 1 } })
+void partialUpdateBound.updateOne(
+  { amount: 1 },
+  // @ts-expect-error A path cannot be pushed and set in the same update.
+  { $push: { tags: "sale" }, $set: { tags: ["sale"] } },
+)
+// @ts-expect-error Dotted push targets require an unconditional parent guard.
+void partialUpdateBound.updateOne({ amount: 1 }, { $push: { "shipping.labels": "fragile" } })
+void partialUpdateBound.updateOne(
+  { amount: 1 },
+  { $unset: { "box.optionalLabel": 1 }, $inc: { "box.count": 1 } },
+)
+void partialUpdateBound.updateOne(
+  { amount: 1 },
+  // @ts-expect-error Parent and child update paths overlap.
+  { $set: { box: { innerCode: "x", count: 1 }, "box.innerCode": "y" } },
+)
+void partialUpdateBound.updateOne(
+  { amount: 1 },
+  // @ts-expect-error Paths repeated across operators are rejected.
+  { $set: { "box.count": 2 }, $inc: { "box.count": 1 } },
+)
+void partialUpdateBound.updateOne(
+  { amount: 1 },
+  { $inc: { amountDecimal: Decimal128.fromString("1.5") } },
+)
+// @ts-expect-error Nested updates cannot cross nullable parents.
+void partialUpdateBound.updateOne({ amount: 1 }, { $set: { "maybeBox.label": "x" } })
+// @ts-expect-error Nested updates cannot cross optional parents.
+void partialUpdateBound.updateOne({ amount: 1 }, { $set: { "optionalBox.label": "x" } })
+// @ts-expect-error Whole array element paths are unsupported.
+void partialUpdateBound.updateOne({ amount: 1 }, { $set: { "tags.0": "x" } })
+// @ts-expect-error Required numeric fields cannot be unset.
+void partialUpdateBound.updateOne({ amount: 1 }, { $unset: { amount: 1 } })
+// @ts-expect-error Nullable numeric fields cannot be incremented.
+void partialUpdateBound.updateOne({ amount: 1 }, { $inc: { amountDecimal: null } })
+// @ts-expect-error Nullable numeric fields cannot be incremented.
+void partialUpdateBound.updateOne({ amount: 1 }, { $inc: { nullableAmount: 1 } })
+// @ts-expect-error Optional numeric fields cannot be incremented.
+void partialUpdateBound.updateOne({ amount: 1 }, { $inc: { optionalAmount: 1 } })
+const savedUpdate = { $set: { status: "paid", statuz: "paid" } } as const
+// @ts-expect-error Saved updates reject extra keys at the consuming call.
+void paymentOrdersBound.updateOne({ customerId: "c1" }, savedUpdate)
+const makeUpdate = () => ({ $set: { status: "paid", statuz: "paid" } }) as const
+// @ts-expect-error Function-returned updates reject extra keys at the consuming call.
+void paymentOrdersBound.updateOne({ customerId: "c1" }, makeUpdate())
+const savedFilter = { status: "paid", statuz: "paid" } as const
+// @ts-expect-error Saved filters reject extra keys at the consuming call.
+void paymentOrdersBound.updateMany(savedFilter, { $set: { status: "paid" } })
+const makeFilter = () => ({ status: "paid", statuz: "paid" }) as const
+// @ts-expect-error Function-returned filters reject extra keys at the consuming call.
+void paymentOrdersBound.updateMany(makeFilter(), { $set: { status: "paid" } })
+const updateAlternatives =
+  Math.random() > 0.5
+    ? ({ $set: { status: "paid" } } as const)
+    : ({ $set: { status: "paid", statuz: "paid" } } as const)
+// @ts-expect-error Every visible update alternative must be valid.
+void paymentOrdersBound.updateMany({ customerId: "c1" }, updateAlternatives)
+const validUpdateAlternatives =
+  Math.random() > 0.5 ? ({ $set: { amount: 1 } } as const) : ({ $inc: { amount: 1 } } as const)
+void partialUpdateBound.updateMany({}, validUpdateAlternatives)
