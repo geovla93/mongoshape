@@ -4633,6 +4633,162 @@ describe("installed application on a replica set", () => {
     expect(defaultCalls()).toBe(0)
   })
 
+  it("pushes one scalar through mapped array paths without reading documents", async () => {
+    let defaultCalls = 0
+    const definition = api.collection("partial_update_push", {
+      id: api.objectId("_id"),
+      status: api.oneOf(["open", "paid"]),
+      amount: api.number(),
+      tags: api.array(api.oneOf(["open", "paid"]).nullable()),
+      shipping: api
+        .object("shipping_address", { labels: api.array("label_list", api.string()) })
+        .nullable()
+        .optional(),
+      note: api
+        .string()
+        .optional()
+        .default(() => {
+          defaultCalls++
+          return "default"
+        }),
+    })
+    const native = first.collection("partial_update_push")
+    const ids = [new api.ObjectId(), new api.ObjectId(), new api.ObjectId()]
+    await native.insertMany([
+      {
+        _id: ids[0],
+        status: "paid",
+        amount: 1,
+        tags: ["paid"],
+        shipping_address: { label_list: [] },
+      },
+      {
+        _id: ids[1],
+        status: "paid",
+        amount: 2,
+        tags: ["open"],
+        shipping_address: { label_list: [] },
+      },
+      {
+        _id: ids[2],
+        status: "open",
+        amount: 3,
+        tags: ["open"],
+        shipping_address: { label_list: [] },
+      },
+    ])
+    const bound = api.mongoshape(first, { schema: { orders: definition } }).orders
+    const updateOneSpy = vi.spyOn(api.Collection.prototype, "updateOne")
+    const updateManySpy = vi.spyOn(api.Collection.prototype, "updateMany")
+    const findOneSpy = vi.spyOn(api.Collection.prototype, "findOne")
+    const findSpy = vi.spyOn(api.Collection.prototype, "find")
+
+    expect(await bound.updateOne({ id: ids[0] }, { $push: { tags: "paid" } })).toStrictEqual({
+      matchedCount: 1,
+      modifiedCount: 1,
+    })
+    expect(await bound.updateMany({ status: "paid" }, { $push: { tags: "paid" } })).toStrictEqual({
+      matchedCount: 2,
+      modifiedCount: 2,
+    })
+    expect(await bound.updateOne({ id: ids[1] }, { $push: { tags: null } })).toStrictEqual({
+      matchedCount: 1,
+      modifiedCount: 1,
+    })
+    expect(
+      await bound.updateOne({ id: ids[0] }, { $push: { tags: "paid" }, $inc: { amount: 1 } }),
+    ).toStrictEqual({ matchedCount: 1, modifiedCount: 1 })
+    expect(
+      await bound.updateOne(
+        { shipping: { $hasValue: true }, id: ids[0] },
+        { $push: { "shipping.labels": "fragile" } },
+      ),
+    ).toStrictEqual({ matchedCount: 1, modifiedCount: 1 })
+    expect(
+      await bound.updateOne({ id: new api.ObjectId() }, { $push: { tags: "paid" } }),
+    ).toStrictEqual({
+      matchedCount: 0,
+      modifiedCount: 0,
+    })
+    expect(updateOneSpy.mock.calls[3][1]).toMatchObject({
+      $push: { "shipping_address.label_list": "fragile" },
+    })
+    expect(updateOneSpy).toHaveBeenCalledTimes(5)
+    expect(updateManySpy).toHaveBeenCalledTimes(1)
+    expect(findOneSpy).not.toHaveBeenCalled()
+    expect(findSpy).not.toHaveBeenCalled()
+    expect(defaultCalls).toBe(0)
+    for (const filter of [
+      { id: ids[0] },
+      { id: ids[0], shipping: { $exists: true } },
+      { $or: [{ id: ids[0], shipping: { $hasValue: true } }, { id: ids[1] }] },
+    ])
+      await expect(
+        bound.updateOne(filter, { $push: { "shipping.labels": "fragile" } }),
+      ).rejects.toMatchObject({ path: "shipping.labels", reason: "unsafeNestedUpdate" })
+    findOneSpy.mockClear()
+    findSpy.mockClear()
+    expect(await native.findOne({ _id: ids[0] })).toMatchObject({
+      tags: ["paid", "paid", "paid", "paid"],
+      amount: 2,
+      shipping_address: { label_list: ["fragile"] },
+    })
+    expect(await native.findOne({ _id: ids[1] })).toMatchObject({ tags: ["open", "paid", null] })
+    expect(await native.findOne({ _id: ids[2] })).toMatchObject({ tags: ["open"] })
+    const legacyIds = [new api.ObjectId(), new api.ObjectId(), new api.ObjectId()]
+    await native.insertMany([
+      { _id: legacyIds[0], status: "open", shipping_address: { label_list: [] } },
+      { _id: legacyIds[1], status: "open", tags: null, shipping_address: { label_list: [] } },
+      { _id: legacyIds[2], status: "open", tags: "open", shipping_address: { label_list: [] } },
+    ])
+    expect(await bound.updateOne({ id: legacyIds[0] }, { $push: { tags: "paid" } })).toStrictEqual({
+      matchedCount: 1,
+      modifiedCount: 1,
+    })
+    expect(await native.findOne({ _id: legacyIds[0] })).toMatchObject({ tags: ["paid"] })
+    await expect(
+      bound.updateOne({ id: legacyIds[1] }, { $push: { tags: "paid" } }),
+    ).rejects.toBeInstanceOf(Error)
+    await expect(
+      bound.updateOne({ id: legacyIds[2] }, { $push: { tags: "paid" } }),
+    ).rejects.toBeInstanceOf(Error)
+  })
+
+  it("rejects invalid push targets and operands before driver work", async () => {
+    const { bound } = await makePartialUpdateFixture("partial_update_push_invalid")
+    const choiceDefinition = api.collection("partial_update_push_choices", {
+      id: api.objectId("_id"),
+      tags: api.array(api.oneOf(["open", "paid"])),
+    })
+    const choiceNative = first.collection("partial_update_push_choices")
+    const choiceId = new api.ObjectId()
+    await choiceNative.insertOne({ _id: choiceId, tags: ["open"] })
+    const choiceBound = api.mongoshape(first, { schema: { orders: choiceDefinition } }).orders
+    const updateOneSpy = vi.spyOn(api.Collection.prototype, "updateOne")
+    const updateManySpy = vi.spyOn(api.Collection.prototype, "updateMany")
+    for (const [filter, update] of [
+      [{ amount: 10 }, { $push: { amount: 1 } }],
+      [{ amount: 10 }, { $push: { tags: 1 } }],
+      [{ amount: 10 }, { $push: { tags: { $each: ["paid"] } } }],
+      [{ amount: 10 }, { $push: { tags: "paid" }, $set: { tags: ["paid"] } }],
+      [{ amount: 10 }, { $push: {} }],
+    ]) {
+      await expect(bound.updateOne(filter, update)).rejects.toBeInstanceOf(
+        api.MongoShapeValidationError,
+      )
+    }
+    await expect(
+      choiceBound.updateOne({ id: choiceId }, { $push: { tags: "other" } }),
+    ).rejects.toBeInstanceOf(api.MongoShapeValidationError)
+    const hiddenTarget = { tags: "paid" }
+    Object.defineProperty(hiddenTarget, "hidden", { enumerable: false, value: "extra" })
+    await expect(bound.updateMany({}, { $push: hiddenTarget })).rejects.toBeInstanceOf(
+      api.MongoShapeValidationError,
+    )
+    expect(updateOneSpy).not.toHaveBeenCalled()
+    expect(updateManySpy).not.toHaveBeenCalled()
+  })
+
   it("increments required numeric fields with the matching numeric value type", async () => {
     const { bound, ids, native } = await makePartialUpdateFixture("partial_update_numeric_types")
     const updateOneSpy = vi.spyOn(api.Collection.prototype, "updateOne")

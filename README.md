@@ -268,6 +268,7 @@ const adjusted = await db.shopOrders.updateMany(
   { status: "paid" },
   { $inc: { amount: 5 } },
 )
+await db.shopOrders.updateOne({ id: orderId }, { $push: { tags: "priority" } })
 ```
 
 `$set` accepts complete values for declared fields. A dotted update path may cross an optional or nullable embedded document only when the filter unconditionally requires that parent to have a value. Use `$hasValue: true` for either kind of parent, or `$ne: null` for a nullable parent. Put the condition at the top level or in `$and`. Conditions inside `$or` do not count, even if repeated in every branch. Change an existing postal code with this update.
@@ -282,7 +283,7 @@ await db.shopOrders.updateOne(
 
 A complete embedded value can create an absent address with `$set: { shipping: { postalCode: "11527", country: "GR" } }`.
 
-The same parent condition is required for dotted `$unset` and `$inc` paths. `$unset` removes optional fields, including fields with insert defaults. `$inc` applies only to required, non-nullable number or Decimal128 fields and uses the matching numeric type. Array element paths are unsupported. Updates preserve fields they do not name and do not apply insert defaults. Root IDs cannot be changed. `updateOne` rejects an empty filter, while `updateMany` accepts one and can affect every document. Invalid updates fail before the driver call. An unacknowledged result fails without exposing counts, and driver errors propagate unchanged.
+The same parent condition is required for dotted `$unset`, `$inc` and `$push` paths. `$unset` removes optional fields, including fields with insert defaults. `$inc` applies only to required, non-nullable number or Decimal128 fields and uses the matching numeric type. `$push` appends one scalar to a required, non-nullable array of scalars, including duplicates. Array element paths are unsupported. Updates preserve fields they do not name and do not apply insert defaults. Root IDs cannot be changed. `updateOne` rejects an empty filter, while `updateMany` accepts one and can affect every document. Invalid updates fail before the driver call. An unacknowledged result fails without exposing counts, and driver errors propagate unchanged.
 
 A multi-document update can leave some changes applied when the driver reports an error. Inspect its attached partial result, when provided, before deciding whether to retry.
 

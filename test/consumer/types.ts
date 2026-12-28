@@ -274,6 +274,7 @@ const partialUpdateShape = collection("partial-update-shape", {
   optionalBox: object({ label: string() }).optional(),
   shipping: object({
     postalCode: string(),
+    labels: array("label_list", string()),
     details: object({ label: string() }).optional(),
   })
     .nullable()
@@ -285,7 +286,7 @@ const partialUpdateShape = collection("partial-update-shape", {
   })
     .nullable()
     .optional(),
-  tags: array(string()),
+  tags: array(oneOf(["sale", "paid"])),
   addresses: array(object({ postalCode: string("postal_code") })),
   nullableNote: string().nullable(),
 })
@@ -414,6 +415,27 @@ void partialUpdateBound.updateMany(
     $inc: { amount: 2 },
   },
 )
+void partialUpdateBound.updateOne({ amount: 1 }, { $push: { tags: "sale" } })
+const conditionalPushUpdate: { $push: { tags: "sale" } } | { $set: { amount: 2 } } =
+  Math.random() > 0.5 ? { $push: { tags: "sale" } } : { $set: { amount: 2 } }
+void partialUpdateBound.updateOne({ amount: 1 }, conditionalPushUpdate)
+void partialUpdateBound.updateOne(
+  { shipping: { $hasValue: true } },
+  { $push: { "shipping.labels": "fragile" } },
+)
+// @ts-expect-error Push values must match the array element type.
+void partialUpdateBound.updateOne({ amount: 1 }, { $push: { tags: 1 } })
+// @ts-expect-error Push values must preserve array element choices.
+void partialUpdateBound.updateOne({ amount: 1 }, { $push: { tags: "other" } })
+// @ts-expect-error Array fields cannot be pushed as a scalar target.
+void partialUpdateBound.updateOne({ amount: 1 }, { $push: { amount: 1 } })
+void partialUpdateBound.updateOne(
+  { amount: 1 },
+  // @ts-expect-error A path cannot be pushed and set in the same update.
+  { $push: { tags: "sale" }, $set: { tags: ["sale"] } },
+)
+// @ts-expect-error Dotted push targets require an unconditional parent guard.
+void partialUpdateBound.updateOne({ amount: 1 }, { $push: { "shipping.labels": "fragile" } })
 void partialUpdateBound.updateOne(
   { amount: 1 },
   { $unset: { "box.optionalLabel": 1 }, $inc: { "box.count": 1 } },
