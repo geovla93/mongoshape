@@ -1,6 +1,6 @@
 # Verify the integrated package from public imports
 
-Status: resolved
+Status: claimed
 Type: task
 Blocked by: 01, 02, 03, 04, infer-query-row/01, facet-joins/01
 
@@ -46,3 +46,4 @@ The final diff only adds consumer type/runtime evidence and the local release le
 
 - 2026-12-28: The first local consumer compile identified corrections needed in the new expected result types; final public import checks passed without package source changes.
 - 2026-12-28: Probed all four disposable replica sets as writable primaries before the matrix. All 36 installed-package rows passed from the one frozen tarball; no release failures or missing rows remain.
+- 2026-12-28: Claimed a verification rerun after merging `expansion/review` (`f3dec27`) into `integration/expansion`. The source and consumer/editor checks changed, so the prior frozen artifact and matrix evidence remain historical until the revised integrated package is checked and a new release matrix is recorded.
