@@ -540,6 +540,69 @@ type UnwoundShape<
     : never
   : never
 
+interface AggregateStageBuilder<S extends FieldShape> {
+  match<const F>(
+    filter: F &
+      Filter<S> &
+      NoInfer<ExactFilter<F, Filter<S>>> &
+      NoInfer<Record<InvalidFilterKeys<S, F>, never>>,
+  ): AggregateStageBuilder<S>
+  group<const A>(
+    specification: A & NoInfer<GroupEveryBranch<S, A>>,
+  ): AggregateStageBuilder<GroupShape<S, A>>
+  sort<const A extends SortArgument<S>>(
+    specification: A &
+      SortArgument<S> &
+      NoInfer<
+        ValidSortArgument<S, A> extends never ? { readonly [invalidSortArgument]: never } : unknown
+      >,
+  ): AggregateStageBuilder<S>
+  skip<const N extends number>(
+    count: N & (PageCountValid<N> extends true ? unknown : never),
+  ): AggregateStageBuilder<S>
+  limit<const N extends number>(
+    count: N & (PageCountValid<N, true> extends true ? unknown : never),
+  ): AggregateStageBuilder<S>
+  project<const A>(
+    specification: A & NoInfer<ProjectionArg<S, A>>,
+  ): AggregateStageBuilder<PipelineProjectShape<S, A>>
+  unwind<const R extends UnwindReference<S>>(
+    path: R & (string extends R ? never : unknown),
+  ): AggregateStageBuilder<UnwoundShape<S, R>>
+  unwind<const R extends UnwindReference<S>, const O extends UnwindOptions>(
+    path: R & (string extends R ? never : unknown),
+    options: O & NoInfer<ExactUnwindOptions<O>>,
+  ): AggregateStageBuilder<UnwoundShape<S, R, UnwindPreserve<O>>>
+}
+
+export interface FacetStageBuilder<S extends FieldShape> {
+  match<const F>(
+    filter: F &
+      Filter<S> &
+      NoInfer<ExactFilter<F, Filter<S>>> &
+      NoInfer<Record<InvalidFilterKeys<S, F>, never>>,
+  ): FacetStageBuilder<S>
+  group<const A>(
+    specification: A & NoInfer<GroupEveryBranch<S, A>>,
+  ): FacetStageBuilder<GroupShape<S, A>>
+  sort<const A extends SortArgument<S>>(
+    specification: A &
+      SortArgument<S> &
+      NoInfer<
+        ValidSortArgument<S, A> extends never ? { readonly [invalidSortArgument]: never } : unknown
+      >,
+  ): FacetStageBuilder<S>
+  skip<const N extends number>(
+    count: N & (PageCountValid<N> extends true ? unknown : never),
+  ): FacetStageBuilder<S>
+  limit<const N extends number>(
+    count: N & (PageCountValid<N, true> extends true ? unknown : never),
+  ): FacetStageBuilder<S>
+  project<const A>(
+    specification: A & NoInfer<ProjectionArg<S, A>>,
+  ): FacetStageBuilder<PipelineProjectShape<S, A>>
+}
+
 export interface AggregateQuery<S extends FieldShape> extends AsyncIterable<AggregateRow<S>> {
   toArray(): Promise<AggregateRow<S>[]>
   match<const F>(
@@ -628,6 +691,14 @@ type GroupEveryBranch<S extends FieldShape, A> = false extends (
 type DriverAggregate = Pick<DriverCollection, "aggregate">
 type Stage = Record<string, unknown>
 
+interface BuilderState {
+  readonly origin: object
+  readonly fields: FieldShape
+  readonly stages: readonly Stage[]
+}
+
+const builderStates = new WeakMap<object, BuilderState>()
+
 function defineOwn(target: Record<string, unknown>, key: string, value: unknown): void {
   Object.defineProperty(target, key, {
     value,
@@ -637,543 +708,86 @@ function defineOwn(target: Record<string, unknown>, key: string, value: unknown)
   })
 }
 
-export function createAggregate<S extends FieldShape>(
-  initial: S,
-  native: DriverAggregate,
-  options?: { readonly session?: ClientSession },
-): AggregateQuery<S> {
-  const session = validateSessionOptions(options, "aggregate")
-  const create = (fields: FieldShape, stages: readonly Stage[]): AggregateQuery<FieldShape> => {
-    const append = (stage: Stage, nextFields = fields): AggregateQuery<FieldShape> =>
-      create(nextFields, [...stages, stage])
-    const consume = async function* (): AsyncIterableIterator<DocumentOf<FieldShape>> {
-      const cursor = native.aggregate(stages as Document[], {
-        ...(session ? { session } : {}),
-        ...bsonReadOptions,
-      })
-      yield* validatedCursorRows(cursor, (raw) =>
-        validateStoredDocument(fields, raw, "aggregate", "result"),
-      )
-    }
-    return {
-      match(filter: Filter<FieldShape>) {
-        if (arguments.length > 1)
-          inputError(
-            "arguments",
-            "unsupportedArguments",
-            "one filter",
-            "extra arguments",
-            undefined,
-            "aggregate",
-          )
-        if (!plainRecord(filter))
-          inputError(
-            "filter",
-            "invalidFilter",
-            "plain object",
-            actualKind(filter),
-            undefined,
-            "aggregate",
-          )
-        const snapshot = ownDataSnapshot(filter, "aggregate", "filter", "input", undefined, fields)
-        const mapped = mapFilter(fields, snapshot, "aggregate", true)
-        return append({ $match: mapped })
-      },
-      group(specification: Record<string, unknown>) {
-        if (arguments.length > 1)
-          inputError(
-            "arguments",
-            "unsupportedArguments",
-            "one group specification",
-            "extra arguments",
-            undefined,
-            "aggregate",
-          )
-        if (!plainRecord(specification))
-          inputError(
-            "group",
-            "invalidGroup",
-            "plain object",
-            actualKind(specification),
-            undefined,
-            "aggregate",
-          )
-        const snapshot = ownDataSnapshot(specification, "aggregate", "group", "input")
-        if (!Object.hasOwn(snapshot, "_id"))
-          inputError(
-            "group._id",
-            "missingGroupKey",
-            "scalar field reference, named scalar components or null",
-            "missing",
-            undefined,
-            "aggregate",
-          )
-        const key = snapshot._id
-        let mappedKey: unknown
-        let keyField: FieldShape[string] | undefined
-        if (key === null) {
-          mappedKey = null
-          keyField = new Field("oneOf", undefined, undefined, undefined, undefined, false, true)
-        } else if (plainRecord(key)) {
-          const components = ownDataSnapshot(key, "aggregate", "group._id")
-          if (Reflect.ownKeys(components).length === 0)
-            inputError(
-              "group._id",
-              "invalidGroupKey",
-              "one or more named scalar references",
-              "empty object",
-              undefined,
-              "aggregate",
-            )
-          const mappedComponents: Record<string, unknown> = {}
-          const componentFields: Record<string, FieldShape[string]> = {}
-          for (const [name, reference] of Object.entries(components)) {
-            if (
-              !name ||
-              name === "_id" ||
-              name.includes(".") ||
-              name.startsWith("$") ||
-              name.includes("\0")
-            )
-              inputError(
-                `group._id.${name}`,
-                "invalidGroupKey",
-                "non-reserved named scalar component",
-                "invalid component name",
-                name,
-                "aggregate",
-              )
-            if (typeof reference !== "string" || !reference.startsWith("$"))
-              return inputError(
-                `group._id.${name}`,
-                "invalidGroupKey",
-                "required non-nullable scalar field reference",
-                actualKind(reference),
-                undefined,
-                "aggregate",
-              )
-            const resolved = resolveFieldPath(
-              fields,
-              reference.slice(1),
-              "aggregate",
-              `group._id.${name}`,
-              "string",
-              "unsupportedGroupKey",
-            )
-            if (
-              resolved.field.kind === "object" ||
-              resolved.field.kind === "array" ||
-              resolved.field.isNullable ||
-              resolved.field.isOptional ||
-              resolved.parents.some((parent) => parent.isNullable || parent.isOptional)
-            )
-              inputError(
-                `group._id.${name}`,
-                "unsupportedGroupKey",
-                "required non-nullable scalar field path",
-                resolved.field.kind === "object" || resolved.field.kind === "array"
-                  ? resolved.field.kind
-                  : "nullable or optional scalar path",
-                resolved.storedPath,
-                "aggregate",
-              )
-            defineOwn(mappedComponents, name, `$${resolved.storedPath}`)
-            defineOwn(
-              componentFields,
-              name,
-              new Field(resolved.field.kind, undefined, resolved.field.choices),
-            )
-          }
-          mappedKey = mappedComponents
-          keyField = new Field("object", undefined, undefined, Object.freeze(componentFields))
-        } else if (typeof key === "string" && key.startsWith("$")) {
-          const path = key.slice(1)
-          const resolved = resolveFieldPath(
-            fields,
-            path,
-            "aggregate",
-            `group._id`,
-            "string",
-            "unsupportedGroupKey",
-          )
-          if (resolved.field.kind === "object" || resolved.field.kind === "array")
-            inputError(
-              "group._id",
-              "unsupportedGroupKey",
-              "scalar field path",
-              resolved.field.kind,
-              resolved.storedPath,
-              "aggregate",
-            )
-          mappedKey = `$${resolved.storedPath}`
-          keyField = new Field(
-            resolved.field.kind,
-            undefined,
-            resolved.field.choices,
-            undefined,
-            undefined,
-            false,
-            resolved.field.isNullable ||
-              resolved.field.isOptional ||
-              resolved.parents.some((parent) => parent.isNullable || parent.isOptional),
-          )
-        } else {
+function createStageBuilder(
+  fields: FieldShape,
+  stages: readonly Stage[],
+  origin: object,
+): AggregateStageBuilder<FieldShape> {
+  const append = (stage: Stage, nextFields = fields): AggregateStageBuilder<FieldShape> =>
+    createStageBuilder(nextFields, [...stages, stage], origin)
+  const builder = {
+    match(filter: Filter<FieldShape>) {
+      if (arguments.length > 1)
+        inputError(
+          "arguments",
+          "unsupportedArguments",
+          "one filter",
+          "extra arguments",
+          undefined,
+          "aggregate",
+        )
+      if (!plainRecord(filter))
+        inputError(
+          "filter",
+          "invalidFilter",
+          "plain object",
+          actualKind(filter),
+          undefined,
+          "aggregate",
+        )
+      const snapshot = ownDataSnapshot(filter, "aggregate", "filter", "input", undefined, fields)
+      const mapped = mapFilter(fields, snapshot, "aggregate", true)
+      return append({ $match: mapped })
+    },
+    group(specification: Record<string, unknown>) {
+      if (arguments.length > 1)
+        inputError(
+          "arguments",
+          "unsupportedArguments",
+          "one group specification",
+          "extra arguments",
+          undefined,
+          "aggregate",
+        )
+      if (!plainRecord(specification))
+        inputError(
+          "group",
+          "invalidGroup",
+          "plain object",
+          actualKind(specification),
+          undefined,
+          "aggregate",
+        )
+      const snapshot = ownDataSnapshot(specification, "aggregate", "group", "input")
+      if (!Object.hasOwn(snapshot, "_id"))
+        inputError(
+          "group._id",
+          "missingGroupKey",
+          "scalar field reference, named scalar components or null",
+          "missing",
+          undefined,
+          "aggregate",
+        )
+      const key = snapshot._id
+      let mappedKey: unknown
+      let keyField: FieldShape[string] | undefined
+      if (key === null) {
+        mappedKey = null
+        keyField = new Field("oneOf", undefined, undefined, undefined, undefined, false, true)
+      } else if (plainRecord(key)) {
+        const components = ownDataSnapshot(key, "aggregate", "group._id")
+        if (Reflect.ownKeys(components).length === 0)
           inputError(
             "group._id",
             "invalidGroupKey",
-            "scalar field reference, named scalar components or null",
-            actualKind(key),
-            undefined,
-            "aggregate",
-          )
-        }
-        const output: Record<string, FieldShape[string]> = {
-          _id:
-            keyField ??
-            inputError(
-              "group._id",
-              "invalidGroupKey",
-              "scalar field reference, named scalar components or null",
-              actualKind(key),
-              undefined,
-              "aggregate",
-            ),
-        }
-        const mapped: Record<string, unknown> = { _id: mappedKey }
-        for (const [name, expression] of Object.entries(snapshot)) {
-          if (name === "_id") continue
-          if (!name || name.includes(".") || name.startsWith("$") || name.includes("\0"))
-            inputError(
-              `group.${name}`,
-              "invalidOutputAlias",
-              "valid field name",
-              "string",
-              name,
-              "aggregate",
-            )
-          const expressionRecord = plainRecord(expression)
-            ? expression
-            : inputError(
-                `group.${name}`,
-                "invalidAccumulator",
-                "$min, $max, $avg, $sum or $count accumulator",
-                actualKind(expression),
-                undefined,
-                "aggregate",
-              )
-          const accumulator = ownDataSnapshot(expressionRecord, "aggregate", `group.${name}`)
-          if (Reflect.ownKeys(accumulator).length !== 1)
-            inputError(
-              `group.${name}`,
-              "invalidAccumulator",
-              "$min, $max, $avg, $sum or $count accumulator",
-              actualKind(expression),
-              undefined,
-              "aggregate",
-            )
-          if (Object.hasOwn(accumulator, "$count")) {
-            const count = accumulator.$count
-            if (!plainRecord(count) || Reflect.ownKeys(count).length !== 0)
-              inputError(
-                `group.${name}.$count`,
-                "invalidAccumulator",
-                "empty object",
-                actualKind(count),
-                undefined,
-                "aggregate",
-              )
-            defineOwn(mapped, name, { $count: {} })
-            defineOwn(output, name, new Field("number", undefined))
-          } else if (Object.hasOwn(accumulator, "$sum")) {
-            const reference = accumulator.$sum
-            if (typeof reference !== "string" || !reference.startsWith("$"))
-              return inputError(
-                `group.${name}.$sum`,
-                "invalidAccumulator",
-                "scalar field reference",
-                actualKind(reference),
-                undefined,
-                "aggregate",
-              )
-            const resolved = resolveFieldPath(
-              fields,
-              reference.slice(1),
-              "aggregate",
-              `group.${name}.$sum`,
-              "string",
-              "unsupportedSum",
-            )
-            const decimal = resolved.field.kind === "decimal128"
-            if (resolved.field.kind !== "number" && !decimal)
-              inputError(
-                `group.${name}.$sum`,
-                "unsupportedSum",
-                "number or required non-nullable Decimal128 field path",
-                resolved.field.kind,
-                resolved.storedPath,
-                "aggregate",
-              )
-            if (
-              decimal &&
-              (resolved.field.isNullable ||
-                resolved.field.isOptional ||
-                resolved.parents.some((parent) => parent.isNullable || parent.isOptional))
-            )
-              inputError(
-                `group.${name}.$sum`,
-                "unsupportedSum",
-                "required non-nullable Decimal128 field path",
-                "nullable or optional Decimal128 path",
-                resolved.storedPath,
-                "aggregate",
-              )
-            defineOwn(mapped, name, { $sum: `$${resolved.storedPath}` })
-            defineOwn(output, name, new Field(decimal ? "decimal128" : "number", undefined))
-          } else if (Object.hasOwn(accumulator, "$avg")) {
-            const reference = accumulator.$avg
-            if (typeof reference !== "string" || !reference.startsWith("$"))
-              return inputError(
-                `group.${name}.$avg`,
-                "invalidAccumulator",
-                "scalar field reference",
-                actualKind(reference),
-                undefined,
-                "aggregate",
-              )
-            const resolved = resolveFieldPath(
-              fields,
-              reference.slice(1),
-              "aggregate",
-              `group.${name}.$avg`,
-              "string",
-              "unsupportedAverage",
-            )
-            if (resolved.field.kind !== "number" && resolved.field.kind !== "decimal128")
-              inputError(
-                `group.${name}.$avg`,
-                "unsupportedAverage",
-                "number or Decimal128 field path",
-                resolved.field.kind,
-                resolved.storedPath,
-                "aggregate",
-              )
-            defineOwn(mapped, name, { $avg: `$${resolved.storedPath}` })
-            defineOwn(
-              output,
-              name,
-              new Field(
-                resolved.field.kind,
-                undefined,
-                undefined,
-                undefined,
-                undefined,
-                false,
-                resolved.field.isNullable ||
-                  resolved.field.isOptional ||
-                  resolved.parents.some((parent) => parent.isNullable || parent.isOptional),
-              ),
-            )
-          } else if (Object.hasOwn(accumulator, "$min") || Object.hasOwn(accumulator, "$max")) {
-            const operator = Object.hasOwn(accumulator, "$min") ? "$min" : "$max"
-            const reference = accumulator[operator]
-            if (typeof reference !== "string" || !reference.startsWith("$"))
-              return inputError(
-                `group.${name}.${operator}`,
-                "invalidAccumulator",
-                "scalar field reference",
-                actualKind(reference),
-                undefined,
-                "aggregate",
-              )
-            const resolved = resolveFieldPath(
-              fields,
-              reference.slice(1),
-              "aggregate",
-              `group.${name}.${operator}`,
-              "string",
-              "unsupportedExtrema",
-            )
-            if (
-              resolved.field.kind !== "number" &&
-              resolved.field.kind !== "decimal128" &&
-              resolved.field.kind !== "date"
-            )
-              inputError(
-                `group.${name}.${operator}`,
-                "unsupportedExtrema",
-                "number, Decimal128 or Date field path",
-                resolved.field.kind,
-                resolved.storedPath,
-                "aggregate",
-              )
-            defineOwn(mapped, name, { [operator]: `$${resolved.storedPath}` })
-            const nullable =
-              resolved.field.isNullable ||
-              resolved.field.isOptional ||
-              resolved.parents.some((parent) => parent.isNullable || parent.isOptional)
-            defineOwn(
-              output,
-              name,
-              new Field(
-                resolved.field.kind,
-                undefined,
-                undefined,
-                undefined,
-                undefined,
-                false,
-                nullable,
-              ),
-            )
-          } else
-            inputError(
-              `group.${name}`,
-              "invalidAccumulator",
-              "$min, $max, $avg, $sum or $count",
-              "object",
-              undefined,
-              "aggregate",
-            )
-        }
-        return append({ $group: mapped }, Object.freeze(output))
-      },
-      sort(specification: Record<string, unknown>) {
-        if (arguments.length > 1)
-          inputError(
-            "arguments",
-            "unsupportedArguments",
-            "one sort specification",
-            "extra arguments",
-            undefined,
-            "aggregate",
-          )
-        if (!plainRecord(specification))
-          inputError(
-            "sort",
-            "invalidSort",
-            "plain object",
-            actualKind(specification),
-            undefined,
-            "aggregate",
-          )
-        const snapshot = ownDataSnapshot(
-          specification,
-          "aggregate",
-          "sort",
-          "input",
-          undefined,
-          fields,
-        )
-        return append({ $sort: mapSort(fields, snapshot, "aggregate") })
-      },
-      skip(count: number) {
-        if (arguments.length > 1)
-          inputError(
-            "arguments",
-            "unsupportedArguments",
-            "one skip count",
-            "extra arguments",
-            undefined,
-            "aggregate",
-          )
-        if (!Number.isSafeInteger(count) || count < 0)
-          inputError(
-            "skip",
-            "invalidSkip",
-            "nonnegative safe integer",
-            actualKind(count),
-            undefined,
-            "aggregate",
-          )
-        return append({ $skip: count })
-      },
-      limit(count: number) {
-        if (arguments.length > 1)
-          inputError(
-            "arguments",
-            "unsupportedArguments",
-            "one limit count",
-            "extra arguments",
-            undefined,
-            "aggregate",
-          )
-        if (!Number.isSafeInteger(count) || count < 1)
-          inputError(
-            "limit",
-            "invalidLimit",
-            "positive safe integer",
-            actualKind(count),
-            undefined,
-            "aggregate",
-          )
-        return append({ $limit: count })
-      },
-      project(specification: Record<string, unknown>) {
-        if (arguments.length > 1)
-          inputError(
-            "arguments",
-            "unsupportedArguments",
-            "one projection",
-            "extra arguments",
-            undefined,
-            "aggregate",
-          )
-        if (!plainRecord(specification))
-          inputError(
-            "project",
-            "invalidProjection",
-            "plain object",
-            actualKind(specification),
-            undefined,
-            "aggregate",
-          )
-        const snapshot = ownDataSnapshot(
-          specification,
-          "aggregate",
-          "project",
-          "input",
-          undefined,
-          fields,
-        )
-        if (Reflect.ownKeys(snapshot).length === 0)
-          inputError(
-            "project",
-            "emptyProjection",
-            "non-empty projection",
+            "one or more named scalar references",
             "empty object",
             undefined,
             "aggregate",
           )
-
-        const mapped: Record<string, unknown> = {}
-        const selected: Record<string, 0 | 1> = {}
-        const aliases: Array<{
-          outputName: string
-          expression: string
-          source: ReturnType<typeof resolveFieldPath>
-        }> = []
-        const idKey = Object.entries(fields).find(
-          ([key, field]) => (field.storedName ?? key) === "_id",
-        )?.[0]
-        let inclusion = false
-        let exclusion = false
-        for (const [name, expression] of Object.entries(snapshot)) {
-          if (expression === 0 || expression === 1) {
-            if (name !== idKey) {
-              if (expression === 1) inclusion = true
-              else exclusion = true
-            }
-            defineOwn(selected, name, expression)
-            continue
-          }
-          if (typeof expression !== "string" || !expression.startsWith("$"))
-            inputError(
-              `project.${name}`,
-              "invalidProjection",
-              "0, 1 or field reference",
-              actualKind(expression),
-              undefined,
-              "aggregate",
-            )
+        const mappedComponents: Record<string, unknown> = {}
+        const componentFields: Record<string, FieldShape[string]> = {}
+        for (const [name, reference] of Object.entries(components)) {
           if (
             !name ||
             name === "_id" ||
@@ -1182,235 +796,750 @@ export function createAggregate<S extends FieldShape>(
             name.includes("\0")
           )
             inputError(
-              `project.${name}`,
-              "invalidOutputAlias",
-              "valid non-reserved field name",
-              "string",
+              `group._id.${name}`,
+              "invalidGroupKey",
+              "non-reserved named scalar component",
+              "invalid component name",
               name,
               "aggregate",
             )
-          const reference = expression as string
+          if (typeof reference !== "string" || !reference.startsWith("$"))
+            return inputError(
+              `group._id.${name}`,
+              "invalidGroupKey",
+              "required non-nullable scalar field reference",
+              actualKind(reference),
+              undefined,
+              "aggregate",
+            )
           const resolved = resolveFieldPath(
             fields,
             reference.slice(1),
             "aggregate",
-            `project.${name}`,
+            `group._id.${name}`,
             "string",
-            "unsupportedProjection",
+            "unsupportedGroupKey",
           )
-          aliases.push({
-            outputName: name,
-            expression: `$${resolved.storedPath}`,
-            source: resolved,
-          })
-          inclusion = true
-        }
-        if (inclusion && exclusion)
-          inputError(
-            "project",
-            "mixedProjection",
-            "inclusion or exclusion projection",
-            "mixed modes",
-            undefined,
-            "aggregate",
-          )
-
-        if (Object.hasOwn(selected, "_id") && idKey !== "_id" && !Object.hasOwn(fields, "_id")) {
-          inputError(
-            "project._id",
-            "unsupportedProjection",
-            "application field name for the root ID",
-            "stored field name",
-            undefined,
-            "aggregate",
-          )
-        }
-        const aliasesAreOnlyInclusions =
-          aliases.length > 0 && Object.keys(selected).every((name) => name === idKey)
-        const effectiveSelection: Record<string, 0 | 1> = {}
-        for (const [name, flag] of Object.entries(selected))
-          defineOwn(effectiveSelection, name, flag)
-        if (aliasesAreOnlyInclusions && idKey) defineOwn(effectiveSelection, idKey, 1)
-        const projection =
-          Object.keys(effectiveSelection).length > 0
-            ? mapProjection(fields, effectiveSelection, "aggregate")
-            : { stored: {}, selectedFields: Object.freeze({}) }
-        for (const [path, flag] of Object.entries(projection.stored)) defineOwn(mapped, path, flag)
-        if (aliasesAreOnlyInclusions && idKey && selected[idKey] === 0) {
-          const idStored = fields[idKey]?.storedName ?? idKey
-          defineOwn(mapped, idStored, 0)
-        }
-        const selectedResult = projection.selectedFields
-        const output: Record<string, FieldShape[string]> = {}
-        for (const [name, field] of Object.entries(selectedResult))
-          if (!(aliasesAreOnlyInclusions && name === idKey && selected[idKey] === 0))
-            defineOwn(output, name, field)
-        for (const { outputName: name, expression, source: resolved } of aliases) {
-          const copied = resolved.field
           if (
-            Object.hasOwn(output, name) ||
-            Object.values(output).some((field) => (field.storedName ?? "") === name)
+            resolved.field.kind === "object" ||
+            resolved.field.kind === "array" ||
+            resolved.field.isNullable ||
+            resolved.field.isOptional ||
+            resolved.parents.some((parent) => parent.isNullable || parent.isOptional)
           )
             inputError(
-              `project.${name}`,
-              "overlappingProjection",
-              "unique output names",
-              "collision",
-              name,
+              `group._id.${name}`,
+              "unsupportedGroupKey",
+              "required non-nullable scalar field path",
+              resolved.field.kind === "object" || resolved.field.kind === "array"
+                ? resolved.field.kind
+                : "nullable or optional scalar path",
+              resolved.storedPath,
               "aggregate",
             )
-          for (const { outputName: otherName } of aliases)
-            if (
-              otherName !== name &&
-              (otherName.startsWith(`${name}.`) || name.startsWith(`${otherName}.`))
-            )
-              inputError(
-                `project.${name}`,
-                "overlappingProjection",
-                "non-overlapping output paths",
-                "overlap",
-                name,
-                "aggregate",
-              )
-          defineOwn(mapped, name, expression)
-          const optional =
-            copied.isOptional ||
-            resolved.parents.some((parent) => parent.isOptional || parent.isNullable)
+          defineOwn(mappedComponents, name, `$${resolved.storedPath}`)
           defineOwn(
-            output,
+            componentFields,
             name,
-            new Field(
-              copied.kind,
-              undefined,
-              copied.choices,
-              copied.children,
-              copied.element,
-              optional,
-              copied.isNullable,
-            ),
+            new Field(resolved.field.kind, undefined, resolved.field.choices),
           )
         }
-        return append({ $project: mapped }, Object.freeze(output))
-      },
-      unwind(path: string, options?: unknown) {
-        if (arguments.length > 2)
-          inputError(
-            "arguments",
-            "unsupportedArguments",
-            "one array field reference and optional options",
-            "extra arguments",
-            undefined,
-            "aggregate",
-          )
-        const optionValues = readOptionValues(options, "aggregate", ["preserveNullAndEmptyArrays"])
-        const preserve = optionValues?.preserveNullAndEmptyArrays
-        if (
-          optionValues &&
-          Object.hasOwn(optionValues, "preserveNullAndEmptyArrays") &&
-          typeof preserve !== "boolean"
-        )
-          inputError(
-            "preserveNullAndEmptyArrays",
-            "invalidOption",
-            "boolean",
-            actualKind(preserve),
-            undefined,
-            "aggregate",
-          )
-        if (typeof path !== "string" || !path.startsWith("$") || path.length < 2)
-          inputError(
-            "unwind",
-            "invalidUnwind",
-            "top-level array field reference",
-            actualKind(path),
-            undefined,
-            "aggregate",
-          )
-        const applicationPath = path.slice(1)
-        if (applicationPath.includes("."))
-          inputError(
-            "unwind",
-            "invalidUnwind",
-            "top-level array field reference",
-            "nested field path",
-            applicationPath,
-            "aggregate",
-          )
+        mappedKey = mappedComponents
+        keyField = new Field("object", undefined, undefined, Object.freeze(componentFields))
+      } else if (typeof key === "string" && key.startsWith("$")) {
+        const path = key.slice(1)
         const resolved = resolveFieldPath(
           fields,
-          applicationPath,
+          path,
           "aggregate",
-          "unwind",
+          `group._id`,
           "string",
-          "invalidUnwind",
+          "unsupportedGroupKey",
         )
-        if (resolved.field.kind !== "array")
-          return inputError(
-            "unwind",
-            "invalidUnwind",
-            "array field",
+        if (resolved.field.kind === "object" || resolved.field.kind === "array")
+          inputError(
+            "group._id",
+            "unsupportedGroupKey",
+            "scalar field path",
             resolved.field.kind,
             resolved.storedPath,
             "aggregate",
           )
-        const element = resolved.field.element
-        if (!element)
-          return inputError(
-            "unwind",
-            "invalidUnwind",
-            "array field with an element definition",
-            "missing element definition",
-            resolved.storedPath,
+        mappedKey = `$${resolved.storedPath}`
+        keyField = new Field(
+          resolved.field.kind,
+          undefined,
+          resolved.field.choices,
+          undefined,
+          undefined,
+          false,
+          resolved.field.isNullable ||
+            resolved.field.isOptional ||
+            resolved.parents.some((parent) => parent.isNullable || parent.isOptional),
+        )
+      } else {
+        inputError(
+          "group._id",
+          "invalidGroupKey",
+          "scalar field reference, named scalar components or null",
+          actualKind(key),
+          undefined,
+          "aggregate",
+        )
+      }
+      const output: Record<string, FieldShape[string]> = {
+        _id:
+          keyField ??
+          inputError(
+            "group._id",
+            "invalidGroupKey",
+            "scalar field reference, named scalar components or null",
+            actualKind(key),
+            undefined,
+            "aggregate",
+          ),
+      }
+      const mapped: Record<string, unknown> = { _id: mappedKey }
+      for (const [name, expression] of Object.entries(snapshot)) {
+        if (name === "_id") continue
+        if (!name || name.includes(".") || name.startsWith("$") || name.includes("\0"))
+          inputError(
+            `group.${name}`,
+            "invalidOutputAlias",
+            "valid field name",
+            "string",
+            name,
             "aggregate",
           )
-        if (element.kind === "array")
-          return inputError(
-            "unwind",
-            "invalidUnwind",
-            "array of scalar values or documents",
-            "array of arrays",
-            resolved.storedPath,
+        const expressionRecord = plainRecord(expression)
+          ? expression
+          : inputError(
+              `group.${name}`,
+              "invalidAccumulator",
+              "$min, $max, $avg, $sum or $count accumulator",
+              actualKind(expression),
+              undefined,
+              "aggregate",
+            )
+        const accumulator = ownDataSnapshot(expressionRecord, "aggregate", `group.${name}`)
+        if (Reflect.ownKeys(accumulator).length !== 1)
+          inputError(
+            `group.${name}`,
+            "invalidAccumulator",
+            "$min, $max, $avg, $sum or $count accumulator",
+            actualKind(expression),
+            undefined,
             "aggregate",
           )
-        const output: Record<string, FieldShape[string]> = {}
-        for (const [name, field] of Object.entries(fields)) {
-          if (name !== applicationPath) {
-            defineOwn(output, name, field)
-            continue
-          }
+        if (Object.hasOwn(accumulator, "$count")) {
+          const count = accumulator.$count
+          if (!plainRecord(count) || Reflect.ownKeys(count).length !== 0)
+            inputError(
+              `group.${name}.$count`,
+              "invalidAccumulator",
+              "empty object",
+              actualKind(count),
+              undefined,
+              "aggregate",
+            )
+          defineOwn(mapped, name, { $count: {} })
+          defineOwn(output, name, new Field("number", undefined))
+        } else if (Object.hasOwn(accumulator, "$sum")) {
+          const reference = accumulator.$sum
+          if (typeof reference !== "string" || !reference.startsWith("$"))
+            return inputError(
+              `group.${name}.$sum`,
+              "invalidAccumulator",
+              "scalar field reference",
+              actualKind(reference),
+              undefined,
+              "aggregate",
+            )
+          const resolved = resolveFieldPath(
+            fields,
+            reference.slice(1),
+            "aggregate",
+            `group.${name}.$sum`,
+            "string",
+            "unsupportedSum",
+          )
+          const decimal = resolved.field.kind === "decimal128"
+          if (resolved.field.kind !== "number" && !decimal)
+            inputError(
+              `group.${name}.$sum`,
+              "unsupportedSum",
+              "number or required non-nullable Decimal128 field path",
+              resolved.field.kind,
+              resolved.storedPath,
+              "aggregate",
+            )
+          if (
+            decimal &&
+            (resolved.field.isNullable ||
+              resolved.field.isOptional ||
+              resolved.parents.some((parent) => parent.isNullable || parent.isOptional))
+          )
+            inputError(
+              `group.${name}.$sum`,
+              "unsupportedSum",
+              "required non-nullable Decimal128 field path",
+              "nullable or optional Decimal128 path",
+              resolved.storedPath,
+              "aggregate",
+            )
+          defineOwn(mapped, name, { $sum: `$${resolved.storedPath}` })
+          defineOwn(output, name, new Field(decimal ? "decimal128" : "number", undefined))
+        } else if (Object.hasOwn(accumulator, "$avg")) {
+          const reference = accumulator.$avg
+          if (typeof reference !== "string" || !reference.startsWith("$"))
+            return inputError(
+              `group.${name}.$avg`,
+              "invalidAccumulator",
+              "scalar field reference",
+              actualKind(reference),
+              undefined,
+              "aggregate",
+            )
+          const resolved = resolveFieldPath(
+            fields,
+            reference.slice(1),
+            "aggregate",
+            `group.${name}.$avg`,
+            "string",
+            "unsupportedAverage",
+          )
+          if (resolved.field.kind !== "number" && resolved.field.kind !== "decimal128")
+            inputError(
+              `group.${name}.$avg`,
+              "unsupportedAverage",
+              "number or Decimal128 field path",
+              resolved.field.kind,
+              resolved.storedPath,
+              "aggregate",
+            )
+          defineOwn(mapped, name, { $avg: `$${resolved.storedPath}` })
           defineOwn(
             output,
             name,
             new Field(
-              element.kind,
-              field.storedName,
-              element.choices,
-              element.children,
-              element.element,
-              preserve === true,
-              element.isNullable || (preserve === true && field.isNullable),
+              resolved.field.kind,
+              undefined,
+              undefined,
+              undefined,
+              undefined,
+              false,
+              resolved.field.isNullable ||
+                resolved.field.isOptional ||
+                resolved.parents.some((parent) => parent.isNullable || parent.isOptional),
             ),
           )
-        }
-        return append(
-          preserve === true
-            ? {
-                $unwind: {
-                  path: `$${resolved.storedPath}`,
-                  preserveNullAndEmptyArrays: true,
-                },
-              }
-            : { $unwind: `$${resolved.storedPath}` },
-          Object.freeze(output),
+        } else if (Object.hasOwn(accumulator, "$min") || Object.hasOwn(accumulator, "$max")) {
+          const operator = Object.hasOwn(accumulator, "$min") ? "$min" : "$max"
+          const reference = accumulator[operator]
+          if (typeof reference !== "string" || !reference.startsWith("$"))
+            return inputError(
+              `group.${name}.${operator}`,
+              "invalidAccumulator",
+              "scalar field reference",
+              actualKind(reference),
+              undefined,
+              "aggregate",
+            )
+          const resolved = resolveFieldPath(
+            fields,
+            reference.slice(1),
+            "aggregate",
+            `group.${name}.${operator}`,
+            "string",
+            "unsupportedExtrema",
+          )
+          if (
+            resolved.field.kind !== "number" &&
+            resolved.field.kind !== "decimal128" &&
+            resolved.field.kind !== "date"
+          )
+            inputError(
+              `group.${name}.${operator}`,
+              "unsupportedExtrema",
+              "number, Decimal128 or Date field path",
+              resolved.field.kind,
+              resolved.storedPath,
+              "aggregate",
+            )
+          defineOwn(mapped, name, { [operator]: `$${resolved.storedPath}` })
+          const nullable =
+            resolved.field.isNullable ||
+            resolved.field.isOptional ||
+            resolved.parents.some((parent) => parent.isNullable || parent.isOptional)
+          defineOwn(
+            output,
+            name,
+            new Field(
+              resolved.field.kind,
+              undefined,
+              undefined,
+              undefined,
+              undefined,
+              false,
+              nullable,
+            ),
+          )
+        } else
+          inputError(
+            `group.${name}`,
+            "invalidAccumulator",
+            "$min, $max, $avg, $sum or $count",
+            "object",
+            undefined,
+            "aggregate",
+          )
+      }
+      return append({ $group: mapped }, Object.freeze(output))
+    },
+    sort(specification: Record<string, unknown>) {
+      if (arguments.length > 1)
+        inputError(
+          "arguments",
+          "unsupportedArguments",
+          "one sort specification",
+          "extra arguments",
+          undefined,
+          "aggregate",
         )
+      if (!plainRecord(specification))
+        inputError(
+          "sort",
+          "invalidSort",
+          "plain object",
+          actualKind(specification),
+          undefined,
+          "aggregate",
+        )
+      const snapshot = ownDataSnapshot(
+        specification,
+        "aggregate",
+        "sort",
+        "input",
+        undefined,
+        fields,
+      )
+      return append({ $sort: mapSort(fields, snapshot, "aggregate") })
+    },
+    skip(count: number) {
+      if (arguments.length > 1)
+        inputError(
+          "arguments",
+          "unsupportedArguments",
+          "one skip count",
+          "extra arguments",
+          undefined,
+          "aggregate",
+        )
+      if (!Number.isSafeInteger(count) || count < 0)
+        inputError(
+          "skip",
+          "invalidSkip",
+          "nonnegative safe integer",
+          actualKind(count),
+          undefined,
+          "aggregate",
+        )
+      return append({ $skip: count })
+    },
+    limit(count: number) {
+      if (arguments.length > 1)
+        inputError(
+          "arguments",
+          "unsupportedArguments",
+          "one limit count",
+          "extra arguments",
+          undefined,
+          "aggregate",
+        )
+      if (!Number.isSafeInteger(count) || count < 1)
+        inputError(
+          "limit",
+          "invalidLimit",
+          "positive safe integer",
+          actualKind(count),
+          undefined,
+          "aggregate",
+        )
+      return append({ $limit: count })
+    },
+    project(specification: Record<string, unknown>) {
+      if (arguments.length > 1)
+        inputError(
+          "arguments",
+          "unsupportedArguments",
+          "one projection",
+          "extra arguments",
+          undefined,
+          "aggregate",
+        )
+      if (!plainRecord(specification))
+        inputError(
+          "project",
+          "invalidProjection",
+          "plain object",
+          actualKind(specification),
+          undefined,
+          "aggregate",
+        )
+      const snapshot = ownDataSnapshot(
+        specification,
+        "aggregate",
+        "project",
+        "input",
+        undefined,
+        fields,
+      )
+      if (Reflect.ownKeys(snapshot).length === 0)
+        inputError(
+          "project",
+          "emptyProjection",
+          "non-empty projection",
+          "empty object",
+          undefined,
+          "aggregate",
+        )
+
+      const mapped: Record<string, unknown> = {}
+      const selected: Record<string, 0 | 1> = {}
+      const aliases: Array<{
+        outputName: string
+        expression: string
+        source: ReturnType<typeof resolveFieldPath>
+      }> = []
+      const idKey = Object.entries(fields).find(
+        ([key, field]) => (field.storedName ?? key) === "_id",
+      )?.[0]
+      let inclusion = false
+      let exclusion = false
+      for (const [name, expression] of Object.entries(snapshot)) {
+        if (expression === 0 || expression === 1) {
+          if (name !== idKey) {
+            if (expression === 1) inclusion = true
+            else exclusion = true
+          }
+          defineOwn(selected, name, expression)
+          continue
+        }
+        if (typeof expression !== "string" || !expression.startsWith("$"))
+          inputError(
+            `project.${name}`,
+            "invalidProjection",
+            "0, 1 or field reference",
+            actualKind(expression),
+            undefined,
+            "aggregate",
+          )
+        if (
+          !name ||
+          name === "_id" ||
+          name.includes(".") ||
+          name.startsWith("$") ||
+          name.includes("\0")
+        )
+          inputError(
+            `project.${name}`,
+            "invalidOutputAlias",
+            "valid non-reserved field name",
+            "string",
+            name,
+            "aggregate",
+          )
+        const reference = expression as string
+        const resolved = resolveFieldPath(
+          fields,
+          reference.slice(1),
+          "aggregate",
+          `project.${name}`,
+          "string",
+          "unsupportedProjection",
+        )
+        aliases.push({
+          outputName: name,
+          expression: `$${resolved.storedPath}`,
+          source: resolved,
+        })
+        inclusion = true
+      }
+      if (inclusion && exclusion)
+        inputError(
+          "project",
+          "mixedProjection",
+          "inclusion or exclusion projection",
+          "mixed modes",
+          undefined,
+          "aggregate",
+        )
+
+      if (Object.hasOwn(selected, "_id") && idKey !== "_id" && !Object.hasOwn(fields, "_id")) {
+        inputError(
+          "project._id",
+          "unsupportedProjection",
+          "application field name for the root ID",
+          "stored field name",
+          undefined,
+          "aggregate",
+        )
+      }
+      const aliasesAreOnlyInclusions =
+        aliases.length > 0 && Object.keys(selected).every((name) => name === idKey)
+      const effectiveSelection: Record<string, 0 | 1> = {}
+      for (const [name, flag] of Object.entries(selected)) defineOwn(effectiveSelection, name, flag)
+      if (aliasesAreOnlyInclusions && idKey) defineOwn(effectiveSelection, idKey, 1)
+      const projection =
+        Object.keys(effectiveSelection).length > 0
+          ? mapProjection(fields, effectiveSelection, "aggregate")
+          : { stored: {}, selectedFields: Object.freeze({}) }
+      for (const [path, flag] of Object.entries(projection.stored)) defineOwn(mapped, path, flag)
+      if (aliasesAreOnlyInclusions && idKey && selected[idKey] === 0) {
+        const idStored = fields[idKey]?.storedName ?? idKey
+        defineOwn(mapped, idStored, 0)
+      }
+      const selectedResult = projection.selectedFields
+      const output: Record<string, FieldShape[string]> = {}
+      for (const [name, field] of Object.entries(selectedResult))
+        if (!(aliasesAreOnlyInclusions && name === idKey && selected[idKey] === 0))
+          defineOwn(output, name, field)
+      for (const { outputName: name, expression, source: resolved } of aliases) {
+        const copied = resolved.field
+        if (
+          Object.hasOwn(output, name) ||
+          Object.values(output).some((field) => (field.storedName ?? "") === name)
+        )
+          inputError(
+            `project.${name}`,
+            "overlappingProjection",
+            "unique output names",
+            "collision",
+            name,
+            "aggregate",
+          )
+        for (const { outputName: otherName } of aliases)
+          if (
+            otherName !== name &&
+            (otherName.startsWith(`${name}.`) || name.startsWith(`${otherName}.`))
+          )
+            inputError(
+              `project.${name}`,
+              "overlappingProjection",
+              "non-overlapping output paths",
+              "overlap",
+              name,
+              "aggregate",
+            )
+        defineOwn(mapped, name, expression)
+        const optional =
+          copied.isOptional ||
+          resolved.parents.some((parent) => parent.isOptional || parent.isNullable)
+        defineOwn(
+          output,
+          name,
+          new Field(
+            copied.kind,
+            undefined,
+            copied.choices,
+            copied.children,
+            copied.element,
+            optional,
+            copied.isNullable,
+          ),
+        )
+      }
+      return append({ $project: mapped }, Object.freeze(output))
+    },
+    unwind(path: string, options?: unknown) {
+      if (arguments.length > 2)
+        inputError(
+          "arguments",
+          "unsupportedArguments",
+          "one array field reference and optional options",
+          "extra arguments",
+          undefined,
+          "aggregate",
+        )
+      const optionValues = readOptionValues(options, "aggregate", ["preserveNullAndEmptyArrays"])
+      const preserve = optionValues?.preserveNullAndEmptyArrays
+      if (
+        optionValues &&
+        Object.hasOwn(optionValues, "preserveNullAndEmptyArrays") &&
+        typeof preserve !== "boolean"
+      )
+        inputError(
+          "preserveNullAndEmptyArrays",
+          "invalidOption",
+          "boolean",
+          actualKind(preserve),
+          undefined,
+          "aggregate",
+        )
+      if (typeof path !== "string" || !path.startsWith("$") || path.length < 2)
+        inputError(
+          "unwind",
+          "invalidUnwind",
+          "top-level array field reference",
+          actualKind(path),
+          undefined,
+          "aggregate",
+        )
+      const applicationPath = path.slice(1)
+      if (applicationPath.includes("."))
+        inputError(
+          "unwind",
+          "invalidUnwind",
+          "top-level array field reference",
+          "nested field path",
+          applicationPath,
+          "aggregate",
+        )
+      const resolved = resolveFieldPath(
+        fields,
+        applicationPath,
+        "aggregate",
+        "unwind",
+        "string",
+        "invalidUnwind",
+      )
+      if (resolved.field.kind !== "array")
+        return inputError(
+          "unwind",
+          "invalidUnwind",
+          "array field",
+          resolved.field.kind,
+          resolved.storedPath,
+          "aggregate",
+        )
+      const element = resolved.field.element
+      if (!element)
+        return inputError(
+          "unwind",
+          "invalidUnwind",
+          "array field with an element definition",
+          "missing element definition",
+          resolved.storedPath,
+          "aggregate",
+        )
+      if (element.kind === "array")
+        return inputError(
+          "unwind",
+          "invalidUnwind",
+          "array of scalar values or documents",
+          "array of arrays",
+          resolved.storedPath,
+          "aggregate",
+        )
+      const output: Record<string, FieldShape[string]> = {}
+      for (const [name, field] of Object.entries(fields)) {
+        if (name !== applicationPath) {
+          defineOwn(output, name, field)
+          continue
+        }
+        defineOwn(
+          output,
+          name,
+          new Field(
+            element.kind,
+            field.storedName,
+            element.choices,
+            element.children,
+            element.element,
+            preserve === true,
+            element.isNullable || (preserve === true && field.isNullable),
+          ),
+        )
+      }
+      return append(
+        preserve === true
+          ? {
+              $unwind: {
+                path: `$${resolved.storedPath}`,
+                preserveNullAndEmptyArrays: true,
+              },
+            }
+          : { $unwind: `$${resolved.storedPath}` },
+        Object.freeze(output),
+      )
+    },
+  } as unknown as AggregateStageBuilder<FieldShape>
+  builderStates.set(builder, { origin, fields, stages })
+  return builder
+}
+
+const facetStageMethods = new Set<PropertyKey>([
+  "match",
+  "group",
+  "sort",
+  "skip",
+  "limit",
+  "project",
+])
+
+export function createFacetBranch<S extends FieldShape>(
+  fields: S,
+  callback: (branch: FacetStageBuilder<S>) => unknown,
+): readonly Stage[] {
+  const origin = {}
+  const initial = createStageBuilder(fields, Object.freeze([]), origin)
+  const restrict = (builder: AggregateStageBuilder<FieldShape>): FacetStageBuilder<FieldShape> => {
+    const branch = new Proxy(builder, {
+      get(target, key, receiver) {
+        if (!facetStageMethods.has(key)) return undefined
+        const method = Reflect.get(target, key, receiver)
+        if (typeof method !== "function") return undefined
+        return (...args: unknown[]) => restrict(Reflect.apply(method, target, args))
       },
-      async toArray() {
-        const rows: DocumentOf<FieldShape>[] = []
-        for await (const row of consume()) rows.push(row)
-        return rows
-      },
-      [Symbol.asyncIterator]: consume,
-    } as unknown as AggregateQuery<FieldShape>
+    })
+    const state = builderStates.get(builder)
+    if (state) builderStates.set(branch, state)
+    return branch as unknown as FacetStageBuilder<FieldShape>
   }
-  return create(initial, []) as unknown as AggregateQuery<S>
+  const returned = callback(restrict(initial))
+  const state =
+    (typeof returned === "object" && returned !== null) || typeof returned === "function"
+      ? builderStates.get(returned)
+      : undefined
+  if (!state || state.origin !== origin || state.stages.length === 0)
+    throw new TypeError("Facet callback must return a staged descendant of its own branch")
+  return Object.freeze([...state.stages])
+}
+
+export function createAggregate<S extends FieldShape>(
+  initial: S,
+  native: DriverAggregate,
+  options?: { readonly session?: ClientSession },
+): AggregateQuery<S> {
+  const session = validateSessionOptions(options, "aggregate")
+  const origin = {}
+  const executable = (builder: AggregateStageBuilder<FieldShape>): AggregateQuery<FieldShape> => {
+    const state = builderStates.get(builder)!
+    const consume = async function* (): AsyncIterableIterator<DocumentOf<FieldShape>> {
+      const cursor = native.aggregate(state.stages as Document[], {
+        ...(session ? { session } : {}),
+        ...bsonReadOptions,
+      })
+      yield* validatedCursorRows(cursor, (raw) =>
+        validateStoredDocument(state.fields, raw, "aggregate", "result"),
+      )
+    }
+    const query = new Proxy(builder, {
+      get(target, key, receiver) {
+        if (key === "toArray")
+          return async () => {
+            const rows: DocumentOf<FieldShape>[] = []
+            for await (const row of consume()) rows.push(row)
+            return rows
+          }
+        if (key === Symbol.asyncIterator) return consume
+        const method = Reflect.get(target, key, receiver)
+        if (typeof method !== "function") return method
+        return (...args: unknown[]) => executable(Reflect.apply(method, target, args))
+      },
+    })
+    builderStates.set(query, state)
+    return query as unknown as AggregateQuery<FieldShape>
+  }
+  return executable(createStageBuilder(initial, [], origin)) as unknown as AggregateQuery<S>
 }

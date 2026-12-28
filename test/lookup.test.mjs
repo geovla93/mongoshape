@@ -10,6 +10,7 @@ import {
   packConsumer,
 } from "./installed-app.mjs"
 import { verifyEditor } from "./release-editor.mjs"
+import { createAggregate, createFacetBranch } from "../src/collection/aggregate.ts"
 
 let directory, app, api, orders, tarballPath, shopDirectory, shopDatabaseName, shopApp
 
@@ -298,6 +299,45 @@ it("declares the supported versions and shares the application's driver", () => 
   expect(shopApp.metadata.engines.node).toBe("^22.24.0 || ^24.0.0 || ^26.0.0")
   expect(shopApp.metadata.peerDependencies.mongodb).toBe("^7.6.0 || ^8.0.0")
   expect(shopApp.packageDriverPath).toBe(shopApp.appDriverPath)
+})
+
+describe("private facet branch construction", () => {
+  it("maps current fields through a restricted, stage-only branch", () => {
+    const fields = {
+      id: api.objectId("_id"),
+      customer: api.string("customer_name"),
+      total: api.number("gross_total"),
+    }
+    let callbackCalls = 0
+    let finalBranch
+    const stages = createFacetBranch(fields, (branch) => {
+      callbackCalls += 1
+      finalBranch = branch.project({ id: 0, customer: 1, total: 1 }).match({ customer: "c1" })
+      return finalBranch
+    })
+
+    expect(callbackCalls).toBe(1)
+    expect(finalBranch.toArray).toBeUndefined()
+    expect(finalBranch.unwind).toBeUndefined()
+    expect(stages).toStrictEqual([
+      { $project: { _id: 0, customer_name: 1, gross_total: 1 } },
+      { $match: { customer_name: "c1" } },
+    ])
+  })
+
+  it("rejects empty, foreign, parent, promise and lookalike results", () => {
+    const fields = { label: api.string() }
+    const firstBranch = createFacetBranch(fields, (branch) => branch.match({ label: "a" }))
+    const foreign = createAggregate(fields, { aggregate: vi.fn() })
+    const identity = createFacetBranch(fields, (branch) => branch.match({ label: "b" }))
+
+    expect(firstBranch).toHaveLength(1)
+    expect(() => createFacetBranch(fields, (branch) => branch)).toThrow(TypeError)
+    expect(() => createFacetBranch(fields, () => foreign)).toThrow(TypeError)
+    expect(() => createFacetBranch(fields, () => Promise.resolve(identity))).toThrow(TypeError)
+    expect(() => createFacetBranch(fields, () => ({ ...foreign, match() {} }))).toThrow(TypeError)
+    expect(() => createFacetBranch(fields, () => identity)).toThrow(TypeError)
+  })
 })
 
 describe("collection definitions", () => {
@@ -5969,6 +6009,7 @@ describe("installed application on a replica set", () => {
       byStatus.status = "open"
       grouping.total.$sum = "$status"
       const qualifying = totals.match({ total: { $gte: 100 } })
+      expect(aggregate).not.toHaveBeenCalled()
 
       await expect(qualifying.toArray()).resolves.toStrictEqual([{ _id: "c1", total: 110 }])
       await expect(
