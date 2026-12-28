@@ -200,6 +200,9 @@ export async function verifyEditor(consumerDirectory) {
       ["extremaDatePath", ["$placedAt"]],
       ["extremaAmountPath", ["$amount"]],
       ["unwoundElementField", ['"addresses.country"', '"addresses.priority"']],
+      ["pushValue", ["sale"]],
+      ["deleteOneFilter", ["id", "customerId", "shipping", "tags"]],
+      ["deleteManyFilter", ["id", "customerId", "status", "shipping", "tags"]],
     ]
     const completions = []
     for (const [label, expected] of completionCases) {
@@ -219,15 +222,19 @@ export async function verifyEditor(consumerDirectory) {
                 ? ["nested", "aliases", "$in", "$isNull"]
                 : label === "unwoundElementField"
                   ? ["addresses", '"addresses.postal_code"']
-                  : label === "elementCondition"
-                    ? ["$exists", "$isNull", "$in", "$nin"]
-                    : label === "grouped"
-                      ? ["status", "customerId", "amount"]
-                      : label === "renamed"
-                        ? ["_id", "status"]
-                        : label === "inferredQueryRow"
-                          ? ["amount", "status"]
-                          : []
+                  : label === "pushValue"
+                    ? ["open", "paid", "id"]
+                    : label === "deleteOneFilter" || label === "deleteManyFilter"
+                      ? ["customer_id", "postal_code", "insertOne"]
+                      : label === "elementCondition"
+                        ? ["$exists", "$isNull", "$in", "$nin"]
+                        : label === "grouped"
+                          ? ["status", "customerId", "amount"]
+                          : label === "renamed"
+                            ? ["_id", "status"]
+                            : label === "inferredQueryRow"
+                              ? ["amount", "status"]
+                              : []
       for (const name of forbidden)
         assert.ok(
           !names.includes(name),
@@ -259,6 +266,7 @@ export async function verifyEditor(consumerDirectory) {
           "copied address fields",
           "widened filter and group inputs",
           "missing parent condition",
+          "$push value and delete filter suggestions",
         ],
         reviewRecord: ".scratch/mongodb-odm/release-37-editor-review.md",
       },
