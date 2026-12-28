@@ -7062,7 +7062,11 @@ describe("installed application on a replica set", () => {
         { customerId: "c2", total: 65 },
       ])
       expect(
-        await grouped.project({ _id: 0, key: "$_id" }).match({ "key.state": "paid" }).toArray(),
+        await grouped
+          .project({ _id: 0, key: "$_id" })
+          .match({ "key.state": "paid" })
+          .sort({ "key.customer": 1 })
+          .toArray(),
       ).toStrictEqual([
         { key: { customer: "c1", state: "paid" } },
         { key: { customer: "c2", state: "paid" } },
@@ -8293,6 +8297,221 @@ describe("unwind aggregate rows", () => {
     updateSpy.mockRestore()
 
     await native.deleteMany({})
+  })
+
+  it("joins mapped collections on the originating binding and preserves every parent", async () => {
+    const orders = api.collection("lookup_orders", {
+      id: api.objectId("_id"),
+      customerId: api.string("customer_id"),
+    })
+    const customers = api.collection("lookup_customers", {
+      id: api.objectId("_id"),
+      code: api.string("customer_code"),
+      managerId: api.objectId("manager_id"),
+      name: api.string("display_name"),
+    })
+    const schema = { shopOrders: orders, shopCustomers: customers }
+    const bound = api.mongoshape(database, { schema })
+    const secondDatabase = client.db(`mongoshape_lookup_${new api.ObjectId().toHexString()}`)
+    schema.shopCustomers = api.collection("mutated_customers", {
+      id: api.objectId("_id"),
+      code: api.string("wrong_code"),
+      name: api.string(),
+    })
+    const orderIds = Array.from({ length: 3 }, () => new api.ObjectId())
+    const customerIds = Array.from({ length: 3 }, () => new api.ObjectId())
+    await database.collection("lookup_orders").insertMany([
+      { _id: orderIds[0], customer_id: "none" },
+      { _id: orderIds[1], customer_id: "one" },
+      { _id: orderIds[2], customer_id: "many" },
+    ])
+    await database.collection("lookup_customers").insertMany([
+      {
+        _id: customerIds[0],
+        customer_code: "one",
+        manager_id: customerIds[0],
+        display_name: "Ada",
+      },
+      {
+        _id: customerIds[1],
+        customer_code: "many",
+        manager_id: customerIds[0],
+        display_name: "Lin",
+      },
+      {
+        _id: customerIds[2],
+        customer_code: "many",
+        manager_id: customerIds[0],
+        display_name: "Grace",
+      },
+    ])
+    const pipelines = []
+    const nativeAggregate = api.Collection.prototype.aggregate
+    const aggregateSpy = vi
+      .spyOn(api.Collection.prototype, "aggregate")
+      .mockImplementation(function (pipeline, ...args) {
+        pipelines.push({ collection: this.collectionName, pipeline, options: args[0] })
+        return nativeAggregate.call(this, pipeline, ...args)
+      })
+    const session = client.startSession()
+    try {
+      const saved = {
+        from: "shopCustomers",
+        localField: "customerId",
+        foreignField: "code",
+        as: "matches",
+      }
+      const parent = bound.shopOrders.aggregate({ session })
+      const joined = parent.lookup(saved)
+      saved.from = "mutated"
+      saved.localField = "bad"
+      const rows = await joined.toArray()
+      const nativeRows = await nativeAggregate
+        .call(database.collection("lookup_orders"), [
+          {
+            $lookup: {
+              from: "lookup_customers",
+              localField: "customer_id",
+              foreignField: "customer_code",
+              as: "matches",
+            },
+          },
+        ])
+        .toArray()
+      expect(rows).toStrictEqual(
+        nativeRows.map(({ _id, customer_id, matches }) => ({
+          id: _id,
+          customerId: customer_id,
+          matches: matches.map(
+            ({
+              _id: customerId,
+              customer_code: code,
+              manager_id: managerId,
+              display_name: name,
+            }) => ({
+              id: customerId,
+              code,
+              managerId,
+              name,
+            }),
+          ),
+        })),
+      )
+      expect(rows.map(({ matches }) => matches.length)).toStrictEqual([0, 1, 2])
+      expect(rows.map(({ id }) => id)).toStrictEqual(orderIds)
+      expect(rows[1].matches[0].id).toStrictEqual(customerIds[0])
+      expect(pipelines[0]).toStrictEqual({
+        collection: "lookup_orders",
+        pipeline: [
+          {
+            $lookup: {
+              from: "lookup_customers",
+              localField: "customer_id",
+              foreignField: "customer_code",
+              as: "matches",
+            },
+          },
+        ],
+        options: expect.objectContaining({ session }),
+      })
+      expect(pipelines).toHaveLength(1)
+      expect(await parent.toArray()).toHaveLength(3)
+      expect(pipelines).toHaveLength(2)
+      const self = await bound.shopCustomers
+        .aggregate()
+        .lookup({
+          from: "shopCustomers",
+          localField: "id",
+          foreignField: "managerId",
+          as: "reports",
+        })
+        .toArray()
+      expect(self).toHaveLength(3)
+      expect(self.every(({ reports }) => Array.isArray(reports))).toBe(true)
+      await secondDatabase.collection("lookup_orders").insertOne({
+        _id: new api.ObjectId(),
+        customer_id: "one",
+      })
+      await secondDatabase.collection("lookup_customers").insertOne({
+        _id: new api.ObjectId(),
+        customer_code: "one",
+        manager_id: customerIds[0],
+        display_name: "Other database",
+      })
+      const secondBinding = api.mongoshape(secondDatabase, {
+        schema: { shopOrders: orders, shopCustomers: customers },
+      })
+      expect(
+        (
+          await secondBinding.shopOrders
+            .aggregate()
+            .lookup({
+              from: "shopCustomers",
+              localField: "customerId",
+              foreignField: "code",
+              as: "matches",
+            })
+            .toArray()
+        )[0].matches.map(({ name }) => name),
+      ).toStrictEqual(["Other database"])
+      expect(() =>
+        bound.shopOrders.aggregate().lookup({
+          from: "shopCustomers",
+          localField: "customer_id",
+          foreignField: "code",
+          as: "matches",
+        }),
+      ).toThrow(api.MongoShapeValidationError)
+      expect(() =>
+        bound.shopOrders.aggregate().lookup({
+          from: "lookup_customers",
+          localField: "customerId",
+          foreignField: "code",
+          as: "matches",
+        }),
+      ).toThrow(api.MongoShapeValidationError)
+      expect(() =>
+        bound.shopOrders.aggregate().lookup({
+          from: "shopCustomers",
+          localField: "customerId",
+          foreignField: "customer_code",
+          as: "matches",
+        }),
+      ).toThrow(api.MongoShapeValidationError)
+      expect(() =>
+        bound.shopOrders.aggregate().lookup({
+          from: "shopCustomers",
+          localField: "customerId",
+          foreignField: "code",
+          as: "matches",
+          extra: true,
+        }),
+      ).toThrow(api.MongoShapeValidationError)
+      const symbolOption = {
+        from: "shopCustomers",
+        localField: "customerId",
+        foreignField: "code",
+        as: "matches",
+      }
+      Object.defineProperty(symbolOption, Symbol("extra"), { value: true })
+      expect(() => bound.shopOrders.aggregate().lookup(symbolOption)).toThrow(
+        api.MongoShapeValidationError,
+      )
+      expect(() =>
+        bound.shopOrders.aggregate().lookup({
+          from: "shopCustomers",
+          localField: "customerId",
+          foreignField: "code",
+          as: "customer_id",
+        }),
+      ).toThrow(api.MongoShapeValidationError)
+    } finally {
+      aggregateSpy.mockRestore()
+      await session.endSession()
+      await database.collection("lookup_orders").deleteMany({})
+      await database.collection("lookup_customers").deleteMany({})
+      await secondDatabase.dropDatabase()
+    }
   })
 })
 

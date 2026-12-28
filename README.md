@@ -60,6 +60,7 @@ import { MongoClient, ObjectId } from "mongodb"
 import {
   collection,
   type InferCollectionInput,
+  type InferCollectionSelect,
   type InferQueryRow,
   mongoshape,
   number,
@@ -83,12 +84,17 @@ const orders = collection("orders", {
     country: string(),
   }).nullable().optional(),
 })
+const customers = collection("customers", {
+  id: objectId("_id"),
+  code: string("customer_code"),
+  displayName: string("display_name"),
+})
 const client = new MongoClient(uri)
 await client.connect()
 
 try {
   const nativeDb = client.db("shop")
-  const db = mongoshape(nativeDb, { schema: { shopOrders: orders } })
+  const db = mongoshape(nativeDb, { schema: { shopOrders: orders, shopCustomers: customers } })
   const orderId = new ObjectId()
   await nativeDb.collection("orders").insertOne({
     _id: orderId,
@@ -229,6 +235,23 @@ const rows = await qualifying.toArray() // { _id: string, total: number }[]
 ```
 
 The saved pipeline is lazy. Each `toArray()` call or `for await` loop runs it with a fresh cursor, forwards its session and validates only the final rows before exposing them. Breaking from async iteration closes the cursor. Stage arguments are checked synchronously and captured when each method is called. A numeric `$sum` ignores missing, null and nonnumeric stored values, so a valid returned total does not prove that every source amount was valid.
+
+## Join matching collections
+
+Use `lookup` to add every matching full document from another collection in the same database binding. The left field comes from the current query row; the right field comes from the selected collection definition. Both fields must be required non-nullable strings or ObjectIds of the same kind.
+
+```ts
+const enrichedOrders = db.shopOrders.aggregate({ session }).lookup({
+  from: "shopCustomers",
+  localField: "customerId",
+  foreignField: "code",
+  as: "matches",
+})
+type EnrichedOrder = InferQueryRow<typeof enrichedOrders>
+// matches: InferCollectionSelect<typeof customers>[]
+```
+
+The stage uses application names in the call and maps them to stored names in one `$lookup` stage. A row with no matches keeps an empty `matches` array, while multiple matches stay separate and MongoDB does not promise their order. The query keeps its parent cursor and session and performs no secondary reads. Index the foreign key in MongoDB when the collection size and query pattern call for it; MongoShape does not create that index. MongoDB can match missing keys in malformed stored data, and final-row validation checks the returned rows when they are consumed.
 
 Use `sort` for one to 32 distinct current scalar paths, with each direction set to `1` or `-1`. `skip` accepts a nonnegative safe integer and `limit` a positive safe integer. Paging works with or without a sort. Supply a unique tie-breaker for predictable pages. Each stage returns a new pipeline branch. The same saved totals can feed both reports.
 

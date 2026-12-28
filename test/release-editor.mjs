@@ -215,6 +215,9 @@ export async function verifyEditor(consumerDirectory) {
       ["pushValue", ["sale"]],
       ["deleteOneFilter", ["id", "customerId", "shipping", "tags"]],
       ["deleteManyFilter", ["id", "customerId", "status", "shipping", "tags"]],
+      ["lookupSchema", ["shopCustomers"]],
+      ["lookupLocal", ["customerId"]],
+      ["lookupForeign", ["code"]],
     ]
     const completions = []
     for (const [label, expected] of completionCases) {
@@ -250,7 +253,13 @@ export async function verifyEditor(consumerDirectory) {
                                 ? ["_id", "status", "amount"]
                                 : label === "inferredQueryRow"
                                   ? ["amount", "status"]
-                                  : []
+                                  : label === "lookupSchema"
+                                    ? ["orders", "customers"]
+                                    : label === "lookupLocal"
+                                      ? ["id", "code", "displayName", "customer_id"]
+                                      : label === "lookupForeign"
+                                        ? ["id", "customerId", "customer_id", "displayName"]
+                                        : []
       for (const name of forbidden)
         assert.ok(
           !names.includes(name),
@@ -283,6 +292,7 @@ export async function verifyEditor(consumerDirectory) {
           "widened filter and group inputs",
           "missing parent condition",
           "$push value and delete filter suggestions",
+          "binding scoped lookup schema and field suggestions",
         ],
         reviewRecord: ".scratch/mongodb-odm/release-37-editor-review.md",
       },
