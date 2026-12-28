@@ -34,3 +34,4 @@ The public facet callback integration and its installed-consumer usage remain in
 
 - 2026-12-28: Claimed on `expansion/branch`, based on `integration/expansion` at `4f8e915c501b9d16a86971c89c8169242071cb73`. Expansion issue 04 is resolved in the base.
 - 2026-12-28: Resolved after the builder split, internal callback identity/restriction checks and full package verification passed. No public package-root test export was added.
+- 2026-12-28: Claimed a post-review correction on `expansion/review` at `c77ee37`. Facet callback return types now require a staged branch, including every return alternative, and reject identity, promise, scalar, and broad alias-map forms. The runtime restricted proxy also masks forbidden methods through `in`, own-key enumeration, and property descriptors; allowed method descriptors return restricted wrappers. Added public consumer and descriptor-boundary controls. `pnpm check`, `pnpm build`, and all 226 package tests passed.

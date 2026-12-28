@@ -9567,6 +9567,57 @@ it("offers current pipeline fields and stage-only methods inside facet callbacks
   )
 }, 120_000)
 
+it("keeps lookup top-level and facet restrictions intact through property descriptors", async () => {
+  const local = api.collection("lookup_top_level_local", {
+    id: api.objectId("_id"),
+    details: api.object({ code: api.string() }),
+  })
+  const foreign = api.collection("lookup_top_level_foreign", {
+    id: api.objectId("_id"),
+    details: api.object({ code: api.string() }),
+  })
+  const client = new api.MongoClient("mongodb://127.0.0.1:27017")
+  const bound = api.mongoshape(client.db(), { schema: { local, foreign } }).local
+  expect(() =>
+    bound.aggregate().lookup({
+      from: "foreign",
+      localField: "details.code",
+      foreignField: "details.code",
+      as: "matches",
+    }),
+  ).toThrow(api.MongoShapeValidationError)
+  expect(() =>
+    bound.aggregate().lookup({
+      from: "foreign",
+      localField: "_id.component",
+      foreignField: "details.code",
+      as: "matches",
+    }),
+  ).toThrow(api.MongoShapeValidationError)
+  expect(() =>
+    bound.aggregate().lookup({
+      from: "foreign",
+      localField: "id",
+      foreignField: "details.code",
+      as: "matches",
+    }),
+  ).toThrow(api.MongoShapeValidationError)
+
+  const report = bound.aggregate().facet({
+    rows: (branch) => {
+      expect(Object.getOwnPropertyDescriptor(branch, "facet")).toBeUndefined()
+      expect(Object.getOwnPropertyDescriptor(branch, "toArray")).toBeUndefined()
+      expect(Reflect.ownKeys(branch)).not.toContain("facet")
+      expect(Object.getOwnPropertyDescriptors(branch)).not.toHaveProperty("facet")
+      const limit = Object.getOwnPropertyDescriptor(branch, "limit")?.value
+      expect(typeof limit).toBe("function")
+      return limit(1)
+    },
+  })
+  expect(report).toBeDefined()
+  await client.close()
+})
+
 it("offers only application field names for read options and distinct paths", () => {
   const consumerRequire = createRequire(join(shopApp.consumerDirectory, "package.json"))
   const ts = consumerRequire("typescript")

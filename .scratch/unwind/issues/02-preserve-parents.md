@@ -40,3 +40,4 @@ Verification on 2026-12-28 with Node 26.15.1, pnpm 12.10.1 and the isolated Mong
 
 - 2026-12-28: Implemented preservation as an option on the existing typed unwind stage. Verified parity against native MongoDB output and recorded inferred row shapes independently through `InferQueryRow`.
 - 2026-12-28: Merged integration tip `128a012`; reran check, build and the complete 216-test suite successfully.
+- 2026-12-28: Claimed a post-review correction on `expansion/review` at `c77ee37`. Exact unwind options now reject a union if any member contains an extra key, and unwind distributes its row transition per complete alternative so unrelated fields stay correlated. Added invalid saved-options-union and independent expected row-union controls. `pnpm check`, `pnpm build`, and all 226 package tests passed.

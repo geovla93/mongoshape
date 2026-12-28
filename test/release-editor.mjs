@@ -262,9 +262,21 @@ export async function verifyEditor(consumerDirectory) {
                                   : label === "lookupSchema"
                                     ? ["orders", "customers"]
                                     : label === "lookupLocal"
-                                      ? ["id", "code", "displayName", "customer_id"]
+                                      ? [
+                                          "id",
+                                          "code",
+                                          "displayName",
+                                          '"profile.label"',
+                                          "customer_id",
+                                        ]
                                       : label === "lookupForeign"
-                                        ? ["id", "customerId", "customer_id", "displayName"]
+                                        ? [
+                                            "id",
+                                            "customerId",
+                                            "customer_id",
+                                            "displayName",
+                                            '"profile.label"',
+                                          ]
                                         : label === "reshapedLookupSchema"
                                           ? ["orders", "customers"]
                                           : label === "reshapedLookupLocal"
@@ -276,7 +288,13 @@ export async function verifyEditor(consumerDirectory) {
                                                 "customer_id",
                                               ]
                                             : label === "reshapedLookupForeign"
-                                              ? ["id", "customerId", "customer_id", "displayName"]
+                                              ? [
+                                                  "id",
+                                                  "customerId",
+                                                  "customer_id",
+                                                  "displayName",
+                                                  '"profile.label"',
+                                                ]
                                               : label === "reshapedLookupRow"
                                                 ? ["customerId", "status", "displayName"]
                                                 : label === "reshapedLookupElement"

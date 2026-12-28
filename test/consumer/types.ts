@@ -288,6 +288,19 @@ const conditionalFacetExact: Equal<
   { rows: ({ customerId: string } | { total: number })[] }
 > = true
 void conditionalFacetExact
+// @ts-expect-error Facet callbacks must return a staged branch, not the identity branch.
+void paidTotals.facet({ rows: (branch) => branch })
+// @ts-expect-error An executable parent query is not a staged descendant of the facet callback.
+void paidTotals.facet({ rows: () => paidTotals })
+// @ts-expect-error Facet callbacks must return a synchronous staged branch.
+void paidTotals.facet({ rows: (branch) => Promise.resolve(branch.limit(1)) })
+// @ts-expect-error Facet callbacks must return a staged branch, not a scalar.
+void paidTotals.facet({ rows: () => 1 })
+// @ts-expect-error Every possible facet callback result must be a staged branch.
+void paidTotals.facet({ rows: (branch) => (Math.random() > 0.5 ? branch.limit(1) : 1) })
+declare const broadFacetMap: Record<string, (...args: never[]) => unknown>
+// @ts-expect-error A broad alias map cannot prove nonempty literal facet aliases and branch rows.
+void paidTotals.facet(broadFacetMap)
 const projectedFacet = paidReport.project({ leaders: 1 })
 const projectedFacetExact: Equal<
   InferQueryRow<typeof projectedFacet>,
@@ -1360,6 +1373,23 @@ const unwoundTagHelperRowExact: Equal<
   InferQueryRow<typeof unwoundTags>,
   { id: ObjectId; tags: "sale" | "vip" | null }
 > = true
+const unwoundProjectionAlternatives =
+  Math.random() > 0.5 ? ({ id: 1, tags: 1 } as const) : ({ other: "$id", tags: 1 } as const)
+const unwoundRowAlternativesResult = membershipFilterBound
+  .aggregate()
+  .project(unwoundProjectionAlternatives)
+  .unwind("$tags")
+const unwoundRowAlternativesExact: Equal<
+  InferQueryRow<typeof unwoundRowAlternativesResult>,
+  | { id: ObjectId; tags: "sale" | "vip" | null }
+  | { id: ObjectId; other: ObjectId; tags: "sale" | "vip" | null }
+> = true
+const unwoundAlternativesExpected: InferQueryRow<typeof unwoundRowAlternativesResult> =
+  null as unknown as
+    | { id: ObjectId; tags: "sale" | "vip" | null }
+    | { id: ObjectId; other: ObjectId; tags: "sale" | "vip" | null }
+void unwoundAlternativesExpected
+void unwoundRowAlternativesExact
 void unwoundTagRowExact
 void unwoundTagHelperRowExact
 const preservedTags = membershipFilterBound.aggregate().unwind("$tags", {
@@ -1394,6 +1424,11 @@ const invalidUnwindOptions = membershipFilterBound
   .aggregate()
   // @ts-expect-error Unwind options reject extra keys.
   .unwind("$tags", { preserveNullAndEmptyArrays: true, extra: true })
+declare const invalidUnwindOptionAlternative:
+  | { readonly preserveNullAndEmptyArrays: true }
+  | { readonly preserveNullAndEmptyArrays: false; readonly extra: true }
+// @ts-expect-error Every alternative in a saved options union must be exact.
+void membershipFilterBound.aggregate().unwind("$tags", invalidUnwindOptionAlternative)
 void preservedTagRowExact
 void defaultTagRowExact
 void maybePreservedTagRowExact

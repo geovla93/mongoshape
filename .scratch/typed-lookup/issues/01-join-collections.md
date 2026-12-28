@@ -42,3 +42,4 @@ The fixture script is `/private/tmp/mongoshape-expansion-bench/run-lookup.mjs`; 
 
 - 2026-12-28: Claimed on `expansion/lookup`, based on `integration/expansion` at `4f8e915`.
 - 2026-12-28: Merged integration tip `7568302`, preserved its facet stage factoring and kept lookup outside the restricted facet builder. Resolved after the checks and evidence above passed.
+- 2026-12-28: Claimed a post-review correction on `expansion/review` at `c77ee37`. Restricted both lookup operands to top-level application fields in the public types and JavaScript construction path. Lookup type pairs are now partitioned by scalar kind and require each current-row alternative to support the selected pair; output alias checks inspect every row alternative. Added required nested-path, stored `_id.component`, and one-alternative alias-collision controls. `pnpm check`, `pnpm build`, and all 226 package tests passed.
