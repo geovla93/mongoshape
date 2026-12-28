@@ -1,0 +1,2260 @@
+{
+  "artifact": {
+    "name": "mongoshape.tgz",
+    "sha256": "c2eaacc88dfb2196fa9ef6cf7cfba95e915b7b4eba1f040ec5c3bc289a69702a"
+  },
+  "matrixSpec": {
+    "compilers": [
+      "5.9.3",
+      "6.0.3",
+      "7.0.2",
+      "7.1.2"
+    ],
+    "drivers": [
+      "7.10.1",
+      "8.0.0"
+    ],
+    "minimumDrivers": [
+      "7.6.0",
+      "8.0.0"
+    ],
+    "modules": [
+      "nodenext",
+      "bundler"
+    ],
+    "latestNode": {
+      "22": "22.24.0",
+      "24": "24.24.0",
+      "26": "26.15.1"
+    },
+    "latestServer": {
+      "8_0": "8.0.40",
+      "8_3": "8.3.18",
+      "9_0": "9.0.9"
+    },
+    "nodeTypes": {
+      "22": "22.20.8",
+      "24": "24.19.5",
+      "26": "26.6.12"
+    }
+  },
+  "scope": [
+    "--all"
+  ],
+  "startedAt": "2026-12-28T13:50:32.873Z",
+  "rows": [
+    {
+      "suite": "consumer",
+      "node": "26.15.1",
+      "typescript": "5.9.3",
+      "module": "nodenext",
+      "driver": "7.10.1",
+      "server": "8.0.40",
+      "replicaSet": "rs01280",
+      "status": "passed",
+      "command": [
+        "node",
+        "node_modules/vitest/vitest.mjs",
+        "run",
+        "-t",
+        "runs the compiled paid-order example in both installed applications"
+      ],
+      "execution": [
+        " Test Files  1 passed | 1 skipped (2)",
+        "      Tests  1 passed | 207 skipped (208)",
+        "   Duration  11.24s (tests 99%, import 1%)"
+      ],
+      "versions": {
+        "node": "26.15.1",
+        "typescript": "5.9.3",
+        "nodeTypes": "26.6.12",
+        "module": "nodenext",
+        "packageVersion": "0.1.0",
+        "peerRange": "^7.6.0 || ^8.0.0",
+        "engineRange": "^22.24.0 || ^24.0.0 || ^26.0.0",
+        "freshDriver": "7.10.1",
+        "shopDriverBefore": "7.10.1",
+        "shopDriverAfter": "7.10.1",
+        "editor": {
+          "elapsedMs": 1042,
+          "diagnostics": 9,
+          "completionContexts": [
+            "inline",
+            "inlinePipeline",
+            "returnedPipeline",
+            "grouped",
+            "renamed",
+            "copied",
+            "arrayField",
+            "arrayOperators",
+            "arrayChoice",
+            "elementOperator",
+            "elementField",
+            "elementFieldWithContainers",
+            "elementCondition",
+            "elementChoice"
+          ],
+          "manualReview": ".scratch/mongodb-odm/release-37-editor-review.md"
+        }
+      },
+      "nodeLine": "26",
+      "attempts": [
+        {
+          "status": "passed",
+          "at": "2026-12-28T13:50:44.425Z"
+        }
+      ]
+    },
+    {
+      "suite": "consumer",
+      "node": "26.15.1",
+      "typescript": "5.9.3",
+      "module": "nodenext",
+      "driver": "8.0.0",
+      "server": "8.0.40",
+      "replicaSet": "rs01280",
+      "status": "passed",
+      "command": [
+        "node",
+        "node_modules/vitest/vitest.mjs",
+        "run",
+        "-t",
+        "runs the compiled paid-order example in both installed applications"
+      ],
+      "execution": [
+        " Test Files  1 passed | 1 skipped (2)",
+        "      Tests  1 passed | 207 skipped (208)",
+        "   Duration  11.05s (tests 99%, import 1%)"
+      ],
+      "versions": {
+        "node": "26.15.1",
+        "typescript": "5.9.3",
+        "nodeTypes": "26.6.12",
+        "module": "nodenext",
+        "packageVersion": "0.1.0",
+        "peerRange": "^7.6.0 || ^8.0.0",
+        "engineRange": "^22.24.0 || ^24.0.0 || ^26.0.0",
+        "freshDriver": "8.0.0",
+        "shopDriverBefore": "8.0.0",
+        "shopDriverAfter": "8.0.0",
+        "editor": {
+          "elapsedMs": 1050,
+          "diagnostics": 9,
+          "completionContexts": [
+            "inline",
+            "inlinePipeline",
+            "returnedPipeline",
+            "grouped",
+            "renamed",
+            "copied",
+            "arrayField",
+            "arrayOperators",
+            "arrayChoice",
+            "elementOperator",
+            "elementField",
+            "elementFieldWithContainers",
+            "elementCondition",
+            "elementChoice"
+          ],
+          "manualReview": ".scratch/mongodb-odm/release-37-editor-review.md"
+        }
+      },
+      "nodeLine": "26",
+      "attempts": [
+        {
+          "status": "passed",
+          "at": "2026-12-28T13:50:55.729Z"
+        }
+      ]
+    },
+    {
+      "suite": "consumer",
+      "node": "26.15.1",
+      "typescript": "5.9.3",
+      "module": "bundler",
+      "driver": "7.10.1",
+      "server": "8.0.40",
+      "replicaSet": "rs01280",
+      "status": "passed",
+      "command": [
+        "node",
+        "node_modules/vitest/vitest.mjs",
+        "run",
+        "-t",
+        "runs the compiled paid-order example in both installed applications"
+      ],
+      "execution": [
+        " Test Files  1 passed | 1 skipped (2)",
+        "      Tests  1 passed | 207 skipped (208)",
+        "   Duration  11.17s (tests 99%, import 1%)"
+      ],
+      "versions": {
+        "node": "26.15.1",
+        "typescript": "5.9.3",
+        "nodeTypes": "26.6.12",
+        "module": "bundler",
+        "packageVersion": "0.1.0",
+        "peerRange": "^7.6.0 || ^8.0.0",
+        "engineRange": "^22.24.0 || ^24.0.0 || ^26.0.0",
+        "freshDriver": "7.10.1",
+        "shopDriverBefore": "7.10.1",
+        "shopDriverAfter": "7.10.1",
+        "editor": {
+          "elapsedMs": 1014,
+          "diagnostics": 9,
+          "completionContexts": [
+            "inline",
+            "inlinePipeline",
+            "returnedPipeline",
+            "grouped",
+            "renamed",
+            "copied",
+            "arrayField",
+            "arrayOperators",
+            "arrayChoice",
+            "elementOperator",
+            "elementField",
+            "elementFieldWithContainers",
+            "elementCondition",
+            "elementChoice"
+          ],
+          "manualReview": ".scratch/mongodb-odm/release-37-editor-review.md"
+        }
+      },
+      "nodeLine": "26",
+      "attempts": [
+        {
+          "status": "passed",
+          "at": "2026-12-28T13:51:07.146Z"
+        }
+      ]
+    },
+    {
+      "suite": "consumer",
+      "node": "26.15.1",
+      "typescript": "5.9.3",
+      "module": "bundler",
+      "driver": "8.0.0",
+      "server": "8.0.40",
+      "replicaSet": "rs01280",
+      "status": "passed",
+      "command": [
+        "node",
+        "node_modules/vitest/vitest.mjs",
+        "run",
+        "-t",
+        "runs the compiled paid-order example in both installed applications"
+      ],
+      "execution": [
+        " Test Files  1 passed | 1 skipped (2)",
+        "      Tests  1 passed | 207 skipped (208)",
+        "   Duration  10.93s (tests 99%, import 1%)"
+      ],
+      "versions": {
+        "node": "26.15.1",
+        "typescript": "5.9.3",
+        "nodeTypes": "26.6.12",
+        "module": "bundler",
+        "packageVersion": "0.1.0",
+        "peerRange": "^7.6.0 || ^8.0.0",
+        "engineRange": "^22.24.0 || ^24.0.0 || ^26.0.0",
+        "freshDriver": "8.0.0",
+        "shopDriverBefore": "8.0.0",
+        "shopDriverAfter": "8.0.0",
+        "editor": {
+          "elapsedMs": 1022,
+          "diagnostics": 9,
+          "completionContexts": [
+            "inline",
+            "inlinePipeline",
+            "returnedPipeline",
+            "grouped",
+            "renamed",
+            "copied",
+            "arrayField",
+            "arrayOperators",
+            "arrayChoice",
+            "elementOperator",
+            "elementField",
+            "elementFieldWithContainers",
+            "elementCondition",
+            "elementChoice"
+          ],
+          "manualReview": ".scratch/mongodb-odm/release-37-editor-review.md"
+        }
+      },
+      "nodeLine": "26",
+      "attempts": [
+        {
+          "status": "passed",
+          "at": "2026-12-28T13:51:18.325Z"
+        }
+      ]
+    },
+    {
+      "suite": "consumer",
+      "node": "26.15.1",
+      "typescript": "6.0.3",
+      "module": "nodenext",
+      "driver": "7.10.1",
+      "server": "8.0.40",
+      "replicaSet": "rs01280",
+      "status": "passed",
+      "command": [
+        "node",
+        "node_modules/vitest/vitest.mjs",
+        "run",
+        "-t",
+        "runs the compiled paid-order example in both installed applications"
+      ],
+      "execution": [
+        " Test Files  1 passed | 1 skipped (2)",
+        "      Tests  1 passed | 207 skipped (208)",
+        "   Duration  11.52s (tests 99%, import 1%)"
+      ],
+      "versions": {
+        "node": "26.15.1",
+        "typescript": "6.0.3",
+        "nodeTypes": "26.6.12",
+        "module": "nodenext",
+        "packageVersion": "0.1.0",
+        "peerRange": "^7.6.0 || ^8.0.0",
+        "engineRange": "^22.24.0 || ^24.0.0 || ^26.0.0",
+        "freshDriver": "7.10.1",
+        "shopDriverBefore": "7.10.1",
+        "shopDriverAfter": "7.10.1",
+        "editor": {
+          "elapsedMs": 1007,
+          "diagnostics": 9,
+          "completionContexts": [
+            "inline",
+            "inlinePipeline",
+            "returnedPipeline",
+            "grouped",
+            "renamed",
+            "copied",
+            "arrayField",
+            "arrayOperators",
+            "arrayChoice",
+            "elementOperator",
+            "elementField",
+            "elementFieldWithContainers",
+            "elementCondition",
+            "elementChoice"
+          ],
+          "manualReview": ".scratch/mongodb-odm/release-37-editor-review.md"
+        }
+      },
+      "nodeLine": "26",
+      "attempts": [
+        {
+          "status": "passed",
+          "at": "2026-12-28T13:51:30.096Z"
+        }
+      ]
+    },
+    {
+      "suite": "consumer",
+      "node": "26.15.1",
+      "typescript": "6.0.3",
+      "module": "nodenext",
+      "driver": "8.0.0",
+      "server": "8.0.40",
+      "replicaSet": "rs01280",
+      "status": "passed",
+      "command": [
+        "node",
+        "node_modules/vitest/vitest.mjs",
+        "run",
+        "-t",
+        "runs the compiled paid-order example in both installed applications"
+      ],
+      "execution": [
+        " Test Files  1 passed | 1 skipped (2)",
+        "      Tests  1 passed | 207 skipped (208)",
+        "   Duration  11.05s (tests 99%, import 1%)"
+      ],
+      "versions": {
+        "node": "26.15.1",
+        "typescript": "6.0.3",
+        "nodeTypes": "26.6.12",
+        "module": "nodenext",
+        "packageVersion": "0.1.0",
+        "peerRange": "^7.6.0 || ^8.0.0",
+        "engineRange": "^22.24.0 || ^24.0.0 || ^26.0.0",
+        "freshDriver": "8.0.0",
+        "shopDriverBefore": "8.0.0",
+        "shopDriverAfter": "8.0.0",
+        "editor": {
+          "elapsedMs": 996,
+          "diagnostics": 9,
+          "completionContexts": [
+            "inline",
+            "inlinePipeline",
+            "returnedPipeline",
+            "grouped",
+            "renamed",
+            "copied",
+            "arrayField",
+            "arrayOperators",
+            "arrayChoice",
+            "elementOperator",
+            "elementField",
+            "elementFieldWithContainers",
+            "elementCondition",
+            "elementChoice"
+          ],
+          "manualReview": ".scratch/mongodb-odm/release-37-editor-review.md"
+        }
+      },
+      "nodeLine": "26",
+      "attempts": [
+        {
+          "status": "passed",
+          "at": "2026-12-28T13:51:41.393Z"
+        }
+      ]
+    },
+    {
+      "suite": "consumer",
+      "node": "26.15.1",
+      "typescript": "6.0.3",
+      "module": "bundler",
+      "driver": "7.10.1",
+      "server": "8.0.40",
+      "replicaSet": "rs01280",
+      "status": "passed",
+      "command": [
+        "node",
+        "node_modules/vitest/vitest.mjs",
+        "run",
+        "-t",
+        "runs the compiled paid-order example in both installed applications"
+      ],
+      "execution": [
+        " Test Files  1 passed | 1 skipped (2)",
+        "      Tests  1 passed | 207 skipped (208)",
+        "   Duration  11.53s (tests 99%, import 1%)"
+      ],
+      "versions": {
+        "node": "26.15.1",
+        "typescript": "6.0.3",
+        "nodeTypes": "26.6.12",
+        "module": "bundler",
+        "packageVersion": "0.1.0",
+        "peerRange": "^7.6.0 || ^8.0.0",
+        "engineRange": "^22.24.0 || ^24.0.0 || ^26.0.0",
+        "freshDriver": "7.10.1",
+        "shopDriverBefore": "7.10.1",
+        "shopDriverAfter": "7.10.1",
+        "editor": {
+          "elapsedMs": 1026,
+          "diagnostics": 9,
+          "completionContexts": [
+            "inline",
+            "inlinePipeline",
+            "returnedPipeline",
+            "grouped",
+            "renamed",
+            "copied",
+            "arrayField",
+            "arrayOperators",
+            "arrayChoice",
+            "elementOperator",
+            "elementField",
+            "elementFieldWithContainers",
+            "elementCondition",
+            "elementChoice"
+          ],
+          "manualReview": ".scratch/mongodb-odm/release-37-editor-review.md"
+        }
+      },
+      "nodeLine": "26",
+      "attempts": [
+        {
+          "status": "passed",
+          "at": "2026-12-28T13:51:53.173Z"
+        }
+      ]
+    },
+    {
+      "suite": "consumer",
+      "node": "26.15.1",
+      "typescript": "6.0.3",
+      "module": "bundler",
+      "driver": "8.0.0",
+      "server": "8.0.40",
+      "replicaSet": "rs01280",
+      "status": "passed",
+      "command": [
+        "node",
+        "node_modules/vitest/vitest.mjs",
+        "run",
+        "-t",
+        "runs the compiled paid-order example in both installed applications"
+      ],
+      "execution": [
+        " Test Files  1 passed | 1 skipped (2)",
+        "      Tests  1 passed | 207 skipped (208)",
+        "   Duration  11.01s (tests 99%, import 1%)"
+      ],
+      "versions": {
+        "node": "26.15.1",
+        "typescript": "6.0.3",
+        "nodeTypes": "26.6.12",
+        "module": "bundler",
+        "packageVersion": "0.1.0",
+        "peerRange": "^7.6.0 || ^8.0.0",
+        "engineRange": "^22.24.0 || ^24.0.0 || ^26.0.0",
+        "freshDriver": "8.0.0",
+        "shopDriverBefore": "8.0.0",
+        "shopDriverAfter": "8.0.0",
+        "editor": {
+          "elapsedMs": 1021,
+          "diagnostics": 9,
+          "completionContexts": [
+            "inline",
+            "inlinePipeline",
+            "returnedPipeline",
+            "grouped",
+            "renamed",
+            "copied",
+            "arrayField",
+            "arrayOperators",
+            "arrayChoice",
+            "elementOperator",
+            "elementField",
+            "elementFieldWithContainers",
+            "elementCondition",
+            "elementChoice"
+          ],
+          "manualReview": ".scratch/mongodb-odm/release-37-editor-review.md"
+        }
+      },
+      "nodeLine": "26",
+      "attempts": [
+        {
+          "status": "passed",
+          "at": "2026-12-28T13:52:04.434Z"
+        }
+      ]
+    },
+    {
+      "suite": "consumer",
+      "node": "26.15.1",
+      "typescript": "7.0.2",
+      "module": "nodenext",
+      "driver": "7.10.1",
+      "server": "8.0.40",
+      "replicaSet": "rs01280",
+      "status": "passed",
+      "command": [
+        "node",
+        "node_modules/vitest/vitest.mjs",
+        "run",
+        "-t",
+        "runs the compiled paid-order example in both installed applications"
+      ],
+      "execution": [
+        " Test Files  1 passed | 1 skipped (2)",
+        "      Tests  1 passed | 207 skipped (208)",
+        "   Duration  5.23s (tests 98%, import 1%)"
+      ],
+      "versions": {
+        "node": "26.15.1",
+        "typescript": "7.0.2",
+        "nodeTypes": "26.6.12",
+        "module": "nodenext",
+        "packageVersion": "0.1.0",
+        "peerRange": "^7.6.0 || ^8.0.0",
+        "engineRange": "^22.24.0 || ^24.0.0 || ^26.0.0",
+        "freshDriver": "7.10.1",
+        "shopDriverBefore": "7.10.1",
+        "shopDriverAfter": "7.10.1",
+        "editor": {
+          "elapsedMs": 396,
+          "diagnostics": 9,
+          "completionContexts": [
+            "inline",
+            "inlinePipeline",
+            "returnedPipeline",
+            "grouped",
+            "renamed",
+            "copied",
+            "arrayField",
+            "arrayOperators",
+            "arrayChoice",
+            "elementOperator",
+            "elementField",
+            "elementFieldWithContainers",
+            "elementCondition",
+            "elementChoice"
+          ],
+          "manualReview": ".scratch/mongodb-odm/release-37-editor-review.md"
+        }
+      },
+      "nodeLine": "26",
+      "attempts": [
+        {
+          "status": "passed",
+          "at": "2026-12-28T13:52:09.907Z"
+        }
+      ]
+    },
+    {
+      "suite": "consumer",
+      "node": "26.15.1",
+      "typescript": "7.0.2",
+      "module": "nodenext",
+      "driver": "8.0.0",
+      "server": "8.0.40",
+      "replicaSet": "rs01280",
+      "status": "passed",
+      "command": [
+        "node",
+        "node_modules/vitest/vitest.mjs",
+        "run",
+        "-t",
+        "runs the compiled paid-order example in both installed applications"
+      ],
+      "execution": [
+        " Test Files  1 passed | 1 skipped (2)",
+        "      Tests  1 passed | 207 skipped (208)",
+        "   Duration  5.47s (tests 98%, import 1%)"
+      ],
+      "versions": {
+        "node": "26.15.1",
+        "typescript": "7.0.2",
+        "nodeTypes": "26.6.12",
+        "module": "nodenext",
+        "packageVersion": "0.1.0",
+        "peerRange": "^7.6.0 || ^8.0.0",
+        "engineRange": "^22.24.0 || ^24.0.0 || ^26.0.0",
+        "freshDriver": "8.0.0",
+        "shopDriverBefore": "8.0.0",
+        "shopDriverAfter": "8.0.0",
+        "editor": {
+          "elapsedMs": 399,
+          "diagnostics": 9,
+          "completionContexts": [
+            "inline",
+            "inlinePipeline",
+            "returnedPipeline",
+            "grouped",
+            "renamed",
+            "copied",
+            "arrayField",
+            "arrayOperators",
+            "arrayChoice",
+            "elementOperator",
+            "elementField",
+            "elementFieldWithContainers",
+            "elementCondition",
+            "elementChoice"
+          ],
+          "manualReview": ".scratch/mongodb-odm/release-37-editor-review.md"
+        }
+      },
+      "nodeLine": "26",
+      "attempts": [
+        {
+          "status": "passed",
+          "at": "2026-12-28T13:52:15.630Z"
+        }
+      ]
+    },
+    {
+      "suite": "consumer",
+      "node": "26.15.1",
+      "typescript": "7.0.2",
+      "module": "bundler",
+      "driver": "7.10.1",
+      "server": "8.0.40",
+      "replicaSet": "rs01280",
+      "status": "passed",
+      "command": [
+        "node",
+        "node_modules/vitest/vitest.mjs",
+        "run",
+        "-t",
+        "runs the compiled paid-order example in both installed applications"
+      ],
+      "execution": [
+        " Test Files  1 passed | 1 skipped (2)",
+        "      Tests  1 passed | 207 skipped (208)",
+        "   Duration  5.30s (tests 98%, import 1%)"
+      ],
+      "versions": {
+        "node": "26.15.1",
+        "typescript": "7.0.2",
+        "nodeTypes": "26.6.12",
+        "module": "bundler",
+        "packageVersion": "0.1.0",
+        "peerRange": "^7.6.0 || ^8.0.0",
+        "engineRange": "^22.24.0 || ^24.0.0 || ^26.0.0",
+        "freshDriver": "7.10.1",
+        "shopDriverBefore": "7.10.1",
+        "shopDriverAfter": "7.10.1",
+        "editor": {
+          "elapsedMs": 397,
+          "diagnostics": 9,
+          "completionContexts": [
+            "inline",
+            "inlinePipeline",
+            "returnedPipeline",
+            "grouped",
+            "renamed",
+            "copied",
+            "arrayField",
+            "arrayOperators",
+            "arrayChoice",
+            "elementOperator",
+            "elementField",
+            "elementFieldWithContainers",
+            "elementCondition",
+            "elementChoice"
+          ],
+          "manualReview": ".scratch/mongodb-odm/release-37-editor-review.md"
+        }
+      },
+      "nodeLine": "26",
+      "attempts": [
+        {
+          "status": "passed",
+          "at": "2026-12-28T13:52:21.174Z"
+        }
+      ]
+    },
+    {
+      "suite": "consumer",
+      "node": "26.15.1",
+      "typescript": "7.0.2",
+      "module": "bundler",
+      "driver": "8.0.0",
+      "server": "8.0.40",
+      "replicaSet": "rs01280",
+      "status": "passed",
+      "command": [
+        "node",
+        "node_modules/vitest/vitest.mjs",
+        "run",
+        "-t",
+        "runs the compiled paid-order example in both installed applications"
+      ],
+      "execution": [
+        " Test Files  1 passed | 1 skipped (2)",
+        "      Tests  1 passed | 207 skipped (208)",
+        "   Duration  5.35s (tests 98%, import 1%)"
+      ],
+      "versions": {
+        "node": "26.15.1",
+        "typescript": "7.0.2",
+        "nodeTypes": "26.6.12",
+        "module": "bundler",
+        "packageVersion": "0.1.0",
+        "peerRange": "^7.6.0 || ^8.0.0",
+        "engineRange": "^22.24.0 || ^24.0.0 || ^26.0.0",
+        "freshDriver": "8.0.0",
+        "shopDriverBefore": "8.0.0",
+        "shopDriverAfter": "8.0.0",
+        "editor": {
+          "elapsedMs": 398,
+          "diagnostics": 9,
+          "completionContexts": [
+            "inline",
+            "inlinePipeline",
+            "returnedPipeline",
+            "grouped",
+            "renamed",
+            "copied",
+            "arrayField",
+            "arrayOperators",
+            "arrayChoice",
+            "elementOperator",
+            "elementField",
+            "elementFieldWithContainers",
+            "elementCondition",
+            "elementChoice"
+          ],
+          "manualReview": ".scratch/mongodb-odm/release-37-editor-review.md"
+        }
+      },
+      "nodeLine": "26",
+      "attempts": [
+        {
+          "status": "passed",
+          "at": "2026-12-28T13:52:26.764Z"
+        }
+      ]
+    },
+    {
+      "suite": "consumer",
+      "node": "26.15.1",
+      "typescript": "7.1.2",
+      "module": "nodenext",
+      "driver": "7.10.1",
+      "server": "8.0.40",
+      "replicaSet": "rs01280",
+      "status": "passed",
+      "command": [
+        "node",
+        "node_modules/vitest/vitest.mjs",
+        "run",
+        "-t",
+        "runs the compiled paid-order example in both installed applications"
+      ],
+      "execution": [
+        " Test Files  1 passed | 1 skipped (2)",
+        "      Tests  1 passed | 207 skipped (208)",
+        "   Duration  4.17s (tests 98%, import 2%)"
+      ],
+      "versions": {
+        "node": "26.15.1",
+        "typescript": "7.1.2",
+        "nodeTypes": "26.6.12",
+        "module": "nodenext",
+        "packageVersion": "0.1.0",
+        "peerRange": "^7.6.0 || ^8.0.0",
+        "engineRange": "^22.24.0 || ^24.0.0 || ^26.0.0",
+        "freshDriver": "7.10.1",
+        "shopDriverBefore": "7.10.1",
+        "shopDriverAfter": "7.10.1",
+        "editor": {
+          "elapsedMs": 271,
+          "diagnostics": 9,
+          "completionContexts": [
+            "inline",
+            "inlinePipeline",
+            "returnedPipeline",
+            "grouped",
+            "renamed",
+            "copied",
+            "arrayField",
+            "arrayOperators",
+            "arrayChoice",
+            "elementOperator",
+            "elementField",
+            "elementFieldWithContainers",
+            "elementCondition",
+            "elementChoice"
+          ],
+          "manualReview": ".scratch/mongodb-odm/release-37-editor-review.md"
+        }
+      },
+      "nodeLine": "26",
+      "attempts": [
+        {
+          "status": "passed",
+          "at": "2026-12-28T13:52:31.174Z"
+        }
+      ]
+    },
+    {
+      "suite": "consumer",
+      "node": "26.15.1",
+      "typescript": "7.1.2",
+      "module": "nodenext",
+      "driver": "8.0.0",
+      "server": "8.0.40",
+      "replicaSet": "rs01280",
+      "status": "passed",
+      "command": [
+        "node",
+        "node_modules/vitest/vitest.mjs",
+        "run",
+        "-t",
+        "runs the compiled paid-order example in both installed applications"
+      ],
+      "execution": [
+        " Test Files  1 passed | 1 skipped (2)",
+        "      Tests  1 passed | 207 skipped (208)",
+        "   Duration  4.17s (tests 98%, import 2%)"
+      ],
+      "versions": {
+        "node": "26.15.1",
+        "typescript": "7.1.2",
+        "nodeTypes": "26.6.12",
+        "module": "nodenext",
+        "packageVersion": "0.1.0",
+        "peerRange": "^7.6.0 || ^8.0.0",
+        "engineRange": "^22.24.0 || ^24.0.0 || ^26.0.0",
+        "freshDriver": "8.0.0",
+        "shopDriverBefore": "8.0.0",
+        "shopDriverAfter": "8.0.0",
+        "editor": {
+          "elapsedMs": 270,
+          "diagnostics": 9,
+          "completionContexts": [
+            "inline",
+            "inlinePipeline",
+            "returnedPipeline",
+            "grouped",
+            "renamed",
+            "copied",
+            "arrayField",
+            "arrayOperators",
+            "arrayChoice",
+            "elementOperator",
+            "elementField",
+            "elementFieldWithContainers",
+            "elementCondition",
+            "elementChoice"
+          ],
+          "manualReview": ".scratch/mongodb-odm/release-37-editor-review.md"
+        }
+      },
+      "nodeLine": "26",
+      "attempts": [
+        {
+          "status": "passed",
+          "at": "2026-12-28T13:52:35.589Z"
+        }
+      ]
+    },
+    {
+      "suite": "consumer",
+      "node": "26.15.1",
+      "typescript": "7.1.2",
+      "module": "bundler",
+      "driver": "7.10.1",
+      "server": "8.0.40",
+      "replicaSet": "rs01280",
+      "status": "passed",
+      "command": [
+        "node",
+        "node_modules/vitest/vitest.mjs",
+        "run",
+        "-t",
+        "runs the compiled paid-order example in both installed applications"
+      ],
+      "execution": [
+        " Test Files  1 passed | 1 skipped (2)",
+        "      Tests  1 passed | 207 skipped (208)",
+        "   Duration  4.11s (tests 98%, import 2%)"
+      ],
+      "versions": {
+        "node": "26.15.1",
+        "typescript": "7.1.2",
+        "nodeTypes": "26.6.12",
+        "module": "bundler",
+        "packageVersion": "0.1.0",
+        "peerRange": "^7.6.0 || ^8.0.0",
+        "engineRange": "^22.24.0 || ^24.0.0 || ^26.0.0",
+        "freshDriver": "7.10.1",
+        "shopDriverBefore": "7.10.1",
+        "shopDriverAfter": "7.10.1",
+        "editor": {
+          "elapsedMs": 263,
+          "diagnostics": 9,
+          "completionContexts": [
+            "inline",
+            "inlinePipeline",
+            "returnedPipeline",
+            "grouped",
+            "renamed",
+            "copied",
+            "arrayField",
+            "arrayOperators",
+            "arrayChoice",
+            "elementOperator",
+            "elementField",
+            "elementFieldWithContainers",
+            "elementCondition",
+            "elementChoice"
+          ],
+          "manualReview": ".scratch/mongodb-odm/release-37-editor-review.md"
+        }
+      },
+      "nodeLine": "26",
+      "attempts": [
+        {
+          "status": "passed",
+          "at": "2026-12-28T13:52:39.943Z"
+        }
+      ]
+    },
+    {
+      "suite": "consumer",
+      "node": "26.15.1",
+      "typescript": "7.1.2",
+      "module": "bundler",
+      "driver": "8.0.0",
+      "server": "8.0.40",
+      "replicaSet": "rs01280",
+      "status": "passed",
+      "command": [
+        "node",
+        "node_modules/vitest/vitest.mjs",
+        "run",
+        "-t",
+        "runs the compiled paid-order example in both installed applications"
+      ],
+      "execution": [
+        " Test Files  1 passed | 1 skipped (2)",
+        "      Tests  1 passed | 207 skipped (208)",
+        "   Duration  4.15s (tests 98%, import 2%, transform 1%)"
+      ],
+      "versions": {
+        "node": "26.15.1",
+        "typescript": "7.1.2",
+        "nodeTypes": "26.6.12",
+        "module": "bundler",
+        "packageVersion": "0.1.0",
+        "peerRange": "^7.6.0 || ^8.0.0",
+        "engineRange": "^22.24.0 || ^24.0.0 || ^26.0.0",
+        "freshDriver": "8.0.0",
+        "shopDriverBefore": "8.0.0",
+        "shopDriverAfter": "8.0.0",
+        "editor": {
+          "elapsedMs": 274,
+          "diagnostics": 9,
+          "completionContexts": [
+            "inline",
+            "inlinePipeline",
+            "returnedPipeline",
+            "grouped",
+            "renamed",
+            "copied",
+            "arrayField",
+            "arrayOperators",
+            "arrayChoice",
+            "elementOperator",
+            "elementField",
+            "elementFieldWithContainers",
+            "elementCondition",
+            "elementChoice"
+          ],
+          "manualReview": ".scratch/mongodb-odm/release-37-editor-review.md"
+        }
+      },
+      "nodeLine": "26",
+      "attempts": [
+        {
+          "status": "passed",
+          "at": "2026-12-28T13:52:44.338Z"
+        }
+      ]
+    },
+    {
+      "suite": "runtime",
+      "node": "22.24.0",
+      "typescript": "5.9.3",
+      "module": "nodenext",
+      "driver": "7.10.1",
+      "server": "8.0.40",
+      "replicaSet": "rs01280",
+      "status": "passed",
+      "command": [
+        "node",
+        "node_modules/vitest/vitest.mjs",
+        "run"
+      ],
+      "execution": [
+        " Test Files  2 passed (2)",
+        "      Tests  208 passed (208)",
+        "   Duration  19.60s (tests 99%)"
+      ],
+      "versions": {
+        "node": "22.24.0",
+        "typescript": "5.9.3",
+        "nodeTypes": "22.20.8",
+        "module": "nodenext",
+        "packageVersion": "0.1.0",
+        "peerRange": "^7.6.0 || ^8.0.0",
+        "engineRange": "^22.24.0 || ^24.0.0 || ^26.0.0",
+        "freshDriver": "7.10.1",
+        "shopDriverBefore": "7.10.1",
+        "shopDriverAfter": "7.10.1",
+        "editor": {
+          "elapsedMs": 968,
+          "diagnostics": 9,
+          "completionContexts": [
+            "inline",
+            "inlinePipeline",
+            "returnedPipeline",
+            "grouped",
+            "renamed",
+            "copied",
+            "arrayField",
+            "arrayOperators",
+            "arrayChoice",
+            "elementOperator",
+            "elementField",
+            "elementFieldWithContainers",
+            "elementCondition",
+            "elementChoice"
+          ],
+          "manualReview": ".scratch/mongodb-odm/release-37-editor-review.md"
+        }
+      },
+      "nodeLine": "22",
+      "serverLine": "8_0",
+      "attempts": [
+        {
+          "status": "passed",
+          "at": "2026-12-28T13:53:04.345Z"
+        }
+      ]
+    },
+    {
+      "suite": "runtime",
+      "node": "22.24.0",
+      "typescript": "5.9.3",
+      "module": "nodenext",
+      "driver": "7.10.1",
+      "server": "8.3.18",
+      "replicaSet": "rs01283",
+      "status": "passed",
+      "command": [
+        "node",
+        "node_modules/vitest/vitest.mjs",
+        "run"
+      ],
+      "execution": [
+        " Test Files  2 passed (2)",
+        "      Tests  208 passed (208)",
+        "   Duration  19.28s (tests 99%)"
+      ],
+      "versions": {
+        "node": "22.24.0",
+        "typescript": "5.9.3",
+        "nodeTypes": "22.20.8",
+        "module": "nodenext",
+        "packageVersion": "0.1.0",
+        "peerRange": "^7.6.0 || ^8.0.0",
+        "engineRange": "^22.24.0 || ^24.0.0 || ^26.0.0",
+        "freshDriver": "7.10.1",
+        "shopDriverBefore": "7.10.1",
+        "shopDriverAfter": "7.10.1",
+        "editor": {
+          "elapsedMs": 1011,
+          "diagnostics": 9,
+          "completionContexts": [
+            "inline",
+            "inlinePipeline",
+            "returnedPipeline",
+            "grouped",
+            "renamed",
+            "copied",
+            "arrayField",
+            "arrayOperators",
+            "arrayChoice",
+            "elementOperator",
+            "elementField",
+            "elementFieldWithContainers",
+            "elementCondition",
+            "elementChoice"
+          ],
+          "manualReview": ".scratch/mongodb-odm/release-37-editor-review.md"
+        }
+      },
+      "nodeLine": "22",
+      "serverLine": "8_3",
+      "attempts": [
+        {
+          "status": "passed",
+          "at": "2026-12-28T13:53:23.936Z"
+        }
+      ]
+    },
+    {
+      "suite": "runtime",
+      "node": "22.24.0",
+      "typescript": "5.9.3",
+      "module": "nodenext",
+      "driver": "7.10.1",
+      "server": "9.0.9",
+      "replicaSet": "rs01290",
+      "status": "passed",
+      "command": [
+        "node",
+        "node_modules/vitest/vitest.mjs",
+        "run"
+      ],
+      "execution": [
+        " Test Files  2 passed (2)",
+        "      Tests  208 passed (208)",
+        "   Duration  18.94s (tests 99%)"
+      ],
+      "versions": {
+        "node": "22.24.0",
+        "typescript": "5.9.3",
+        "nodeTypes": "22.20.8",
+        "module": "nodenext",
+        "packageVersion": "0.1.0",
+        "peerRange": "^7.6.0 || ^8.0.0",
+        "engineRange": "^22.24.0 || ^24.0.0 || ^26.0.0",
+        "freshDriver": "7.10.1",
+        "shopDriverBefore": "7.10.1",
+        "shopDriverAfter": "7.10.1",
+        "editor": {
+          "elapsedMs": 977,
+          "diagnostics": 9,
+          "completionContexts": [
+            "inline",
+            "inlinePipeline",
+            "returnedPipeline",
+            "grouped",
+            "renamed",
+            "copied",
+            "arrayField",
+            "arrayOperators",
+            "arrayChoice",
+            "elementOperator",
+            "elementField",
+            "elementFieldWithContainers",
+            "elementCondition",
+            "elementChoice"
+          ],
+          "manualReview": ".scratch/mongodb-odm/release-37-editor-review.md"
+        }
+      },
+      "nodeLine": "22",
+      "serverLine": "9_0",
+      "attempts": [
+        {
+          "status": "passed",
+          "at": "2026-12-28T13:53:43.154Z"
+        }
+      ]
+    },
+    {
+      "suite": "runtime",
+      "node": "22.24.0",
+      "typescript": "5.9.3",
+      "module": "nodenext",
+      "driver": "8.0.0",
+      "server": "8.0.40",
+      "replicaSet": "rs01280",
+      "status": "passed",
+      "command": [
+        "node",
+        "node_modules/vitest/vitest.mjs",
+        "run"
+      ],
+      "execution": [
+        " Test Files  2 passed (2)",
+        "      Tests  208 passed (208)",
+        "   Duration  19.28s (tests 99%)"
+      ],
+      "versions": {
+        "node": "22.24.0",
+        "typescript": "5.9.3",
+        "nodeTypes": "22.20.8",
+        "module": "nodenext",
+        "packageVersion": "0.1.0",
+        "peerRange": "^7.6.0 || ^8.0.0",
+        "engineRange": "^22.24.0 || ^24.0.0 || ^26.0.0",
+        "freshDriver": "8.0.0",
+        "shopDriverBefore": "8.0.0",
+        "shopDriverAfter": "8.0.0",
+        "editor": {
+          "elapsedMs": 991,
+          "diagnostics": 9,
+          "completionContexts": [
+            "inline",
+            "inlinePipeline",
+            "returnedPipeline",
+            "grouped",
+            "renamed",
+            "copied",
+            "arrayField",
+            "arrayOperators",
+            "arrayChoice",
+            "elementOperator",
+            "elementField",
+            "elementFieldWithContainers",
+            "elementCondition",
+            "elementChoice"
+          ],
+          "manualReview": ".scratch/mongodb-odm/release-37-editor-review.md"
+        }
+      },
+      "nodeLine": "22",
+      "serverLine": "8_0",
+      "attempts": [
+        {
+          "status": "passed",
+          "at": "2026-12-28T13:54:02.707Z"
+        }
+      ]
+    },
+    {
+      "suite": "runtime",
+      "node": "22.24.0",
+      "typescript": "5.9.3",
+      "module": "nodenext",
+      "driver": "8.0.0",
+      "server": "8.3.18",
+      "replicaSet": "rs01283",
+      "status": "passed",
+      "command": [
+        "node",
+        "node_modules/vitest/vitest.mjs",
+        "run"
+      ],
+      "execution": [
+        " Test Files  2 passed (2)",
+        "      Tests  208 passed (208)",
+        "   Duration  19.56s (tests 99%)"
+      ],
+      "versions": {
+        "node": "22.24.0",
+        "typescript": "5.9.3",
+        "nodeTypes": "22.20.8",
+        "module": "nodenext",
+        "packageVersion": "0.1.0",
+        "peerRange": "^7.6.0 || ^8.0.0",
+        "engineRange": "^22.24.0 || ^24.0.0 || ^26.0.0",
+        "freshDriver": "8.0.0",
+        "shopDriverBefore": "8.0.0",
+        "shopDriverAfter": "8.0.0",
+        "editor": {
+          "elapsedMs": 940,
+          "diagnostics": 9,
+          "completionContexts": [
+            "inline",
+            "inlinePipeline",
+            "returnedPipeline",
+            "grouped",
+            "renamed",
+            "copied",
+            "arrayField",
+            "arrayOperators",
+            "arrayChoice",
+            "elementOperator",
+            "elementField",
+            "elementFieldWithContainers",
+            "elementCondition",
+            "elementChoice"
+          ],
+          "manualReview": ".scratch/mongodb-odm/release-37-editor-review.md"
+        }
+      },
+      "nodeLine": "22",
+      "serverLine": "8_3",
+      "attempts": [
+        {
+          "status": "passed",
+          "at": "2026-12-28T13:54:22.573Z"
+        }
+      ]
+    },
+    {
+      "suite": "runtime",
+      "node": "22.24.0",
+      "typescript": "5.9.3",
+      "module": "nodenext",
+      "driver": "8.0.0",
+      "server": "9.0.9",
+      "replicaSet": "rs01290",
+      "status": "passed",
+      "command": [
+        "node",
+        "node_modules/vitest/vitest.mjs",
+        "run"
+      ],
+      "execution": [
+        " Test Files  2 passed (2)",
+        "      Tests  208 passed (208)",
+        "   Duration  19.85s (tests 99%)"
+      ],
+      "versions": {
+        "node": "22.24.0",
+        "typescript": "5.9.3",
+        "nodeTypes": "22.20.8",
+        "module": "nodenext",
+        "packageVersion": "0.1.0",
+        "peerRange": "^7.6.0 || ^8.0.0",
+        "engineRange": "^22.24.0 || ^24.0.0 || ^26.0.0",
+        "freshDriver": "8.0.0",
+        "shopDriverBefore": "8.0.0",
+        "shopDriverAfter": "8.0.0",
+        "editor": {
+          "elapsedMs": 984,
+          "diagnostics": 9,
+          "completionContexts": [
+            "inline",
+            "inlinePipeline",
+            "returnedPipeline",
+            "grouped",
+            "renamed",
+            "copied",
+            "arrayField",
+            "arrayOperators",
+            "arrayChoice",
+            "elementOperator",
+            "elementField",
+            "elementFieldWithContainers",
+            "elementCondition",
+            "elementChoice"
+          ],
+          "manualReview": ".scratch/mongodb-odm/release-37-editor-review.md"
+        }
+      },
+      "nodeLine": "22",
+      "serverLine": "9_0",
+      "attempts": [
+        {
+          "status": "passed",
+          "at": "2026-12-28T13:54:42.712Z"
+        }
+      ]
+    },
+    {
+      "suite": "runtime",
+      "node": "24.24.0",
+      "typescript": "5.9.3",
+      "module": "nodenext",
+      "driver": "7.10.1",
+      "server": "8.0.40",
+      "replicaSet": "rs01280",
+      "status": "passed",
+      "command": [
+        "node",
+        "node_modules/vitest/vitest.mjs",
+        "run"
+      ],
+      "execution": [
+        " Test Files  2 passed (2)",
+        "      Tests  208 passed (208)",
+        "   Duration  19.51s (tests 99%)"
+      ],
+      "versions": {
+        "node": "24.24.0",
+        "typescript": "5.9.3",
+        "nodeTypes": "24.19.5",
+        "module": "nodenext",
+        "packageVersion": "0.1.0",
+        "peerRange": "^7.6.0 || ^8.0.0",
+        "engineRange": "^22.24.0 || ^24.0.0 || ^26.0.0",
+        "freshDriver": "7.10.1",
+        "shopDriverBefore": "7.10.1",
+        "shopDriverAfter": "7.10.1",
+        "editor": {
+          "elapsedMs": 972,
+          "diagnostics": 9,
+          "completionContexts": [
+            "inline",
+            "inlinePipeline",
+            "returnedPipeline",
+            "grouped",
+            "renamed",
+            "copied",
+            "arrayField",
+            "arrayOperators",
+            "arrayChoice",
+            "elementOperator",
+            "elementField",
+            "elementFieldWithContainers",
+            "elementCondition",
+            "elementChoice"
+          ],
+          "manualReview": ".scratch/mongodb-odm/release-37-editor-review.md"
+        }
+      },
+      "nodeLine": "24",
+      "serverLine": "8_0",
+      "attempts": [
+        {
+          "status": "passed",
+          "at": "2026-12-28T13:55:02.630Z"
+        }
+      ]
+    },
+    {
+      "suite": "runtime",
+      "node": "24.24.0",
+      "typescript": "5.9.3",
+      "module": "nodenext",
+      "driver": "7.10.1",
+      "server": "8.3.18",
+      "replicaSet": "rs01283",
+      "status": "passed",
+      "command": [
+        "node",
+        "node_modules/vitest/vitest.mjs",
+        "run"
+      ],
+      "execution": [
+        " Test Files  2 passed (2)",
+        "      Tests  208 passed (208)",
+        "   Duration  19.28s (tests 99%)"
+      ],
+      "versions": {
+        "node": "24.24.0",
+        "typescript": "5.9.3",
+        "nodeTypes": "24.19.5",
+        "module": "nodenext",
+        "packageVersion": "0.1.0",
+        "peerRange": "^7.6.0 || ^8.0.0",
+        "engineRange": "^22.24.0 || ^24.0.0 || ^26.0.0",
+        "freshDriver": "7.10.1",
+        "shopDriverBefore": "7.10.1",
+        "shopDriverAfter": "7.10.1",
+        "editor": {
+          "elapsedMs": 973,
+          "diagnostics": 9,
+          "completionContexts": [
+            "inline",
+            "inlinePipeline",
+            "returnedPipeline",
+            "grouped",
+            "renamed",
+            "copied",
+            "arrayField",
+            "arrayOperators",
+            "arrayChoice",
+            "elementOperator",
+            "elementField",
+            "elementFieldWithContainers",
+            "elementCondition",
+            "elementChoice"
+          ],
+          "manualReview": ".scratch/mongodb-odm/release-37-editor-review.md"
+        }
+      },
+      "nodeLine": "24",
+      "serverLine": "8_3",
+      "attempts": [
+        {
+          "status": "passed",
+          "at": "2026-12-28T13:55:22.215Z"
+        }
+      ]
+    },
+    {
+      "suite": "runtime",
+      "node": "24.24.0",
+      "typescript": "5.9.3",
+      "module": "nodenext",
+      "driver": "7.10.1",
+      "server": "9.0.9",
+      "replicaSet": "rs01290",
+      "status": "passed",
+      "command": [
+        "node",
+        "node_modules/vitest/vitest.mjs",
+        "run"
+      ],
+      "execution": [
+        " Test Files  2 passed (2)",
+        "      Tests  208 passed (208)",
+        "   Duration  19.11s (tests 99%)"
+      ],
+      "versions": {
+        "node": "24.24.0",
+        "typescript": "5.9.3",
+        "nodeTypes": "24.19.5",
+        "module": "nodenext",
+        "packageVersion": "0.1.0",
+        "peerRange": "^7.6.0 || ^8.0.0",
+        "engineRange": "^22.24.0 || ^24.0.0 || ^26.0.0",
+        "freshDriver": "7.10.1",
+        "shopDriverBefore": "7.10.1",
+        "shopDriverAfter": "7.10.1",
+        "editor": {
+          "elapsedMs": 978,
+          "diagnostics": 9,
+          "completionContexts": [
+            "inline",
+            "inlinePipeline",
+            "returnedPipeline",
+            "grouped",
+            "renamed",
+            "copied",
+            "arrayField",
+            "arrayOperators",
+            "arrayChoice",
+            "elementOperator",
+            "elementField",
+            "elementFieldWithContainers",
+            "elementCondition",
+            "elementChoice"
+          ],
+          "manualReview": ".scratch/mongodb-odm/release-37-editor-review.md"
+        }
+      },
+      "nodeLine": "24",
+      "serverLine": "9_0",
+      "attempts": [
+        {
+          "status": "passed",
+          "at": "2026-12-28T13:55:41.593Z"
+        }
+      ]
+    },
+    {
+      "suite": "runtime",
+      "node": "24.24.0",
+      "typescript": "5.9.3",
+      "module": "nodenext",
+      "driver": "8.0.0",
+      "server": "8.0.40",
+      "replicaSet": "rs01280",
+      "status": "passed",
+      "command": [
+        "node",
+        "node_modules/vitest/vitest.mjs",
+        "run"
+      ],
+      "execution": [
+        " Test Files  2 passed (2)",
+        "      Tests  208 passed (208)",
+        "   Duration  19.49s (tests 99%)"
+      ],
+      "versions": {
+        "node": "24.24.0",
+        "typescript": "5.9.3",
+        "nodeTypes": "24.19.5",
+        "module": "nodenext",
+        "packageVersion": "0.1.0",
+        "peerRange": "^7.6.0 || ^8.0.0",
+        "engineRange": "^22.24.0 || ^24.0.0 || ^26.0.0",
+        "freshDriver": "8.0.0",
+        "shopDriverBefore": "8.0.0",
+        "shopDriverAfter": "8.0.0",
+        "editor": {
+          "elapsedMs": 982,
+          "diagnostics": 9,
+          "completionContexts": [
+            "inline",
+            "inlinePipeline",
+            "returnedPipeline",
+            "grouped",
+            "renamed",
+            "copied",
+            "arrayField",
+            "arrayOperators",
+            "arrayChoice",
+            "elementOperator",
+            "elementField",
+            "elementFieldWithContainers",
+            "elementCondition",
+            "elementChoice"
+          ],
+          "manualReview": ".scratch/mongodb-odm/release-37-editor-review.md"
+        }
+      },
+      "nodeLine": "24",
+      "serverLine": "8_0",
+      "attempts": [
+        {
+          "status": "passed",
+          "at": "2026-12-28T13:56:01.396Z"
+        }
+      ]
+    },
+    {
+      "suite": "runtime",
+      "node": "24.24.0",
+      "typescript": "5.9.3",
+      "module": "nodenext",
+      "driver": "8.0.0",
+      "server": "8.3.18",
+      "replicaSet": "rs01283",
+      "status": "passed",
+      "command": [
+        "node",
+        "node_modules/vitest/vitest.mjs",
+        "run"
+      ],
+      "execution": [
+        " Test Files  2 passed (2)",
+        "      Tests  208 passed (208)",
+        "   Duration  19.51s (tests 99%)"
+      ],
+      "versions": {
+        "node": "24.24.0",
+        "typescript": "5.9.3",
+        "nodeTypes": "24.19.5",
+        "module": "nodenext",
+        "packageVersion": "0.1.0",
+        "peerRange": "^7.6.0 || ^8.0.0",
+        "engineRange": "^22.24.0 || ^24.0.0 || ^26.0.0",
+        "freshDriver": "8.0.0",
+        "shopDriverBefore": "8.0.0",
+        "shopDriverAfter": "8.0.0",
+        "editor": {
+          "elapsedMs": 1016,
+          "diagnostics": 9,
+          "completionContexts": [
+            "inline",
+            "inlinePipeline",
+            "returnedPipeline",
+            "grouped",
+            "renamed",
+            "copied",
+            "arrayField",
+            "arrayOperators",
+            "arrayChoice",
+            "elementOperator",
+            "elementField",
+            "elementFieldWithContainers",
+            "elementCondition",
+            "elementChoice"
+          ],
+          "manualReview": ".scratch/mongodb-odm/release-37-editor-review.md"
+        }
+      },
+      "nodeLine": "24",
+      "serverLine": "8_3",
+      "attempts": [
+        {
+          "status": "passed",
+          "at": "2026-12-28T13:56:21.218Z"
+        }
+      ]
+    },
+    {
+      "suite": "runtime",
+      "node": "24.24.0",
+      "typescript": "5.9.3",
+      "module": "nodenext",
+      "driver": "8.0.0",
+      "server": "9.0.9",
+      "replicaSet": "rs01290",
+      "status": "passed",
+      "command": [
+        "node",
+        "node_modules/vitest/vitest.mjs",
+        "run"
+      ],
+      "execution": [
+        " Test Files  2 passed (2)",
+        "      Tests  208 passed (208)",
+        "   Duration  19.22s (tests 99%)"
+      ],
+      "versions": {
+        "node": "24.24.0",
+        "typescript": "5.9.3",
+        "nodeTypes": "24.19.5",
+        "module": "nodenext",
+        "packageVersion": "0.1.0",
+        "peerRange": "^7.6.0 || ^8.0.0",
+        "engineRange": "^22.24.0 || ^24.0.0 || ^26.0.0",
+        "freshDriver": "8.0.0",
+        "shopDriverBefore": "8.0.0",
+        "shopDriverAfter": "8.0.0",
+        "editor": {
+          "elapsedMs": 975,
+          "diagnostics": 9,
+          "completionContexts": [
+            "inline",
+            "inlinePipeline",
+            "returnedPipeline",
+            "grouped",
+            "renamed",
+            "copied",
+            "arrayField",
+            "arrayOperators",
+            "arrayChoice",
+            "elementOperator",
+            "elementField",
+            "elementFieldWithContainers",
+            "elementCondition",
+            "elementChoice"
+          ],
+          "manualReview": ".scratch/mongodb-odm/release-37-editor-review.md"
+        }
+      },
+      "nodeLine": "24",
+      "serverLine": "9_0",
+      "attempts": [
+        {
+          "status": "passed",
+          "at": "2026-12-28T13:56:40.756Z"
+        }
+      ]
+    },
+    {
+      "suite": "runtime",
+      "node": "26.15.1",
+      "typescript": "5.9.3",
+      "module": "nodenext",
+      "driver": "7.10.1",
+      "server": "8.0.40",
+      "replicaSet": "rs01280",
+      "status": "passed",
+      "command": [
+        "node",
+        "node_modules/vitest/vitest.mjs",
+        "run"
+      ],
+      "execution": [
+        " Test Files  2 passed (2)",
+        "      Tests  208 passed (208)",
+        "   Duration  18.40s (tests 99%)"
+      ],
+      "versions": {
+        "node": "26.15.1",
+        "typescript": "5.9.3",
+        "nodeTypes": "26.6.12",
+        "module": "nodenext",
+        "packageVersion": "0.1.0",
+        "peerRange": "^7.6.0 || ^8.0.0",
+        "engineRange": "^22.24.0 || ^24.0.0 || ^26.0.0",
+        "freshDriver": "7.10.1",
+        "shopDriverBefore": "7.10.1",
+        "shopDriverAfter": "7.10.1",
+        "editor": {
+          "elapsedMs": 900,
+          "diagnostics": 9,
+          "completionContexts": [
+            "inline",
+            "inlinePipeline",
+            "returnedPipeline",
+            "grouped",
+            "renamed",
+            "copied",
+            "arrayField",
+            "arrayOperators",
+            "arrayChoice",
+            "elementOperator",
+            "elementField",
+            "elementFieldWithContainers",
+            "elementCondition",
+            "elementChoice"
+          ],
+          "manualReview": ".scratch/mongodb-odm/release-37-editor-review.md"
+        }
+      },
+      "nodeLine": "26",
+      "serverLine": "8_0",
+      "attempts": [
+        {
+          "status": "passed",
+          "at": "2026-12-28T13:56:59.455Z"
+        }
+      ]
+    },
+    {
+      "suite": "runtime",
+      "node": "26.15.1",
+      "typescript": "5.9.3",
+      "module": "nodenext",
+      "driver": "7.10.1",
+      "server": "8.3.18",
+      "replicaSet": "rs01283",
+      "status": "passed",
+      "command": [
+        "node",
+        "node_modules/vitest/vitest.mjs",
+        "run"
+      ],
+      "execution": [
+        " Test Files  2 passed (2)",
+        "      Tests  208 passed (208)",
+        "   Duration  17.90s (tests 100%)"
+      ],
+      "versions": {
+        "node": "26.15.1",
+        "typescript": "5.9.3",
+        "nodeTypes": "26.6.12",
+        "module": "nodenext",
+        "packageVersion": "0.1.0",
+        "peerRange": "^7.6.0 || ^8.0.0",
+        "engineRange": "^22.24.0 || ^24.0.0 || ^26.0.0",
+        "freshDriver": "7.10.1",
+        "shopDriverBefore": "7.10.1",
+        "shopDriverAfter": "7.10.1",
+        "editor": {
+          "elapsedMs": 904,
+          "diagnostics": 9,
+          "completionContexts": [
+            "inline",
+            "inlinePipeline",
+            "returnedPipeline",
+            "grouped",
+            "renamed",
+            "copied",
+            "arrayField",
+            "arrayOperators",
+            "arrayChoice",
+            "elementOperator",
+            "elementField",
+            "elementFieldWithContainers",
+            "elementCondition",
+            "elementChoice"
+          ],
+          "manualReview": ".scratch/mongodb-odm/release-37-editor-review.md"
+        }
+      },
+      "nodeLine": "26",
+      "serverLine": "8_3",
+      "attempts": [
+        {
+          "status": "passed",
+          "at": "2026-12-28T13:57:17.606Z"
+        }
+      ]
+    },
+    {
+      "suite": "runtime",
+      "node": "26.15.1",
+      "typescript": "5.9.3",
+      "module": "nodenext",
+      "driver": "7.10.1",
+      "server": "9.0.9",
+      "replicaSet": "rs01290",
+      "status": "passed",
+      "command": [
+        "node",
+        "node_modules/vitest/vitest.mjs",
+        "run"
+      ],
+      "execution": [
+        " Test Files  2 passed (2)",
+        "      Tests  208 passed (208)",
+        "   Duration  18.75s (tests 100%)"
+      ],
+      "versions": {
+        "node": "26.15.1",
+        "typescript": "5.9.3",
+        "nodeTypes": "26.6.12",
+        "module": "nodenext",
+        "packageVersion": "0.1.0",
+        "peerRange": "^7.6.0 || ^8.0.0",
+        "engineRange": "^22.24.0 || ^24.0.0 || ^26.0.0",
+        "freshDriver": "7.10.1",
+        "shopDriverBefore": "7.10.1",
+        "shopDriverAfter": "7.10.1",
+        "editor": {
+          "elapsedMs": 899,
+          "diagnostics": 9,
+          "completionContexts": [
+            "inline",
+            "inlinePipeline",
+            "returnedPipeline",
+            "grouped",
+            "renamed",
+            "copied",
+            "arrayField",
+            "arrayOperators",
+            "arrayChoice",
+            "elementOperator",
+            "elementField",
+            "elementFieldWithContainers",
+            "elementCondition",
+            "elementChoice"
+          ],
+          "manualReview": ".scratch/mongodb-odm/release-37-editor-review.md"
+        }
+      },
+      "nodeLine": "26",
+      "serverLine": "9_0",
+      "attempts": [
+        {
+          "status": "passed",
+          "at": "2026-12-28T13:57:36.609Z"
+        }
+      ]
+    },
+    {
+      "suite": "runtime",
+      "node": "26.15.1",
+      "typescript": "5.9.3",
+      "module": "nodenext",
+      "driver": "8.0.0",
+      "server": "8.0.40",
+      "replicaSet": "rs01280",
+      "status": "passed",
+      "command": [
+        "node",
+        "node_modules/vitest/vitest.mjs",
+        "run"
+      ],
+      "execution": [
+        " Test Files  2 passed (2)",
+        "      Tests  208 passed (208)",
+        "   Duration  18.68s (tests 100%)"
+      ],
+      "versions": {
+        "node": "26.15.1",
+        "typescript": "5.9.3",
+        "nodeTypes": "26.6.12",
+        "module": "nodenext",
+        "packageVersion": "0.1.0",
+        "peerRange": "^7.6.0 || ^8.0.0",
+        "engineRange": "^22.24.0 || ^24.0.0 || ^26.0.0",
+        "freshDriver": "8.0.0",
+        "shopDriverBefore": "8.0.0",
+        "shopDriverAfter": "8.0.0",
+        "editor": {
+          "elapsedMs": 897,
+          "diagnostics": 9,
+          "completionContexts": [
+            "inline",
+            "inlinePipeline",
+            "returnedPipeline",
+            "grouped",
+            "renamed",
+            "copied",
+            "arrayField",
+            "arrayOperators",
+            "arrayChoice",
+            "elementOperator",
+            "elementField",
+            "elementFieldWithContainers",
+            "elementCondition",
+            "elementChoice"
+          ],
+          "manualReview": ".scratch/mongodb-odm/release-37-editor-review.md"
+        }
+      },
+      "nodeLine": "26",
+      "serverLine": "8_0",
+      "attempts": [
+        {
+          "status": "passed",
+          "at": "2026-12-28T13:57:55.557Z"
+        }
+      ]
+    },
+    {
+      "suite": "runtime",
+      "node": "26.15.1",
+      "typescript": "5.9.3",
+      "module": "nodenext",
+      "driver": "8.0.0",
+      "server": "8.3.18",
+      "replicaSet": "rs01283",
+      "status": "passed",
+      "command": [
+        "node",
+        "node_modules/vitest/vitest.mjs",
+        "run"
+      ],
+      "execution": [
+        " Test Files  2 passed (2)",
+        "      Tests  208 passed (208)",
+        "   Duration  18.38s (tests 100%)"
+      ],
+      "versions": {
+        "node": "26.15.1",
+        "typescript": "5.9.3",
+        "nodeTypes": "26.6.12",
+        "module": "nodenext",
+        "packageVersion": "0.1.0",
+        "peerRange": "^7.6.0 || ^8.0.0",
+        "engineRange": "^22.24.0 || ^24.0.0 || ^26.0.0",
+        "freshDriver": "8.0.0",
+        "shopDriverBefore": "8.0.0",
+        "shopDriverAfter": "8.0.0",
+        "editor": {
+          "elapsedMs": 887,
+          "diagnostics": 9,
+          "completionContexts": [
+            "inline",
+            "inlinePipeline",
+            "returnedPipeline",
+            "grouped",
+            "renamed",
+            "copied",
+            "arrayField",
+            "arrayOperators",
+            "arrayChoice",
+            "elementOperator",
+            "elementField",
+            "elementFieldWithContainers",
+            "elementCondition",
+            "elementChoice"
+          ],
+          "manualReview": ".scratch/mongodb-odm/release-37-editor-review.md"
+        }
+      },
+      "nodeLine": "26",
+      "serverLine": "8_3",
+      "attempts": [
+        {
+          "status": "passed",
+          "at": "2026-12-28T13:58:14.197Z"
+        }
+      ]
+    },
+    {
+      "suite": "runtime",
+      "node": "26.15.1",
+      "typescript": "5.9.3",
+      "module": "nodenext",
+      "driver": "8.0.0",
+      "server": "9.0.9",
+      "replicaSet": "rs01290",
+      "status": "passed",
+      "command": [
+        "node",
+        "node_modules/vitest/vitest.mjs",
+        "run"
+      ],
+      "execution": [
+        " Test Files  2 passed (2)",
+        "      Tests  208 passed (208)",
+        "   Duration  17.74s (tests 100%)"
+      ],
+      "versions": {
+        "node": "26.15.1",
+        "typescript": "5.9.3",
+        "nodeTypes": "26.6.12",
+        "module": "nodenext",
+        "packageVersion": "0.1.0",
+        "peerRange": "^7.6.0 || ^8.0.0",
+        "engineRange": "^22.24.0 || ^24.0.0 || ^26.0.0",
+        "freshDriver": "8.0.0",
+        "shopDriverBefore": "8.0.0",
+        "shopDriverAfter": "8.0.0",
+        "editor": {
+          "elapsedMs": 907,
+          "diagnostics": 9,
+          "completionContexts": [
+            "inline",
+            "inlinePipeline",
+            "returnedPipeline",
+            "grouped",
+            "renamed",
+            "copied",
+            "arrayField",
+            "arrayOperators",
+            "arrayChoice",
+            "elementOperator",
+            "elementField",
+            "elementFieldWithContainers",
+            "elementCondition",
+            "elementChoice"
+          ],
+          "manualReview": ".scratch/mongodb-odm/release-37-editor-review.md"
+        }
+      },
+      "nodeLine": "26",
+      "serverLine": "9_0",
+      "attempts": [
+        {
+          "status": "passed",
+          "at": "2026-12-28T13:58:32.217Z"
+        }
+      ]
+    },
+    {
+      "suite": "minimum",
+      "node": "22.24.0",
+      "typescript": "5.9.2",
+      "module": "nodenext",
+      "driver": "7.6.0",
+      "server": "8.0.0",
+      "replicaSet": "rs01200",
+      "status": "passed",
+      "command": [
+        "node",
+        "node_modules/vitest/vitest.mjs",
+        "run"
+      ],
+      "execution": [
+        " Test Files  2 passed (2)",
+        "      Tests  208 passed (208)",
+        "   Duration  19.62s (tests 99%)"
+      ],
+      "versions": {
+        "node": "22.24.0",
+        "typescript": "5.9.2",
+        "nodeTypes": "22.20.8",
+        "module": "nodenext",
+        "packageVersion": "0.1.0",
+        "peerRange": "^7.6.0 || ^8.0.0",
+        "engineRange": "^22.24.0 || ^24.0.0 || ^26.0.0",
+        "freshDriver": "7.6.0",
+        "shopDriverBefore": "7.6.0",
+        "shopDriverAfter": "7.6.0",
+        "editor": {
+          "elapsedMs": 1043,
+          "diagnostics": 9,
+          "completionContexts": [
+            "inline",
+            "inlinePipeline",
+            "returnedPipeline",
+            "grouped",
+            "renamed",
+            "copied",
+            "arrayField",
+            "arrayOperators",
+            "arrayChoice",
+            "elementOperator",
+            "elementField",
+            "elementFieldWithContainers",
+            "elementCondition",
+            "elementChoice"
+          ],
+          "manualReview": ".scratch/mongodb-odm/release-37-editor-review.md"
+        }
+      },
+      "nodeLine": "22",
+      "serverLine": "8.0.0",
+      "attempts": [
+        {
+          "status": "passed",
+          "at": "2026-12-28T13:58:52.228Z"
+        }
+      ]
+    },
+    {
+      "suite": "minimum",
+      "node": "22.24.0",
+      "typescript": "5.9.2",
+      "module": "nodenext",
+      "driver": "8.0.0",
+      "server": "8.0.0",
+      "replicaSet": "rs01200",
+      "status": "passed",
+      "command": [
+        "node",
+        "node_modules/vitest/vitest.mjs",
+        "run"
+      ],
+      "execution": [
+        " Test Files  2 passed (2)",
+        "      Tests  208 passed (208)",
+        "   Duration  19.68s (tests 99%)"
+      ],
+      "versions": {
+        "node": "22.24.0",
+        "typescript": "5.9.2",
+        "nodeTypes": "22.20.8",
+        "module": "nodenext",
+        "packageVersion": "0.1.0",
+        "peerRange": "^7.6.0 || ^8.0.0",
+        "engineRange": "^22.24.0 || ^24.0.0 || ^26.0.0",
+        "freshDriver": "8.0.0",
+        "shopDriverBefore": "8.0.0",
+        "shopDriverAfter": "8.0.0",
+        "editor": {
+          "elapsedMs": 959,
+          "diagnostics": 9,
+          "completionContexts": [
+            "inline",
+            "inlinePipeline",
+            "returnedPipeline",
+            "grouped",
+            "renamed",
+            "copied",
+            "arrayField",
+            "arrayOperators",
+            "arrayChoice",
+            "elementOperator",
+            "elementField",
+            "elementFieldWithContainers",
+            "elementCondition",
+            "elementChoice"
+          ],
+          "manualReview": ".scratch/mongodb-odm/release-37-editor-review.md"
+        }
+      },
+      "nodeLine": "22",
+      "serverLine": "8.0.0",
+      "attempts": [
+        {
+          "status": "passed",
+          "at": "2026-12-28T13:59:12.193Z"
+        }
+      ]
+    }
+  ],
+  "finishedAt": "2026-12-28T13:59:12.193Z"
+}
