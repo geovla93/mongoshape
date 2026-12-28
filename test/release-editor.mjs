@@ -199,6 +199,7 @@ export async function verifyEditor(consumerDirectory) {
       ["elementChoice", ["GR", "US"]],
       ["extremaDatePath", ["$placedAt"]],
       ["extremaAmountPath", ["$amount"]],
+      ["unwoundElementField", ['"addresses.country"', '"addresses.priority"']],
     ]
     const completions = []
     for (const [label, expected] of completionCases) {
@@ -216,15 +217,17 @@ export async function verifyEditor(consumerDirectory) {
               ? ["postal_code", "$in", "$isNull"]
               : label === "elementFieldWithContainers"
                 ? ["nested", "aliases", "$in", "$isNull"]
-                : label === "elementCondition"
-                  ? ["$exists", "$isNull", "$in", "$nin"]
-                  : label === "grouped"
-                    ? ["status", "customerId", "amount"]
-                    : label === "renamed"
-                      ? ["_id", "status"]
-                      : label === "inferredQueryRow"
-                        ? ["amount", "status"]
-                        : []
+                : label === "unwoundElementField"
+                  ? ["addresses", '"addresses.postal_code"']
+                  : label === "elementCondition"
+                    ? ["$exists", "$isNull", "$in", "$nin"]
+                    : label === "grouped"
+                      ? ["status", "customerId", "amount"]
+                      : label === "renamed"
+                        ? ["_id", "status"]
+                        : label === "inferredQueryRow"
+                          ? ["amount", "status"]
+                          : []
       for (const name of forbidden)
         assert.ok(
           !names.includes(name),
