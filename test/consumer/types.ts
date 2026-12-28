@@ -144,6 +144,36 @@ const paidTotals = reportOrdersBound
     _id: "$customerId",
     total: { $sum: "$amount" },
   })
+const combinedContracts = reportOrdersBound.aggregate().group({
+  _id: { customer: "$customerId", state: "$status" },
+  low: { $min: "$amount" },
+  high: { $max: "$amount" },
+  mean: { $avg: "$amount" },
+  total: { $sum: "$amount" },
+  orders: { $count: {} },
+})
+type ExpectedCombinedContractRow = {
+  _id: { customer: string; state: "open" | "paid" }
+  low: number
+  high: number
+  mean: number
+  total: number
+  orders: number
+}
+const combinedContractRowExact: Equal<
+  InferQueryRow<typeof combinedContracts>,
+  ExpectedCombinedContractRow
+> = true
+const combinedRegroup = combinedContracts
+  .project({ _id: 0, state: "$_id.state", total: 1, orders: 1 })
+  .match({ state: "paid" })
+  .group({ _id: "$state", total: { $sum: "$total" }, orders: { $sum: "$orders" } })
+const combinedRegroupRowExact: Equal<
+  InferQueryRow<typeof combinedRegroup>,
+  { _id: "open" | "paid"; total: number; orders: number }
+> = true
+void combinedContractRowExact
+void combinedRegroupRowExact
 const savedPaidStages = <T>(pipeline: T) => pipeline
 const factoryPaidTotals = () =>
   reportOrdersBound

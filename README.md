@@ -202,6 +202,19 @@ const postalCodes = await db.shopOrders.distinct("shipping.postalCode", {}, { se
 
 `countDocuments` returns a number and returns `0` when nothing matches. `distinct` returns each validated scalar value once and returns `[]` when nothing matches. Missing paths and missing or null parents contribute no postal code. A nullable postal-code leaf can contribute `null`. Results never contain `undefined`. Array and embedded-document paths, paths through arrays and unsupported options are rejected before the driver call. If any returned scalar has the wrong type, the whole distinct operation rejects with a `MongoShapeValidationError` for that path.
 
+## Unwind array elements
+
+`unwind` emits one row for each array occurrence. Repeated values remain repeated. The default drops documents whose array is missing, null or empty. Set `preserveNullAndEmptyArrays: true` to retain those documents; missing and empty arrays produce a row without that field, while an explicit null remains null. A nullable array element remains nullable in either mode.
+
+```ts
+const tagOccurrences = db.shopOrders.aggregate().unwind("$tags")
+const allTagParents = db.shopOrders.aggregate().unwind("$tags", {
+  preserveNullAndEmptyArrays: true,
+})
+```
+
+The first query's `tags` field is one element per row. In the preserved query it is optional because MongoDB can emit a parent with no `tags` field. Both queries keep the field's declared element nullability. Later stages can match or group using the resulting shape.
+
 ## Group paid orders
 
 Start an aggregation with an optional session and build it with `match` and `group`. Filters and group references use application names. MongoShape maps them to stored names before the driver call. The group replaces the order shape with its `_id` key and accumulator fields, so the next filter can use `total` but cannot use `status` or `amount`.
