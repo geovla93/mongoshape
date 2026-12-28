@@ -7,6 +7,7 @@ import {
   string,
   type InferCollectionSelect,
   type InferCollectionInput,
+  type InferQueryRow,
   boolean,
   array,
   date,
@@ -1090,6 +1091,8 @@ elementFilterBound
     // @ts-expect-error A projected-row union is rejected if one alternative omits the array.
     destinations: { $elemMatch: { country: "GR" } },
   })
+// @ts-expect-error One projected-row alternative does not contain this array.
+void elementFilterBound.aggregate().project(projectedElementUnion).unwind("$destinations")
 const unchangedElementRows = elementFilterBound.find({
   addresses: { $elemMatch: { country: "GR", postalCode: "10558" } },
 })
@@ -1106,6 +1109,56 @@ const unchangedElementRowExact: Equal<
   Awaited<ReturnType<typeof unchangedElementRows.toArray>>[number],
   ExpectedElementReadRow
 > = true
+const unwoundTags = membershipFilterBound.aggregate().unwind("$tags")
+const unwoundTagRowExact: Equal<
+  Awaited<ReturnType<typeof unwoundTags.toArray>>[number],
+  { id: ObjectId; tags: "sale" | "vip" | null }
+> = true
+const unwoundTagHelperRowExact: Equal<
+  InferQueryRow<typeof unwoundTags>,
+  { id: ObjectId; tags: "sale" | "vip" | null }
+> = true
+void unwoundTagRowExact
+void unwoundTagHelperRowExact
+const nestedArrayDefinition = collection("nested-array-orders", {
+  id: objectId("_id"),
+  groups: array(array(string())),
+})
+const nestedArrayBound = mongoshape(nativeDb, {
+  schema: { orders: nestedArrayDefinition },
+}).orders
+// @ts-expect-error Unwind does not flatten arrays of arrays.
+void nestedArrayBound.aggregate().unwind("$groups")
+const unwindChoiceDefinition = collection("unwind-choice-orders", {
+  id: objectId("_id"),
+  tags: array(string()),
+  aliases: array(oneOf(["primary", "secondary"])),
+})
+const unwindChoiceBound = mongoshape(nativeDb, {
+  schema: { orders: unwindChoiceDefinition },
+}).orders
+declare const chosenArrayPath: "$tags" | "$aliases"
+const chosenArrayRows = unwindChoiceBound.aggregate().unwind(chosenArrayPath).toArray()
+type ExpectedChosenArrayRow =
+  | { id: ObjectId; tags: string; aliases: ("primary" | "secondary")[] }
+  | { id: ObjectId; tags: string[]; aliases: "primary" | "secondary" }
+const chosenArrayRowExact: Equal<Awaited<typeof chosenArrayRows>[number], ExpectedChosenArrayRow> =
+  true
+void chosenArrayRowExact
+void unwoundTags.group({ _id: "$tags", count: { $count: {} } })
+// @ts-expect-error Unwind replaces the array with its element and removes array operators.
+void unwoundTags.match({ tags: { $contains: "sale" } })
+void membershipFilterBound.aggregate().match({ tags: { $contains: "sale" } })
+void elementFilterBound.aggregate().unwind("$addresses").match({ "addresses.postalCode": "10558" })
+// @ts-expect-error Dotted operands are not top-level arrays.
+void elementFilterBound.aggregate().unwind("$addresses.postalCode")
+// @ts-expect-error Unwind accepts a top-level array reference only.
+void membershipFilterBound.aggregate().unwind("$tags.0")
+// @ts-expect-error Unwind rejects an already scalar field.
+void membershipFilterBound.aggregate().unwind("$id")
+const broadUnwindReference: string = "$tags"
+// @ts-expect-error Broad references cannot prove a legal array field.
+void membershipFilterBound.aggregate().unwind(broadUnwindReference)
 void unchangedElementRowExact
 const alternativeWithoutAddresses =
   Math.random() > 0.5
@@ -2454,6 +2507,71 @@ const copiedAmountsExact: Equal<
   { _id: null; total: number | Decimal128; price: Decimal128; rows: number }[]
 > = true
 void [mixedKeyExact, copiedAmountsExact]
+const extremaDefinition = collection("extrema-orders", {
+  id: objectId("_id"),
+  amount: number(),
+  decimalAmount: decimal128(),
+  placedAt: date(),
+  tags: array(string()),
+  maybeAmount: number().nullable().optional(),
+  detail: object({ value: number() }).nullable().optional(),
+})
+const extremaOrders = mongoshape(nativeDb, {
+  schema: { extremaOrders: extremaDefinition },
+}).extremaOrders
+const extremaRows = extremaOrders
+  .aggregate()
+  .group({
+    _id: null,
+    low: { $min: "$amount" },
+    high: { $max: "$amount" },
+    latest: { $max: "$placedAt" },
+    lowDecimal: { $min: "$decimalAmount" },
+    maybe: { $min: "$maybeAmount" },
+    nested: { $max: "$detail.value" },
+  })
+  .toArray()
+declare const extremaRow: Awaited<typeof extremaRows>[number]
+const extremaFieldProbes: [number, number, Date, Decimal128, number | null, number | null] = [
+  extremaRow.low,
+  extremaRow.high,
+  extremaRow.latest,
+  extremaRow.lowDecimal,
+  extremaRow.maybe,
+  extremaRow.nested,
+]
+void extremaFieldProbes
+void extremaRows
+const extremaFiltered = extremaOrders
+  .aggregate()
+  .group({ _id: null, low: { $min: "$amount" } })
+  .match({ low: { $gte: 0 } })
+const extremaProjected = extremaFiltered.project({ low: 1 })
+const extremaRegrouped = extremaProjected.group({ _id: null, high: { $max: "$low" } })
+void extremaRegrouped
+declare const extremaChoice: "$amount" | "$decimalAmount"
+const extremaAlternative = extremaOrders
+  .aggregate()
+  .group({ _id: null, high: { $max: extremaChoice } })
+declare const extremaAlternativeRow: Awaited<ReturnType<typeof extremaAlternative.toArray>>[number]
+const extremaAlternativeValue: number | Decimal128 = extremaAlternativeRow.high
+void extremaAlternativeValue
+declare const invalidExtremaChoice: "$amount" | "$status"
+// @ts-expect-error Every possible extrema reference must have a supported scalar kind.
+extremaOrders.aggregate().group({ _id: null, high: { $max: invalidExtremaChoice } })
+declare const broadExtremaReference: string
+// @ts-expect-error Extrema reject broad string references.
+extremaOrders.aggregate().group({ _id: null, high: { $max: broadExtremaReference } })
+// @ts-expect-error Extrema reject string paths.
+extremaOrders.aggregate().group({ _id: null, low: { $min: "$id" } })
+// @ts-expect-error Extrema reject array paths.
+extremaOrders.aggregate().group({ _id: null, low: { $max: "$tags" } })
+// @ts-expect-error Date is not an average operand.
+extremaOrders.aggregate().group({ _id: null, latest: { $avg: "$placedAt" } })
+// @ts-expect-error Accumulators must have exactly one operator.
+extremaOrders.aggregate().group({ _id: null, low: { $min: "$amount", extra: 1 } })
+// @ts-expect-error An extrema accumulator cannot define both operators.
+extremaOrders.aggregate().group({ _id: null, low: { $min: "$amount", $max: "$amount" } })
 declare const extraSumKey: { $sum: "$amount" } | { $sum: "$amount"; extra: 1 }
 // @ts-expect-error An accumulator expression must have exactly one operator.
 conditionalSums.aggregate().group({ _id: null, total: extraSumKey })

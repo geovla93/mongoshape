@@ -115,6 +115,37 @@ type SumPath<S extends FieldShape> = {
     : never
 }[ScalarPathEveryBranch<S>]
 type SumReference<S extends FieldShape> = `$${Extract<SumPath<S>, string>}`
+type ExtremaPath<S extends FieldShape> = {
+  [P in ScalarPathEveryBranch<S>]: [PipelineField<S, P>] extends [
+    { readonly kind: "number" } | { readonly kind: "decimal128" } | { readonly kind: "date" },
+  ]
+    ? P
+    : never
+}[ScalarPathEveryBranch<S>]
+type ExtremaReference<S extends FieldShape> = `$${Extract<ExtremaPath<S>, string>}`
+type ExtremaPathNullable<
+  S extends FieldShape,
+  P extends string,
+  Inherited extends boolean = false,
+> = S extends unknown
+  ? P extends `${infer H}.${infer T}`
+    ? H extends keyof S
+      ? S[H] extends { readonly kind: "object"; readonly children?: infer C }
+        ? C extends FieldShape
+          ? ExtremaPathNullable<
+              C,
+              T,
+              true extends Inherited | S[H]["isNullable"] | S[H]["isOptional"] ? true : false
+            >
+          : false
+        : false
+      : false
+    : P extends keyof S
+      ? true extends Inherited | S[P]["isNullable"] | S[P]["isOptional"]
+        ? true
+        : false
+      : false
+  : never
 type GroupArgument<S extends FieldShape> = {
   readonly _id: Ref<S> | null
 }
@@ -331,11 +362,16 @@ type PipelineProjectShape<S extends FieldShape, A, Root extends boolean = true> 
 type SumField<F> = F extends { readonly kind: "decimal128" }
   ? Field<"decimal128", undefined>
   : Field<"number", undefined>
+type ExtremaField<F, Nullable extends boolean> = F extends FieldDefinition
+  ? Field<F["kind"], undefined, FieldValueOf<F>, false, Nullable>
+  : never
 type AccumulatorField<S extends FieldShape, E> = E extends { readonly $count: Record<never, never> }
   ? Field<"number", undefined>
   : E extends { readonly $sum: `$${infer P}` }
     ? SumField<PipelineField<S, P>>
-    : never
+    : E extends { readonly $min: `$${infer P}` } | { readonly $max: `$${infer P}` }
+      ? ExtremaField<PipelineField<S, P>, ExtremaPathNullable<S, P>>
+      : never
 type GroupAccumulatorKeys<A> = Exclude<PresentKeys<A>, "_id">
 type ValidGroupAlias<K> = K extends string
   ? K extends "" | `$${string}` | `${string}.${string}` | `${string}\0${string}`
@@ -359,15 +395,27 @@ type AccumulatorValid<S extends FieldShape, E> = [E] extends [never]
         ? false
         : true
       : false
-    : E extends { readonly $count: infer C extends object }
-      ? PresentKeys<E> extends "$count"
-        ? [C] extends [never]
+    : E extends { readonly $min: ExtremaReference<S> }
+      ? PresentKeys<E> extends "$min"
+        ? [E["$min"]] extends [never]
           ? false
-          : KeysOfUnion<C> extends never
-            ? true
-            : false
+          : true
         : false
-      : false
+      : E extends { readonly $max: ExtremaReference<S> }
+        ? PresentKeys<E> extends "$max"
+          ? [E["$max"]] extends [never]
+            ? false
+            : true
+          : false
+        : E extends { readonly $count: infer C extends object }
+          ? PresentKeys<E> extends "$count"
+            ? [C] extends [never]
+              ? false
+              : KeysOfUnion<C> extends never
+                ? true
+                : false
+            : false
+          : false
 
 type AggregateValue<F> = FieldValueOf<F> | (F extends { readonly isNullable: true } ? null : never)
 type AggregateRow<S extends FieldShape> = S extends unknown
@@ -382,6 +430,39 @@ type AggregateRow<S extends FieldShape> = S extends unknown
         >
       }
     >
+  : never
+
+type UnwindablePath<S extends FieldShape> = {
+  [K in keyof S & string]: [S[K]] extends [
+    Field<"array", string | undefined, unknown, boolean, boolean, boolean, undefined, infer E>,
+  ]
+    ? E extends FieldDefinition
+      ? E["kind"] extends "array"
+        ? never
+        : K
+      : never
+    : never
+}[keyof S & string]
+type UnwindReference<S extends FieldShape> = `$${UnwindablePath<S>}`
+type UnwoundField<F> =
+  F extends Field<"array", infer Stored, unknown, boolean, boolean, boolean, undefined, infer E>
+    ? E extends FieldDefinition
+      ? Field<
+          E["kind"],
+          Stored,
+          FieldValueOf<E>,
+          false,
+          E["isNullable"],
+          false,
+          E["children"],
+          E["element"]
+        >
+      : never
+    : never
+type UnwoundShape<S extends FieldShape, Ref extends string> = Ref extends `$${infer K}`
+  ? K extends keyof S
+    ? Simplify<Omit<S, K> & { [P in K]: UnwoundField<S[K]> }>
+    : never
   : never
 
 export interface AggregateQuery<S extends FieldShape> extends AsyncIterable<AggregateRow<S>> {
@@ -411,6 +492,9 @@ export interface AggregateQuery<S extends FieldShape> extends AsyncIterable<Aggr
   project<const A>(
     specification: A & NoInfer<ProjectionArg<S, A>>,
   ): AggregateQuery<PipelineProjectShape<S, A>>
+  unwind<const R extends UnwindReference<S>>(
+    path: R & (string extends R ? never : unknown),
+  ): AggregateQuery<UnwoundShape<S, R>>
 }
 type FieldConditionValid<F, V> = F extends FieldDefinition
   ? [V] extends [FieldFilterValue<F>]
@@ -604,7 +688,7 @@ export function createAggregate<S extends FieldShape>(
             : inputError(
                 `group.${name}`,
                 "invalidAccumulator",
-                "$sum or $count accumulator",
+                "$min, $max, $sum or $count accumulator",
                 actualKind(expression),
                 undefined,
                 "aggregate",
@@ -614,7 +698,7 @@ export function createAggregate<S extends FieldShape>(
             inputError(
               `group.${name}`,
               "invalidAccumulator",
-              "$sum or $count accumulator",
+              "$min, $max, $sum or $count accumulator",
               actualKind(expression),
               undefined,
               "aggregate",
@@ -677,11 +761,62 @@ export function createAggregate<S extends FieldShape>(
               )
             defineOwn(mapped, name, { $sum: `$${resolved.storedPath}` })
             defineOwn(output, name, new Field(decimal ? "decimal128" : "number", undefined))
+          } else if (Object.hasOwn(accumulator, "$min") || Object.hasOwn(accumulator, "$max")) {
+            const operator = Object.hasOwn(accumulator, "$min") ? "$min" : "$max"
+            const reference = accumulator[operator]
+            if (typeof reference !== "string" || !reference.startsWith("$"))
+              return inputError(
+                `group.${name}.${operator}`,
+                "invalidAccumulator",
+                "scalar field reference",
+                actualKind(reference),
+                undefined,
+                "aggregate",
+              )
+            const resolved = resolveFieldPath(
+              fields,
+              reference.slice(1),
+              "aggregate",
+              `group.${name}.${operator}`,
+              "string",
+              "unsupportedExtrema",
+            )
+            if (
+              resolved.field.kind !== "number" &&
+              resolved.field.kind !== "decimal128" &&
+              resolved.field.kind !== "date"
+            )
+              inputError(
+                `group.${name}.${operator}`,
+                "unsupportedExtrema",
+                "number, Decimal128 or Date field path",
+                resolved.field.kind,
+                resolved.storedPath,
+                "aggregate",
+              )
+            defineOwn(mapped, name, { [operator]: `$${resolved.storedPath}` })
+            const nullable =
+              resolved.field.isNullable ||
+              resolved.field.isOptional ||
+              resolved.parents.some((parent) => parent.isNullable || parent.isOptional)
+            defineOwn(
+              output,
+              name,
+              new Field(
+                resolved.field.kind,
+                undefined,
+                undefined,
+                undefined,
+                undefined,
+                false,
+                nullable,
+              ),
+            )
           } else
             inputError(
               `group.${name}`,
               "invalidAccumulator",
-              "$sum or $count",
+              "$min, $max, $sum or $count",
               "object",
               undefined,
               "aggregate",
@@ -944,6 +1079,93 @@ export function createAggregate<S extends FieldShape>(
           )
         }
         return append({ $project: mapped }, Object.freeze(output))
+      },
+      unwind(path: string) {
+        if (arguments.length > 1)
+          inputError(
+            "arguments",
+            "unsupportedArguments",
+            "one array field reference",
+            "extra arguments",
+            undefined,
+            "aggregate",
+          )
+        if (typeof path !== "string" || !path.startsWith("$") || path.length < 2)
+          inputError(
+            "unwind",
+            "invalidUnwind",
+            "top-level array field reference",
+            actualKind(path),
+            undefined,
+            "aggregate",
+          )
+        const applicationPath = path.slice(1)
+        if (applicationPath.includes("."))
+          inputError(
+            "unwind",
+            "invalidUnwind",
+            "top-level array field reference",
+            "nested field path",
+            applicationPath,
+            "aggregate",
+          )
+        const resolved = resolveFieldPath(
+          fields,
+          applicationPath,
+          "aggregate",
+          "unwind",
+          "string",
+          "invalidUnwind",
+        )
+        if (resolved.field.kind !== "array")
+          return inputError(
+            "unwind",
+            "invalidUnwind",
+            "array field",
+            resolved.field.kind,
+            resolved.storedPath,
+            "aggregate",
+          )
+        const element = resolved.field.element
+        if (!element)
+          return inputError(
+            "unwind",
+            "invalidUnwind",
+            "array field with an element definition",
+            "missing element definition",
+            resolved.storedPath,
+            "aggregate",
+          )
+        if (element.kind === "array")
+          return inputError(
+            "unwind",
+            "invalidUnwind",
+            "array of scalar values or documents",
+            "array of arrays",
+            resolved.storedPath,
+            "aggregate",
+          )
+        const output: Record<string, FieldShape[string]> = {}
+        for (const [name, field] of Object.entries(fields)) {
+          if (name !== applicationPath) {
+            defineOwn(output, name, field)
+            continue
+          }
+          defineOwn(
+            output,
+            name,
+            new Field(
+              element.kind,
+              field.storedName,
+              element.choices,
+              element.children,
+              element.element,
+              false,
+              element.isNullable,
+            ),
+          )
+        }
+        return append({ $unwind: `$${resolved.storedPath}` }, Object.freeze(output))
       },
       async toArray() {
         const rows: DocumentOf<FieldShape>[] = []

@@ -3,6 +3,7 @@ import {
   collection,
   type InferQueryRow,
   array,
+  date,
   InferCollectionSelect,
   mongoshape,
   number,
@@ -17,6 +18,7 @@ const orders = collection("orders", {
   customerId: string("customer_id"),
   amount: number(),
   status: oneOf(["open", "paid"]),
+  placedAt: date(),
   shipping: object("shipping_address", { postalCode: string("postal_code"), city: string() })
     .nullable()
     .optional(),
@@ -111,10 +113,17 @@ renamed.match({/*completion:renamed*/})
 renamed.match({ _id: "c1" })
 const widenedGroup = { _id: "$customerId", total: { $sum: "$amount" } }
 bound.aggregate().group(widenedGroup)
+bound.aggregate().group({ _id: null, latest: { $max: "$p/*completion:extremaDatePath*/lacedAt" } })
+bound.aggregate().group({ _id: null, low: { $min: "$a/*completion:extremaAmountPath*/mount" } })
 
 const copiedAddress = bound.aggregate().project({ id: 0, destination: "$shipping" })
 copiedAddress.match({/*completion:copied*/})
 copiedAddress.match({ "destination.city": "Athens" })
+
+addressBound
+  .aggregate()
+  .unwind("$addresses")
+  .sort({ /*completion:unwoundElementField*/ "addresses.postalCode": 1 })
 
 bound.updateOne({ id: new ObjectId() }, { $set: { "shipping.postalCode": "10558" } })
 const missingGuardFilter = { id: new ObjectId() } as const

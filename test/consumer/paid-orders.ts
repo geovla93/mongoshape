@@ -3,6 +3,7 @@ import {
   binary,
   collection,
   decimal128,
+  date,
   mongoshape,
   number,
   objectId,
@@ -17,6 +18,7 @@ const orders = collection("orders", {
   customerId: string("customer_id"),
   status: oneOf(["open", "paid"]),
   amount: number(),
+  placedAt: date(),
 })
 
 function checkPaidOrderTypes(nativeDb: Db) {
@@ -24,12 +26,21 @@ function checkPaidOrderTypes(nativeDb: Db) {
   const totals = bound
     .aggregate()
     .match({ status: "paid" })
-    .group({ _id: "$customerId", total: { $sum: "$amount" } })
+    .group({
+      _id: "$customerId",
+      total: { $sum: "$amount" },
+      low: { $min: "$amount" },
+      high: { $max: "$amount" },
+      latest: { $max: "$placedAt" },
+    })
     .match({ total: { $gte: 100 } })
   const rowsPromise = totals.toArray()
   type Equal<A, B> =
     (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false
-  const exactRows: Equal<Awaited<typeof rowsPromise>, { _id: string; total: number }[]> = true
+  const exactRows: Equal<
+    Awaited<typeof rowsPromise>,
+    { _id: string; total: number; low: number; high: number; latest: Date }[]
+  > = true
   void exactRows
   // @ts-expect-error Grouped rows discard source fields.
   void totals.match({ status: "paid" })
@@ -45,19 +56,56 @@ try {
   const database = client.db(databaseName)
   const id = () => new ObjectId()
   await database.collection("orders").insertMany([
-    { _id: id(), customer_id: "c1", status: "paid", amount: 65 },
-    { _id: id(), customer_id: "c1", status: "paid", amount: 45 },
-    { _id: id(), customer_id: "c2", status: "paid", amount: 65 },
-    { _id: id(), customer_id: "c2", status: "open", amount: 45 },
+    {
+      _id: id(),
+      customer_id: "c1",
+      status: "paid",
+      amount: 65,
+      placedAt: new Date("2026-01-02T00:00:00.000Z"),
+    },
+    {
+      _id: id(),
+      customer_id: "c1",
+      status: "paid",
+      amount: 45,
+      placedAt: new Date("2026-01-03T00:00:00.000Z"),
+    },
+    {
+      _id: id(),
+      customer_id: "c2",
+      status: "paid",
+      amount: 65,
+      placedAt: new Date("2026-01-02T00:00:00.000Z"),
+    },
+    {
+      _id: id(),
+      customer_id: "c2",
+      status: "open",
+      amount: 45,
+      placedAt: new Date("2026-01-04T00:00:00.000Z"),
+    },
   ])
   const bound = mongoshape(database, { schema: { orders } }).orders
   const rows = await bound
     .aggregate()
     .match({ status: "paid" })
-    .group({ _id: "$customerId", total: { $sum: "$amount" } })
+    .group({
+      _id: "$customerId",
+      total: { $sum: "$amount" },
+      low: { $min: "$amount" },
+      high: { $max: "$amount" },
+      latest: { $max: "$placedAt" },
+    })
     .match({ total: { $gte: 100 } })
     .toArray()
-  if (rows.length !== 1 || rows[0]?._id !== "c1" || rows[0].total !== 110)
+  if (
+    rows.length !== 1 ||
+    rows[0]?._id !== "c1" ||
+    rows[0].total !== 110 ||
+    rows[0].low !== 45 ||
+    rows[0].high !== 65 ||
+    rows[0].latest?.toISOString() !== "2026-01-03T00:00:00.000Z"
+  )
     throw new Error("paid-order totals did not match the acceptance example")
 
   const bsonOrders = collection("bson-orders", {
