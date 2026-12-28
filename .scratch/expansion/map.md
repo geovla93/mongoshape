@@ -53,6 +53,7 @@ Follow the [local tracker](../../docs/agents/issue-tracker.md). Choose the lowes
 - [017 issue 01](../typed-lookup/issues/01-join-collections.md) implements binding-scoped equality lookup with mapped full foreign rows and native aggregate parity. Small and wide binding diagnostics (12 and 80 unrelated numeric fields) record control versus two-branch instantiations and check times; full verification passed.
 - [017 issue 02](../typed-lookup/issues/02-reshaped-joins.md) verifies projected and grouped local keys, exact inference and editor scope, mapped malformed nested lookup rows, array filtering and unwind behavior. Native aggregate comparison and the full 224-test package suite passed.
 - [018 issue 02](../typed-facet/issues/02-facet-reports.md) adds typed facet branches with one aggregate command and recursive result validation; public, editor and replica-set checks passed.
+- [Facet joins issue 01](../facet-joins/issues/01-preserve-summary.md) enables lookup and unwind inside facet branches; check, build, installed editor probes and all 225 tests passed, including native-pipeline parity for independent detail and summary branches.
 - **Deferred by the maintainer** — [011 · Cursor pagination](../../plans/011-cursor-pagination.md). No implementation issues or approved `findPage` API. Preserve current offset paging. Revisit boundary visibility, ordering and stable traversal if this feature returns.
 
 ## Fog
