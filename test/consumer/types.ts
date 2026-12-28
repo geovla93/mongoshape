@@ -1120,6 +1120,97 @@ const unwoundTagHelperRowExact: Equal<
 > = true
 void unwoundTagRowExact
 void unwoundTagHelperRowExact
+const preservedTags = membershipFilterBound.aggregate().unwind("$tags", {
+  preserveNullAndEmptyArrays: true,
+})
+type ExpectedPreservedTagRow = { id: ObjectId; tags?: "sale" | "vip" | null }
+const preservedTagRowExact: Equal<
+  InferQueryRow<typeof preservedTags>,
+  ExpectedPreservedTagRow
+> = true
+const defaultTagsWithFalse = membershipFilterBound
+  .aggregate()
+  .unwind("$tags", { preserveNullAndEmptyArrays: false })
+type ExpectedDefaultTagRow = { id: ObjectId; tags: "sale" | "vip" | null }
+const defaultTagRowExact: Equal<
+  InferQueryRow<typeof defaultTagsWithFalse>,
+  ExpectedDefaultTagRow
+> = true
+declare const preserveAtRuntime: boolean
+const maybePreservedTags = membershipFilterBound
+  .aggregate()
+  .unwind("$tags", { preserveNullAndEmptyArrays: preserveAtRuntime })
+const maybePreservedTagRowExact: Equal<
+  InferQueryRow<typeof maybePreservedTags>,
+  ExpectedPreservedTagRow
+> = true
+// @ts-expect-error Preservation must be a boolean.
+void membershipFilterBound.aggregate().unwind("$tags", { preserveNullAndEmptyArrays: "yes" })
+// @ts-expect-error Explicit undefined is not a valid preservation flag.
+void membershipFilterBound.aggregate().unwind("$tags", { preserveNullAndEmptyArrays: undefined })
+const invalidUnwindOptions = membershipFilterBound
+  .aggregate()
+  // @ts-expect-error Unwind options reject extra keys.
+  .unwind("$tags", { preserveNullAndEmptyArrays: true, extra: true })
+void preservedTagRowExact
+void defaultTagRowExact
+void maybePreservedTagRowExact
+void invalidUnwindOptions
+void preservedTags.match({ tags: null })
+void preservedTags.project({ id: 1, tags: 1 })
+void preservedTags.group({ _id: "$tags", count: { $count: {} } })
+const independentUnwindBound = mongoshape(nativeDb, {
+  schema: {
+    orders: collection("independent-unwind-orders", {
+      id: objectId("_id"),
+      required: array(string()),
+      nullableContainer: array(string()).nullable(),
+      nullableElement: array(string().nullable()),
+    }),
+  },
+}).orders
+const independentlyPreserved = independentUnwindBound
+  .aggregate()
+  .unwind("$required", { preserveNullAndEmptyArrays: true })
+type ExpectedRequiredPreservedRow = {
+  id: ObjectId
+  required?: string
+  nullableContainer: string[] | null
+  nullableElement: (string | null)[]
+}
+const requiredPreservedExact: Equal<
+  InferQueryRow<typeof independentlyPreserved>,
+  ExpectedRequiredPreservedRow
+> = true
+const independentlyPreservedNullable = independentUnwindBound
+  .aggregate()
+  .unwind("$nullableContainer", { preserveNullAndEmptyArrays: true })
+type ExpectedNullableContainerRow = {
+  id: ObjectId
+  required: string[]
+  nullableContainer?: string | null
+  nullableElement: (string | null)[]
+}
+const nullableContainerPreservedExact: Equal<
+  InferQueryRow<typeof independentlyPreservedNullable>,
+  ExpectedNullableContainerRow
+> = true
+const independentlyPreservedElement = independentUnwindBound
+  .aggregate()
+  .unwind("$nullableElement", { preserveNullAndEmptyArrays: true })
+type ExpectedNullableElementRow = {
+  id: ObjectId
+  required: string[]
+  nullableContainer: string[] | null
+  nullableElement?: string | null
+}
+const nullableElementPreservedExact: Equal<
+  InferQueryRow<typeof independentlyPreservedElement>,
+  ExpectedNullableElementRow
+> = true
+void requiredPreservedExact
+void nullableContainerPreservedExact
+void nullableElementPreservedExact
 const nestedArrayDefinition = collection("nested-array-orders", {
   id: objectId("_id"),
   groups: array(array(string())),
@@ -2511,6 +2602,7 @@ const extremaDefinition = collection("extrema-orders", {
   id: objectId("_id"),
   amount: number(),
   decimalAmount: decimal128(),
+  optionalDecimalAmount: decimal128().optional(),
   placedAt: date(),
   tags: array(string()),
   maybeAmount: number().nullable().optional(),
@@ -2542,6 +2634,40 @@ const extremaFieldProbes: [number, number, Date, Decimal128, number | null, numb
 ]
 void extremaFieldProbes
 void extremaRows
+const averageReport = extremaOrders.aggregate().group({
+  _id: null,
+  mean: { $avg: "$amount" },
+  decimalMean: { $avg: "$decimalAmount" },
+  optionalDecimalMean: { $avg: "$optionalDecimalAmount" },
+  maybeDecimalMean: { $avg: "$maybeAmount" },
+  chosenMean: { $avg: choosePrice ? "$amount" : "$decimalAmount" },
+  rows: { $count: {} },
+})
+type AverageReportRow = InferQueryRow<typeof averageReport>
+const averageReportExact: Equal<
+  AverageReportRow,
+  {
+    _id: null
+    mean: number
+    decimalMean: Decimal128
+    optionalDecimalMean: Decimal128 | null
+    maybeDecimalMean: number | null
+    chosenMean: number | Decimal128
+    rows: number
+  }
+> = true
+void averageReportExact
+// @ts-expect-error Dates are not average operands.
+extremaOrders.aggregate().group({ _id: null, mean: { $avg: "$placedAt" } })
+// @ts-expect-error Average accumulator operands must be numeric references.
+extremaOrders.aggregate().group({ _id: null, mean: { $avg: "$tags" } })
+// @ts-expect-error Average accumulator expressions cannot mix operators.
+extremaOrders.aggregate().group({ _id: null, mean: { $avg: "$amount", $sum: "$amount" } })
+declare const malformedAverageChoice: { $avg: "$amount" } | { $avg: "$amount"; extra: true }
+// @ts-expect-error Every possible average accumulator alternative must be exact.
+extremaOrders.aggregate().group({ _id: null, mean: malformedAverageChoice })
+// @ts-expect-error Average rejects unrecognized accumulator operators.
+extremaOrders.aggregate().group({ _id: null, mean: { $average: "$amount" } })
 const extremaFiltered = extremaOrders
   .aggregate()
   .group({ _id: null, low: { $min: "$amount" } })

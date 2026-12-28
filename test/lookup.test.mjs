@@ -6726,7 +6726,7 @@ describe("installed application on a replica set", () => {
       ).toThrow(
         expect.objectContaining({
           reason: "invalidAccumulator",
-          expected: "$min, $max, $sum or $count",
+          expected: "$min, $max, $avg, $sum or $count",
         }),
       )
       for (const count of [null, [], 5, "count", { extra: true }]) {
@@ -6898,7 +6898,7 @@ describe("installed application on a replica set", () => {
       ).toThrow(api.MongoShapeValidationError)
       expect(() =>
         bound.aggregate().group({ _id: "$customerId", low: { $maximum: "$amount" } }),
-      ).toThrow(expect.objectContaining({ expected: "$min, $max, $sum or $count" }))
+      ).toThrow(expect.objectContaining({ expected: "$min, $max, $avg, $sum or $count" }))
       const cursorFor = (row) => {
         let returned = false
         return {
@@ -6948,6 +6948,203 @@ describe("installed application on a replica set", () => {
             .project({ _id: 0, high: 1 })
             .toArray(),
         ).resolves.toStrictEqual([{ high: 65 }])
+      } finally {
+        aggregateBoundary.mockRestore()
+      }
+    } finally {
+      await native.drop()
+    }
+  })
+
+  it("computes numeric averages without changing counts and validates their result kinds", async () => {
+    const definition = api.collection("group_average_orders", {
+      id: api.objectId("_id"),
+      customerId: api.string("customer_id"),
+      amount: api.number("total_amount"),
+      decimalAmount: api.decimal128("decimal_amount"),
+      optionalDecimal: api.decimal128("optional_decimal").optional(),
+      nullableAmount: api.number("nullable_amount").nullable(),
+      details: api.object({ amount: api.number() }).nullable().optional(),
+      placedAt: api.date("placed_at"),
+    })
+    const native = first.collection("group_average_orders")
+    await native.insertMany([
+      {
+        _id: new api.ObjectId(),
+        customer_id: "paid",
+        total_amount: 65,
+        decimal_amount: api.Decimal128.fromString("1.25"),
+        nullable_amount: null,
+        placed_at: new Date("2026-01-02T00:00:00.000Z"),
+      },
+      {
+        _id: new api.ObjectId(),
+        customer_id: "paid",
+        total_amount: "45",
+        decimal_amount: api.Decimal128.fromString("2.75"),
+        optional_decimal: api.Decimal128.fromString("5.00"),
+        nullable_amount: null,
+        details: null,
+        placed_at: new Date("2026-01-03T00:00:00.000Z"),
+      },
+      {
+        _id: new api.ObjectId(),
+        customer_id: "empty-values",
+        total_amount: null,
+        decimal_amount: null,
+        nullable_amount: null,
+        placed_at: new Date("2026-01-04T00:00:00.000Z"),
+      },
+      {
+        _id: new api.ObjectId(),
+        customer_id: "string-only",
+        total_amount: "not numeric",
+        decimal_amount: null,
+        nullable_amount: null,
+        placed_at: new Date("2026-01-05T00:00:00.000Z"),
+      },
+    ])
+    const bound = api.mongoshape(first, { schema: { orders: definition } }).orders
+    try {
+      const paidQuery = bound
+        .aggregate()
+        .match({ customerId: "paid" })
+        .group({
+          _id: "$customerId",
+          mean: { $avg: "$amount" },
+          decimalMean: { $avg: "$decimalAmount" },
+          optionalMean: { $avg: "$optionalDecimal" },
+          rows: { $count: {} },
+        })
+      const rows = await paidQuery.toArray()
+      const nativeRows = await native
+        .aggregate([
+          { $match: { customer_id: "paid" } },
+          {
+            $group: {
+              _id: "$customer_id",
+              mean: { $avg: "$total_amount" },
+              decimalMean: { $avg: "$decimal_amount" },
+              optionalMean: { $avg: "$optional_decimal" },
+              rows: { $count: {} },
+            },
+          },
+        ])
+        .toArray()
+      expect(rows).toStrictEqual(nativeRows)
+      expect(rows.find((row) => row._id === "paid")).toMatchObject({
+        mean: 65,
+        rows: 2,
+      })
+      expect(rows).toHaveLength(1)
+      expect(rows.find((row) => row._id === "paid").decimalMean.toString()).toBe("2.00")
+      expect(rows.find((row) => row._id === "paid").optionalMean.toString()).toBe("5.00")
+      expect(rows.find((row) => row._id === "paid").decimalMean).toBeInstanceOf(api.Decimal128)
+      expect(await paidQuery.toArray()).toStrictEqual(rows)
+      expect(
+        await bound
+          .aggregate()
+          .match({ customerId: "empty-values" })
+          .group({
+            _id: "$customerId",
+            nullableMean: { $avg: "$nullableAmount" },
+            optionalMean: { $avg: "$optionalDecimal" },
+            rows: { $count: {} },
+          })
+          .toArray(),
+      ).toStrictEqual([{ _id: "empty-values", nullableMean: null, optionalMean: null, rows: 1 }])
+      await expect(
+        bound
+          .aggregate()
+          .match({ customerId: "string-only" })
+          .group({ _id: "$customerId", mean: { $avg: "$amount" } })
+          .toArray(),
+      ).rejects.toMatchObject({
+        phase: "result",
+        path: "mean",
+        rowIndex: 0,
+        expected: "number",
+        actual: "null",
+      })
+      expect(
+        await bound
+          .aggregate()
+          .group({ _id: "$customerId", mean: { $avg: "$amount" } })
+          .match({ mean: { $gte: 60 } })
+          .group({ _id: null, mean: { $avg: "$mean" }, rows: { $count: {} } })
+          .toArray(),
+      ).toStrictEqual([{ _id: null, mean: 65, rows: 1 }])
+      expect(
+        await bound
+          .aggregate()
+          .match({ customerId: "absent" })
+          .group({ _id: null, mean: { $avg: "$amount" } })
+          .toArray(),
+      ).toStrictEqual([])
+      expect(() => bound.aggregate().group({ _id: null, mean: { $avg: "$placedAt" } })).toThrow(
+        api.MongoShapeValidationError,
+      )
+      for (const accumulator of [
+        { $avg: "$amount", extra: true },
+        { $avg: "$amount", $sum: "$amount" },
+        { $average: "$amount" },
+      ])
+        expect(() => bound.aggregate().group({ _id: null, mean: accumulator })).toThrow(
+          api.MongoShapeValidationError,
+        )
+
+      const cursorFor = (row) => {
+        let returned = false
+        return {
+          async next() {
+            if (returned) return null
+            returned = true
+            return row
+          },
+          async close() {},
+        }
+      }
+      const aggregateBoundary = vi.spyOn(api.Collection.prototype, "aggregate")
+      try {
+        aggregateBoundary.mockImplementationOnce(() => cursorFor({ _id: "paid", mean: null }))
+        await expect(
+          bound
+            .aggregate()
+            .group({ _id: "$customerId", mean: { $avg: "$amount" } })
+            .toArray(),
+        ).rejects.toMatchObject({
+          phase: "result",
+          path: "mean",
+          rowIndex: 0,
+          expected: "number",
+          actual: "null",
+        })
+        aggregateBoundary.mockImplementationOnce(() => cursorFor({ _id: null, decimalMean: 0 }))
+        await expect(
+          bound
+            .aggregate()
+            .group({ _id: null, decimalMean: { $avg: "$decimalAmount" } })
+            .toArray(),
+        ).rejects.toMatchObject({
+          phase: "result",
+          path: "decimalMean",
+          expected: "decimal128",
+          actual: "number",
+        })
+        aggregateBoundary.mockImplementationOnce(() =>
+          cursorFor({ _id: null, mean: api.Long.fromString("65") }),
+        )
+        await expect(
+          bound
+            .aggregate()
+            .group({ _id: null, mean: { $avg: "$amount" } })
+            .toArray(),
+        ).rejects.toMatchObject({
+          phase: "result",
+          path: "mean",
+          expected: "number",
+          actual: "Long",
+        })
       } finally {
         aggregateBoundary.mockRestore()
       }
@@ -7101,6 +7298,7 @@ describe("unwind aggregate rows", () => {
       { _id: ids[3], status: "paid", tags: [] },
       { _id: ids[4], status: "paid" },
       { _id: ids[5], status: "open", tags: ["sale"] },
+      { _id: new api.ObjectId(), status: "paid", tags: null },
     ])
 
     const base = bound.aggregate().match({ status: "paid" })
@@ -7116,11 +7314,95 @@ describe("unwind aggregate rows", () => {
       .aggregate([{ $match: { status: "paid" } }, { $unwind: "$tags" }])
       .toArray()
     expect(rows).toStrictEqual(nativeRows.map(({ _id, ...row }) => ({ id: _id, ...row })))
+    const preserved = base.unwind("$tags", { preserveNullAndEmptyArrays: true })
+    const preservedRows = await preserved.toArray()
+    expect(
+      await base.unwind("$tags", { preserveNullAndEmptyArrays: false }).toArray(),
+    ).toStrictEqual(rows)
+    const makePreserveFlag = () => true
+    expect(
+      await base.unwind("$tags", { preserveNullAndEmptyArrays: makePreserveFlag() }).toArray(),
+    ).toStrictEqual(preservedRows)
+    expect(preservedRows).toHaveLength(7)
+    expect(preservedRows.filter((row) => row.tags === null)).toHaveLength(2)
+    expect(preservedRows.filter((row) => !Object.hasOwn(row, "tags"))).toHaveLength(2)
+    const nativePreserved = await native
+      .aggregate([
+        { $match: { status: "paid" } },
+        { $unwind: { path: "$tags", preserveNullAndEmptyArrays: true } },
+      ])
+      .toArray()
+    expect(preservedRows).toStrictEqual(
+      nativePreserved.map(({ _id, ...row }) => ({ id: _id, ...row })),
+    )
+    expect(
+      await preserved
+        .project({ id: 1, tags: 1 })
+        .match({ tags: null })
+        .group({ _id: "$tags", rows: { $count: {} } })
+        .toArray(),
+    ).toStrictEqual([{ _id: null, rows: 4 }])
+    const noPreservedInput = await bound
+      .aggregate()
+      .match({ id: new api.ObjectId() })
+      .unwind("$tags", { preserveNullAndEmptyArrays: true })
+      .toArray()
+    expect(noPreservedInput).toStrictEqual([])
+    const mutableOptions = { preserveNullAndEmptyArrays: true }
+    const capturedPreservation = base.unwind("$tags", mutableOptions)
+    mutableOptions.preserveNullAndEmptyArrays = false
+    expect(await capturedPreservation.toArray()).toStrictEqual(preservedRows)
+    expect(() => base.unwind("$tags", { preserveNullAndEmptyArrays: undefined })).toThrow(
+      api.MongoShapeValidationError,
+    )
+    expect(() => base.unwind("$tags", { preserveNullAndEmptyArrays: 1 })).toThrow(
+      api.MongoShapeValidationError,
+    )
+    expect(() => base.unwind("$tags", { preserveNullAndEmptyArrays: true, extra: true })).toThrow(
+      api.MongoShapeValidationError,
+    )
+    const hiddenExtraOptions = { preserveNullAndEmptyArrays: true }
+    Object.defineProperty(hiddenExtraOptions, "extra", { value: true })
+    expect(() => base.unwind("$tags", hiddenExtraOptions)).toThrow(api.MongoShapeValidationError)
+    const accessorOptions = {}
+    Object.defineProperty(accessorOptions, "preserveNullAndEmptyArrays", {
+      get() {
+        throw new Error("must not invoke option getters")
+      },
+    })
+    expect(() => base.unwind("$tags", accessorOptions)).toThrow(api.MongoShapeValidationError)
+    const emptyJoinDefinition = api.collection("unwind_empty_join_orders", {
+      id: api.objectId("_id"),
+      matches: api.array(api.object({ label: api.string() })),
+    })
+    const emptyJoinNative = database.collection("unwind_empty_join_orders")
+    const emptyJoinId = new api.ObjectId()
+    await emptyJoinNative.insertOne({ _id: emptyJoinId, matches: [] })
+    const emptyJoinBound = api.mongoshape(database, {
+      schema: { orders: emptyJoinDefinition },
+    }).orders
+    expect(
+      await emptyJoinBound
+        .aggregate()
+        .unwind("$matches", { preserveNullAndEmptyArrays: true })
+        .toArray(),
+    ).toStrictEqual(
+      await emptyJoinNative
+        .aggregate([{ $unwind: { path: "$matches", preserveNullAndEmptyArrays: true } }])
+        .map(({ _id, ...row }) => ({ id: _id, ...row }))
+        .toArray(),
+    )
+    expect(
+      await emptyJoinBound
+        .aggregate()
+        .unwind("$matches", { preserveNullAndEmptyArrays: true })
+        .toArray(),
+    ).toStrictEqual([{ id: emptyJoinId }])
     expect(await occurrences.toArray()).toStrictEqual(rows)
     const iterated = []
     for await (const row of occurrences) iterated.push(row)
     expect(iterated).toStrictEqual(rows)
-    expect(await base.toArray()).toHaveLength(5)
+    expect(await base.toArray()).toHaveLength(6)
     expect((await base.toArray()).find((row) => row.id.equals(ids[0])).tags).toStrictEqual([
       "sale",
       "sale",

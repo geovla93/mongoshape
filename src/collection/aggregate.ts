@@ -25,6 +25,7 @@ import {
   inputError,
   plainRecord,
   ownDataSnapshot,
+  readOptionValues,
   validateSessionOptions,
 } from "./validation.js"
 
@@ -115,6 +116,14 @@ type SumPath<S extends FieldShape> = {
     : never
 }[ScalarPathEveryBranch<S>]
 type SumReference<S extends FieldShape> = `$${Extract<SumPath<S>, string>}`
+type AveragePath<S extends FieldShape> = {
+  [P in ScalarPathEveryBranch<S>]: [PipelineField<S, P>] extends [
+    { readonly kind: "number" } | { readonly kind: "decimal128" },
+  ]
+    ? P
+    : never
+}[ScalarPathEveryBranch<S>]
+type AverageReference<S extends FieldShape> = `$${Extract<AveragePath<S>, string>}`
 type ExtremaPath<S extends FieldShape> = {
   [P in ScalarPathEveryBranch<S>]: [PipelineField<S, P>] extends [
     { readonly kind: "number" } | { readonly kind: "decimal128" } | { readonly kind: "date" },
@@ -365,13 +374,24 @@ type SumField<F> = F extends { readonly kind: "decimal128" }
 type ExtremaField<F, Nullable extends boolean> = F extends FieldDefinition
   ? Field<F["kind"], undefined, FieldValueOf<F>, false, Nullable>
   : never
+type AverageField<F, S extends FieldShape, R> = R extends `$${infer P}`
+  ? F extends FieldDefinition
+    ? Field<F["kind"], undefined, FieldValueOf<F>, false, ExtremaPathNullable<S, P>>
+    : never
+  : never
 type AccumulatorField<S extends FieldShape, E> = E extends { readonly $count: Record<never, never> }
   ? Field<"number", undefined>
-  : E extends { readonly $sum: `$${infer P}` }
-    ? SumField<PipelineField<S, P>>
-    : E extends { readonly $min: `$${infer P}` } | { readonly $max: `$${infer P}` }
-      ? ExtremaField<PipelineField<S, P>, ExtremaPathNullable<S, P>>
-      : never
+  : E extends { readonly $avg: AverageReference<S> }
+    ? AverageField<
+        PipelineField<S, Extract<E["$avg"], string> extends `$${infer P}` ? P : never>,
+        S,
+        E["$avg"]
+      >
+    : E extends { readonly $sum: `$${infer P}` }
+      ? SumField<PipelineField<S, P>>
+      : E extends { readonly $min: `$${infer P}` } | { readonly $max: `$${infer P}` }
+        ? ExtremaField<PipelineField<S, P>, ExtremaPathNullable<S, P>>
+        : never
 type GroupAccumulatorKeys<A> = Exclude<PresentKeys<A>, "_id">
 type ValidGroupAlias<K> = K extends string
   ? K extends "" | `$${string}` | `${string}.${string}` | `${string}\0${string}`
@@ -389,33 +409,39 @@ type GroupShape<S extends FieldShape, A> = S extends unknown
   : never
 type AccumulatorValid<S extends FieldShape, E> = [E] extends [never]
   ? false
-  : E extends { readonly $sum: SumReference<S> }
-    ? PresentKeys<E> extends "$sum"
-      ? [E["$sum"]] extends [never]
+  : E extends { readonly $avg: AverageReference<S> }
+    ? PresentKeys<E> extends "$avg"
+      ? [E["$avg"]] extends [never]
         ? false
         : true
       : false
-    : E extends { readonly $min: ExtremaReference<S> }
-      ? PresentKeys<E> extends "$min"
-        ? [E["$min"]] extends [never]
+    : E extends { readonly $sum: SumReference<S> }
+      ? PresentKeys<E> extends "$sum"
+        ? [E["$sum"]] extends [never]
           ? false
           : true
         : false
-      : E extends { readonly $max: ExtremaReference<S> }
-        ? PresentKeys<E> extends "$max"
-          ? [E["$max"]] extends [never]
+      : E extends { readonly $min: ExtremaReference<S> }
+        ? PresentKeys<E> extends "$min"
+          ? [E["$min"]] extends [never]
             ? false
             : true
           : false
-        : E extends { readonly $count: infer C extends object }
-          ? PresentKeys<E> extends "$count"
-            ? [C] extends [never]
+        : E extends { readonly $max: ExtremaReference<S> }
+          ? PresentKeys<E> extends "$max"
+            ? [E["$max"]] extends [never]
               ? false
-              : KeysOfUnion<C> extends never
-                ? true
-                : false
+              : true
             : false
-          : false
+          : E extends { readonly $count: infer C extends object }
+            ? PresentKeys<E> extends "$count"
+              ? [C] extends [never]
+                ? false
+                : KeysOfUnion<C> extends never
+                  ? true
+                  : false
+              : false
+            : false
 
 type AggregateValue<F> = FieldValueOf<F> | (F extends { readonly isNullable: true } ? null : never)
 type AggregateRow<S extends FieldShape> = S extends unknown
@@ -444,24 +470,50 @@ type UnwindablePath<S extends FieldShape> = {
     : never
 }[keyof S & string]
 type UnwindReference<S extends FieldShape> = `$${UnwindablePath<S>}`
-type UnwoundField<F> =
-  F extends Field<"array", infer Stored, unknown, boolean, boolean, boolean, undefined, infer E>
+type UnwindOptions = { readonly preserveNullAndEmptyArrays?: boolean }
+type ExactUnwindOptions<O> = O extends UnwindOptions
+  ? [Exclude<keyof O, keyof UnwindOptions>] extends [never]
+    ? unknown
+    : never
+  : never
+type UnwindPreserve<O> = O extends { readonly preserveNullAndEmptyArrays: infer P }
+  ? boolean extends P
+    ? true
+    : P extends true
+      ? true
+      : false
+  : false
+type UnwoundField<F, Preserve extends boolean> =
+  F extends Field<
+    "array",
+    infer Stored,
+    unknown,
+    boolean,
+    infer ContainerNullable extends boolean,
+    boolean,
+    undefined,
+    infer E
+  >
     ? E extends FieldDefinition
       ? Field<
           E["kind"],
           Stored,
           FieldValueOf<E>,
-          false,
-          E["isNullable"],
+          Preserve,
+          E["isNullable"] extends true ? true : ContainerNullable extends true ? Preserve : false,
           false,
           E["children"],
           E["element"]
         >
       : never
     : never
-type UnwoundShape<S extends FieldShape, Ref extends string> = Ref extends `$${infer K}`
+type UnwoundShape<
+  S extends FieldShape,
+  Ref extends string,
+  Preserve extends boolean = false,
+> = Ref extends `$${infer K}`
   ? K extends keyof S
-    ? Simplify<Omit<S, K> & { [P in K]: UnwoundField<S[K]> }>
+    ? Simplify<Omit<S, K> & { [P in K]: UnwoundField<S[K], Preserve> }>
     : never
   : never
 
@@ -495,6 +547,10 @@ export interface AggregateQuery<S extends FieldShape> extends AsyncIterable<Aggr
   unwind<const R extends UnwindReference<S>>(
     path: R & (string extends R ? never : unknown),
   ): AggregateQuery<UnwoundShape<S, R>>
+  unwind<const R extends UnwindReference<S>, const O extends UnwindOptions>(
+    path: R & (string extends R ? never : unknown),
+    options: O & NoInfer<ExactUnwindOptions<O>>,
+  ): AggregateQuery<UnwoundShape<S, R, UnwindPreserve<O>>>
 }
 type FieldConditionValid<F, V> = F extends FieldDefinition
   ? [V] extends [FieldFilterValue<F>]
@@ -688,7 +744,7 @@ export function createAggregate<S extends FieldShape>(
             : inputError(
                 `group.${name}`,
                 "invalidAccumulator",
-                "$min, $max, $sum or $count accumulator",
+                "$min, $max, $avg, $sum or $count accumulator",
                 actualKind(expression),
                 undefined,
                 "aggregate",
@@ -698,7 +754,7 @@ export function createAggregate<S extends FieldShape>(
             inputError(
               `group.${name}`,
               "invalidAccumulator",
-              "$min, $max, $sum or $count accumulator",
+              "$min, $max, $avg, $sum or $count accumulator",
               actualKind(expression),
               undefined,
               "aggregate",
@@ -761,6 +817,50 @@ export function createAggregate<S extends FieldShape>(
               )
             defineOwn(mapped, name, { $sum: `$${resolved.storedPath}` })
             defineOwn(output, name, new Field(decimal ? "decimal128" : "number", undefined))
+          } else if (Object.hasOwn(accumulator, "$avg")) {
+            const reference = accumulator.$avg
+            if (typeof reference !== "string" || !reference.startsWith("$"))
+              return inputError(
+                `group.${name}.$avg`,
+                "invalidAccumulator",
+                "scalar field reference",
+                actualKind(reference),
+                undefined,
+                "aggregate",
+              )
+            const resolved = resolveFieldPath(
+              fields,
+              reference.slice(1),
+              "aggregate",
+              `group.${name}.$avg`,
+              "string",
+              "unsupportedAverage",
+            )
+            if (resolved.field.kind !== "number" && resolved.field.kind !== "decimal128")
+              inputError(
+                `group.${name}.$avg`,
+                "unsupportedAverage",
+                "number or Decimal128 field path",
+                resolved.field.kind,
+                resolved.storedPath,
+                "aggregate",
+              )
+            defineOwn(mapped, name, { $avg: `$${resolved.storedPath}` })
+            defineOwn(
+              output,
+              name,
+              new Field(
+                resolved.field.kind,
+                undefined,
+                undefined,
+                undefined,
+                undefined,
+                false,
+                resolved.field.isNullable ||
+                  resolved.field.isOptional ||
+                  resolved.parents.some((parent) => parent.isNullable || parent.isOptional),
+              ),
+            )
           } else if (Object.hasOwn(accumulator, "$min") || Object.hasOwn(accumulator, "$max")) {
             const operator = Object.hasOwn(accumulator, "$min") ? "$min" : "$max"
             const reference = accumulator[operator]
@@ -816,7 +916,7 @@ export function createAggregate<S extends FieldShape>(
             inputError(
               `group.${name}`,
               "invalidAccumulator",
-              "$min, $max, $sum or $count",
+              "$min, $max, $avg, $sum or $count",
               "object",
               undefined,
               "aggregate",
@@ -1080,13 +1180,28 @@ export function createAggregate<S extends FieldShape>(
         }
         return append({ $project: mapped }, Object.freeze(output))
       },
-      unwind(path: string) {
-        if (arguments.length > 1)
+      unwind(path: string, options?: unknown) {
+        if (arguments.length > 2)
           inputError(
             "arguments",
             "unsupportedArguments",
-            "one array field reference",
+            "one array field reference and optional options",
             "extra arguments",
+            undefined,
+            "aggregate",
+          )
+        const optionValues = readOptionValues(options, "aggregate", ["preserveNullAndEmptyArrays"])
+        const preserve = optionValues?.preserveNullAndEmptyArrays
+        if (
+          optionValues &&
+          Object.hasOwn(optionValues, "preserveNullAndEmptyArrays") &&
+          typeof preserve !== "boolean"
+        )
+          inputError(
+            "preserveNullAndEmptyArrays",
+            "invalidOption",
+            "boolean",
+            actualKind(preserve),
             undefined,
             "aggregate",
           )
@@ -1160,12 +1275,22 @@ export function createAggregate<S extends FieldShape>(
               element.choices,
               element.children,
               element.element,
-              false,
-              element.isNullable,
+              preserve === true,
+              element.isNullable || (preserve === true && field.isNullable),
             ),
           )
         }
-        return append({ $unwind: `$${resolved.storedPath}` }, Object.freeze(output))
+        return append(
+          preserve === true
+            ? {
+                $unwind: {
+                  path: `$${resolved.storedPath}`,
+                  preserveNullAndEmptyArrays: true,
+                },
+              }
+            : { $unwind: `$${resolved.storedPath}` },
+          Object.freeze(output),
+        )
       },
       async toArray() {
         const rows: DocumentOf<FieldShape>[] = []
