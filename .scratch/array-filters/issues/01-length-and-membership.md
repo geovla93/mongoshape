@@ -1,6 +1,6 @@
 # Match an exact length and all requested values
 
-Status: open
+Status: claimed
 Type: task
 Blocked by:
 
