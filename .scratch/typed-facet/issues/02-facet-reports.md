@@ -34,5 +34,3 @@ Verification on 2026-12-28 with Node 26.15.1, pnpm 12.10.1, TypeScript 5.9.3, Mo
 
 - 2026-12-28: Claimed on `expansion/facet`, based on `integration/expansion` at `7568302`.
 - 2026-12-28: Resolved after the public type, editor, replica-set and installed-package checks passed. Merged the latest typed lookup changes; facet callbacks still expose only the six agreed methods.
-
-- 2026-12-28: Claimed on `expansion/facet`, based on `integration/expansion` at `7568302`.
