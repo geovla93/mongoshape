@@ -40,5 +40,3 @@ Verification on 2026-12-28 with Node 26.15.1, pnpm 12.10.1 and the isolated Mong
 
 - 2026-12-28: Implemented preservation as an option on the existing typed unwind stage. Verified parity against native MongoDB output and recorded inferred row shapes independently through `InferQueryRow`.
 - 2026-12-28: Merged integration tip `128a012`; reran check, build and the complete 216-test suite successfully.
-
-## Comments
