@@ -2,6 +2,7 @@ import { MongoClient, ObjectId } from "mongodb"
 import {
   array,
   collection,
+  date,
   decimal128,
   mongoshape,
   object,
@@ -10,6 +11,7 @@ import {
   number,
   oneOf,
 } from "mongoshape"
+import type { InferQueryRow } from "mongoshape"
 
 const client = new MongoClient("mongodb://127.0.0.1:27017")
 const orders = collection("orders", { id: objectId("_id"), customerId: string(), amount: number() })
@@ -230,7 +232,56 @@ postalGroupBound.aggregate().group({ _id: null, "a.b": { $count: {} } })
 postalGroupBound.aggregate().group({ _id: "$shipping", rows: { $count: {} } })
 // @ts-expect-error An array cannot be used as a group key.
 postalGroupBound.aggregate().group({ _id: "$tags", rows: { $count: {} } })
-// @ts-expect-error Compound keys are not supported.
+const requiredPostalBound = mongoshape(client.db(), {
+  schema: {
+    orders: collection("required_postal_group_orders", {
+      id: objectId("_id"),
+      postalCode: string("postal_code"),
+    }),
+  },
+}).orders
+const namedPostalKey = requiredPostalBound.aggregate().group({
+  _id: { postalCode: "$postalCode" },
+  rows: { $count: {} },
+})
+type NamedPostalRow = InferQueryRow<typeof namedPostalKey>
+const namedPostalRowExact: GroupEqual<
+  NamedPostalRow,
+  { _id: { postalCode: string }; rows: number }
+> = true
+void [namedPostalKey, namedPostalRowExact]
+const namedKeyAlternatives =
+  Math.random() > 0.5
+    ? ({ _id: { customer: "$customerId" } } as const)
+    : ({ _id: { state: "$status" } } as const)
+const namedKeyBranches = reportBound.aggregate().group(namedKeyAlternatives)
+type NamedKeyBranchesRow = InferQueryRow<typeof namedKeyBranches>
+const namedKeyBranchesExact: GroupEqual<
+  NamedKeyBranchesRow,
+  { _id: { customer: string } } | { _id: { state: "open" | "paid" } }
+> = true
+void namedKeyBranchesExact
+const bsonKeyBound = mongoshape(client.db(), {
+  schema: {
+    events: collection("named_bson_group_events", {
+      id: objectId("_id"),
+      happenedAt: date("happened_at"),
+    }),
+  },
+}).events
+const bsonNamedGroups = bsonKeyBound.aggregate().group({
+  _id: { record: "$id", happened: "$happenedAt" },
+})
+type BsonNamedGroupRow = InferQueryRow<typeof bsonNamedGroups>
+const bsonNamedGroupExact: GroupEqual<
+  BsonNamedGroupRow,
+  { _id: { record: ObjectId; happened: Date } }
+> = true
+void bsonNamedGroupExact
+const widenedNamedKey = { _id: { customer: "$customerId" as string } }
+// @ts-expect-error A widened component reference is not a checked field path.
+reportBound.aggregate().group(widenedNamedKey)
+// @ts-expect-error Named group keys cannot include an optional path.
 postalGroupBound.aggregate().group({ _id: { postalCode: "$shipping.postalCode" } })
 // @ts-expect-error Computed keys are not supported.
 postalGroupBound.aggregate().group({ _id: { $literal: "10558" } })

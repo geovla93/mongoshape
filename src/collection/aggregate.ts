@@ -65,6 +65,10 @@ type ScalarPathEveryBranch<S extends FieldShape> = {
     : never
 }[PipelinePath<S>]
 type Ref<S extends FieldShape> = `$${ScalarPathEveryBranch<S>}`
+type GroupKeyPath<S extends FieldShape> = {
+  [P in ScalarPathEveryBranch<S>]: ExtremaPathNullable<S, P> extends false ? P : never
+}[ScalarPathEveryBranch<S>]
+type GroupKeyReference<S extends FieldShape> = `$${Extract<GroupKeyPath<S>, string>}`
 type SortArgument<S extends FieldShape> = {
   readonly [P in ScalarPathEveryBranch<S>]?: 1 | -1
 }
@@ -155,9 +159,13 @@ type ExtremaPathNullable<
         : false
       : false
   : never
-type GroupArgument<S extends FieldShape> = {
-  readonly _id: Ref<S> | null
-}
+type GroupArgument<S extends FieldShape> =
+  | {
+      readonly _id: Ref<S> | null
+    }
+  | {
+      readonly _id: Readonly<Record<string, GroupKeyReference<S>>>
+    }
 type GroupKeyField<S extends FieldShape, A> = A extends { readonly _id: infer Key }
   ? GroupKeyFieldValue<S, Key>
   : never
@@ -165,7 +173,22 @@ type GroupKeyFieldValue<S extends FieldShape, Key> = Key extends null
   ? Field<"oneOf", undefined, null, false, true>
   : Key extends `$${infer P}`
     ? GroupKeySource<PipelineField<S, P>>
+    : Key extends object
+      ? Field<
+          "object",
+          undefined,
+          DocumentOf<GroupKeyObjectValue<S, Key>>,
+          false,
+          false,
+          false,
+          GroupKeyObjectValue<S, Key>
+        >
+      : never
+type GroupKeyObjectValue<S extends FieldShape, Key> = {
+  [K in PresentKeys<Key> & string]: Key[K] extends `$${infer P}`
+    ? GroupKeySource<PipelineField<S, P>>
     : never
+}
 type GroupKeySource<F> = F extends FieldDefinition
   ? Field<
       F["kind"],
@@ -573,12 +596,29 @@ type InvalidFilterKeys<S extends FieldShape, F> = F extends object
   : never
 type GroupBranchValid<S extends FieldShape, A> =
   A extends GroupArgument<S>
-    ? {
-        [K in GroupAccumulatorKeys<A>]: ValidGroupAlias<K> extends true
-          ? AccumulatorValid<S, A[K]>
-          : false
-      }[GroupAccumulatorKeys<A>]
+    ? GroupKeyArgumentValid<S, A> extends true
+      ? {
+          [K in GroupAccumulatorKeys<A>]: ValidGroupAlias<K> extends true
+            ? AccumulatorValid<S, A[K]>
+            : false
+        }[GroupAccumulatorKeys<A>]
+      : false
     : false
+type GroupKeyArgumentValid<S extends FieldShape, A> = A extends { readonly _id: infer Key }
+  ? Key extends object
+    ? PresentKeys<Key> extends never
+      ? false
+      : string extends keyof Key
+        ? false
+        : "_id" extends PresentKeys<Key>
+          ? false
+          : false extends {
+                [K in PresentKeys<Key>]: Key[K] extends GroupKeyReference<S> ? true : false
+              }[PresentKeys<Key>]
+            ? false
+            : true
+    : true
+  : false
 type GroupEveryBranch<S extends FieldShape, A> = false extends (
   S extends unknown ? GroupBranchValid<S, A> : never
 )
@@ -663,7 +703,7 @@ export function createAggregate<S extends FieldShape>(
           inputError(
             "group._id",
             "missingGroupKey",
-            "scalar field reference or null",
+            "scalar field reference, named scalar components or null",
             "missing",
             undefined,
             "aggregate",
@@ -674,6 +714,78 @@ export function createAggregate<S extends FieldShape>(
         if (key === null) {
           mappedKey = null
           keyField = new Field("oneOf", undefined, undefined, undefined, undefined, false, true)
+        } else if (plainRecord(key)) {
+          const components = ownDataSnapshot(key, "aggregate", "group._id")
+          if (Reflect.ownKeys(components).length === 0)
+            inputError(
+              "group._id",
+              "invalidGroupKey",
+              "one or more named scalar references",
+              "empty object",
+              undefined,
+              "aggregate",
+            )
+          const mappedComponents: Record<string, unknown> = {}
+          const componentFields: Record<string, FieldShape[string]> = {}
+          for (const [name, reference] of Object.entries(components)) {
+            if (
+              !name ||
+              name === "_id" ||
+              name.includes(".") ||
+              name.startsWith("$") ||
+              name.includes("\0")
+            )
+              inputError(
+                `group._id.${name}`,
+                "invalidGroupKey",
+                "non-reserved named scalar component",
+                "invalid component name",
+                name,
+                "aggregate",
+              )
+            if (typeof reference !== "string" || !reference.startsWith("$"))
+              return inputError(
+                `group._id.${name}`,
+                "invalidGroupKey",
+                "required non-nullable scalar field reference",
+                actualKind(reference),
+                undefined,
+                "aggregate",
+              )
+            const resolved = resolveFieldPath(
+              fields,
+              reference.slice(1),
+              "aggregate",
+              `group._id.${name}`,
+              "string",
+              "unsupportedGroupKey",
+            )
+            if (
+              resolved.field.kind === "object" ||
+              resolved.field.kind === "array" ||
+              resolved.field.isNullable ||
+              resolved.field.isOptional ||
+              resolved.parents.some((parent) => parent.isNullable || parent.isOptional)
+            )
+              inputError(
+                `group._id.${name}`,
+                "unsupportedGroupKey",
+                "required non-nullable scalar field path",
+                resolved.field.kind === "object" || resolved.field.kind === "array"
+                  ? resolved.field.kind
+                  : "nullable or optional scalar path",
+                resolved.storedPath,
+                "aggregate",
+              )
+            defineOwn(mappedComponents, name, `$${resolved.storedPath}`)
+            defineOwn(
+              componentFields,
+              name,
+              new Field(resolved.field.kind, undefined, resolved.field.choices),
+            )
+          }
+          mappedKey = mappedComponents
+          keyField = new Field("object", undefined, undefined, Object.freeze(componentFields))
         } else if (typeof key === "string" && key.startsWith("$")) {
           const path = key.slice(1)
           const resolved = resolveFieldPath(
@@ -709,7 +821,7 @@ export function createAggregate<S extends FieldShape>(
           inputError(
             "group._id",
             "invalidGroupKey",
-            "scalar field reference or null",
+            "scalar field reference, named scalar components or null",
             actualKind(key),
             undefined,
             "aggregate",
@@ -721,7 +833,7 @@ export function createAggregate<S extends FieldShape>(
             inputError(
               "group._id",
               "invalidGroupKey",
-              "scalar field reference or null",
+              "scalar field reference, named scalar components or null",
               actualKind(key),
               undefined,
               "aggregate",

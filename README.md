@@ -231,6 +231,17 @@ Selections of declared fields keep their field name mappings through a projectio
 
 Group by a scalar field reference or use `null` to combine all incoming rows. If the field or a parent is optional or nullable, missing and null values share a group with `_id: null`. `$count: {}` counts every row, including those skipped by `$sum`. A Decimal128 sum requires the field and all its parents to be required and non-nullable. JavaScript numbers cannot represent every integer above `Number.MAX_SAFE_INTEGER` exactly, and floating-point sums can round. MongoShape rejects a returned BSON `Long` for numeric totals or counts, and rejects a plain number such as `0` when a Decimal128 result is expected.
 
+Use a flat object under `_id` to group by multiple named scalar components. Every referenced field and embedded parent must be required and non-nullable on every incoming alternative. Component names are literal in the resulting embedded key, and each reference still resolves through the collection's field mapping.
+
+```ts
+const byCustomerAndStatus = db.shopOrders.aggregate().group({
+  _id: { customer: "$customerId", state: "$status" },
+  total: { $sum: "$amount" },
+  orders: { $count: {} },
+})
+// { _id: { customer: string, state: "open" | "paid" }, total: number, orders: number }[]
+```
+
 `$min` and `$max` accept references to number, Decimal128 or Date fields. They preserve the field kind, including BSON Decimal128 and JavaScript Date results. Their output becomes nullable when the referenced field or a parent can be absent or null. Use the literal output aliases in later pipeline stages.
 
 This example combines all qualifying customer rows into one summary with their total and count.
