@@ -48,10 +48,13 @@ interface FindQuery<S extends FieldShape, D = DocumentOf<S>> extends AsyncIterab
   toArray(): Promise<D[]>
 }
 
-export type Collection<S extends FieldShape> = {
+export type Collection<
+  S extends FieldShape,
+  Registry extends Record<string, FieldShape> = Record<string, FieldShape>,
+> = {
   aggregate<const Args extends [] | [SessionOptions] = []>(
     ...options: Args & NoInfer<ExactOptions<Args, SessionOptions>>
-  ): AggregateQuery<S>
+  ): AggregateQuery<S, Registry>
   insertOne<const I extends InsertDocument<S>, const Args extends [] | [SessionOptions] = []>(
     input: InsertDocument<S> & I & NoInfer<Exact<I, InsertDocument<S>>>,
     ...options: Args & NoInfer<ExactOptions<Args, SessionOptions>>
@@ -140,7 +143,7 @@ function assertArgumentCount(
     )
 }
 
-export function createCollection<S extends FieldShape>(
+export function createCollection<S extends FieldShape, Registry extends Record<string, FieldShape>>(
   fields: S,
   native: Pick<
     DriverCollection,
@@ -157,11 +160,19 @@ export function createCollection<S extends FieldShape>(
     | "writeConcern"
     | "aggregate"
   >,
-): Collection<S> {
+  registry: Readonly<{
+    [K in keyof Registry]: { readonly name: string; readonly fields: Registry[K] }
+  }> = {} as Readonly<{
+    [K in keyof Registry]: { readonly name: string; readonly fields: Registry[K] }
+  }>,
+): Collection<S, Registry> {
   return {
-    aggregate(options?: SessionOptions): AggregateQuery<S> {
+    aggregate(options?: SessionOptions): AggregateQuery<S, Registry> {
       assertArgumentCount(arguments, 1, "options", "aggregate")
-      return createAggregate(fields, native, options) as AggregateQuery<S>
+      return createAggregate<S, Registry>(fields, native, options, registry) as AggregateQuery<
+        S,
+        Registry
+      >
     },
     async insertOne(input: InsertDocument<S>, options?: SessionOptions): Promise<ObjectId> {
       assertArgumentCount(arguments, 2, "input and options", "insertOne")

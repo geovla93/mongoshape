@@ -27,12 +27,12 @@ Verification on 2026-12-28 with Node 26.15.1, pnpm 12.10.1, TypeScript 5.9.3, Mo
 
 - `pnpm check` — passed lint, format, package types and consumer types in NodeNext and bundler modes.
 - `pnpm build` — passed.
-- `pnpm test` — 222 tests passed across 2 files on the successful full run. A previous full run had one unrelated order-sensitive group assertion fail; that test passed when isolated.
-- The compiler harness copy is `/private/tmp/mongoshape-facet-bench.mjs`. On the 12-field sample, the same TypeScript 5.9.3 compiler measured the pre-expansion no-facet baseline at 120,893 / 122,849 instantiations for 2 / 8 ordinary branches; the current checkout’s no-facet control at 146,085 / 148,041; and facet branches at 146,265 / 148,899. Sequential check times were 0.83 / 0.84 s for the no-facet control and 0.84 / 0.83 s for facets. Counts show 180 extra instantiations at 2 branches and 858 at 8; check-time differences are within run noise. All fixtures compiled without diagnostics.
+- `pnpm test` — 223 tests passed across 2 files after merging the latest typed lookup changes. The suite also passed before that merge with 222 tests.
+- The compiler harness copy is `/private/tmp/mongoshape-facet-bench.mjs`. On the 12-field sample, TypeScript 5.9.3 measured the pre-expansion no-facet comparator at 120,893 / 122,849 instantiations for 2 / 8 ordinary branches; the merged checkout’s no-facet control at 148,950 / 150,918; and facet branches at 149,130 / 151,764. Sequential check times were 0.85 / 0.89 s for the no-facet control and 0.86 / 0.86 s for facets. Facets add 180 instantiations at 2 branches and 846 at 8; check-time differences are within run noise. All fixtures compiled without diagnostics.
 
 ## Comments
 
 - 2026-12-28: Claimed on `expansion/facet`, based on `integration/expansion` at `7568302`.
-- 2026-12-28: Resolved after the public type, editor, replica-set and installed-package checks passed.
+- 2026-12-28: Resolved after the public type, editor, replica-set and installed-package checks passed. Merged the latest typed lookup changes; facet callbacks still expose only the six agreed methods.
 
 - 2026-12-28: Claimed on `expansion/facet`, based on `integration/expansion` at `7568302`.

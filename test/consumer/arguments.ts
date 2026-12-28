@@ -11,10 +11,14 @@ import {
   number,
   oneOf,
 } from "mongoshape"
-import type { InferQueryRow } from "mongoshape"
+import type { InferCollectionSelect, InferQueryRow } from "mongoshape"
 
 const client = new MongoClient("mongodb://127.0.0.1:27017")
-const orders = collection("orders", { id: objectId("_id"), customerId: string(), amount: number() })
+const orders = collection("orders", {
+  id: objectId("_id"),
+  customerId: string("customer_id"),
+  amount: number(),
+})
 const bound = mongoshape(client.db(), { schema: { orders } }).orders
 const id = new ObjectId()
 void bound.deleteOne({ customerId: "c1" }, { session: client.startSession() })
@@ -38,6 +42,159 @@ const invalidSavedDeleteFilter = { customerId: "c1", typo: true }
 void bound.deleteOne(invalidSavedDeleteFilter)
 // @ts-expect-error Saved delete filters reject hidden invalid keys.
 void bound.deleteMany(invalidSavedDeleteFilter)
+const lookupCustomers = collection("customers", {
+  id: objectId("_id"),
+  code: string("customer_code"),
+  managerId: objectId("manager_id"),
+  name: string("display_name"),
+  optionalDetails: object({ code: string() }).optional(),
+})
+const lookupBound = mongoshape(client.db(), {
+  schema: { shopOrders: orders, shopCustomers: lookupCustomers },
+})
+const customerJoin = lookupBound.shopOrders.aggregate().lookup({
+  from: "shopCustomers",
+  localField: "customerId",
+  foreignField: "code",
+  as: "matches",
+})
+const reshapedJoin = lookupBound.shopOrders
+  .aggregate()
+  .project({ lookupKey: "$customerId" })
+  .lookup({
+    from: "shopCustomers",
+    localField: "lookupKey",
+    foreignField: "code",
+    as: "matches",
+  })
+type ReshapedJoinRow = InferQueryRow<typeof reshapedJoin>
+const reshapedCustomerKey: string = null as unknown as ReshapedJoinRow["lookupKey"]
+void reshapedCustomerKey
+type ExpectedCustomerJoin = InferCollectionSelect<typeof orders> & {
+  matches: InferCollectionSelect<typeof lookupCustomers>[]
+}
+const expectedCustomerJoin: ExpectedCustomerJoin = null as unknown as InferQueryRow<
+  typeof customerJoin
+>
+const actualCustomerJoin: InferQueryRow<typeof customerJoin> =
+  null as unknown as ExpectedCustomerJoin
+void expectedCustomerJoin
+void actualCustomerJoin
+const savedJoinAlternatives =
+  Math.random() > 0.5
+    ? ({
+        from: "shopCustomers",
+        localField: "customerId",
+        foreignField: "code",
+        as: "matches",
+      } as const)
+    : ({
+        from: "shopCustomers",
+        localField: "id",
+        foreignField: "id",
+        as: "byId",
+      } as const)
+const correlatedJoin = lookupBound.shopOrders.aggregate().lookup(savedJoinAlternatives)
+type CorrelatedJoinExpected =
+  | (InferCollectionSelect<typeof orders> & {
+      matches: InferCollectionSelect<typeof lookupCustomers>[]
+    })
+  | (InferCollectionSelect<typeof orders> & {
+      byId: InferCollectionSelect<typeof lookupCustomers>[]
+    })
+const correlatedJoinExpected: CorrelatedJoinExpected = null as unknown as InferQueryRow<
+  typeof correlatedJoin
+>
+const correlatedJoinActual: InferQueryRow<typeof correlatedJoin> =
+  null as unknown as CorrelatedJoinExpected
+void correlatedJoinExpected
+void correlatedJoinActual
+lookupBound.shopCustomers.aggregate().lookup({
+  from: "shopCustomers",
+  localField: "managerId",
+  foreignField: "id",
+  as: "reports",
+})
+const schemaKeyQuery = lookupBound.shopOrders.aggregate()
+// @ts-expect-error Joins accept schema keys from the originating binding.
+schemaKeyQuery.lookup({
+  from: "customers",
+  localField: "customerId",
+  foreignField: "code",
+  as: "matches",
+})
+const storedNameQuery = lookupBound.shopOrders.aggregate()
+// @ts-expect-error Stored-only names are not application field names.
+storedNameQuery.lookup({
+  from: "shopCustomers",
+  localField: "customer_id",
+  foreignField: "code",
+  as: "matches",
+})
+const storedForeignNameQuery = lookupBound.shopOrders.aggregate()
+// @ts-expect-error Foreign fields also use application names.
+storedForeignNameQuery.lookup({
+  from: "shopCustomers",
+  localField: "customerId",
+  foreignField: "customer_code",
+  as: "matches",
+})
+// @ts-expect-error A widened alias cannot establish a fresh field.
+lookupBound.shopOrders.aggregate().lookup({
+  from: "shopCustomers",
+  localField: "customerId",
+  foreignField: "code",
+  as: "matches" as string,
+})
+// @ts-expect-error Aliases cannot collide with retained application fields.
+lookupBound.shopOrders.aggregate().lookup({
+  from: "shopCustomers",
+  localField: "customerId",
+  foreignField: "code",
+  as: "customerId",
+})
+const mismatchedKindQuery = lookupBound.shopOrders.aggregate()
+// @ts-expect-error String and ObjectId join keys must have the same kind.
+mismatchedKindQuery.lookup({
+  from: "shopCustomers",
+  localField: "id",
+  foreignField: "code",
+  as: "matches",
+})
+const storedAliasQuery = lookupBound.shopOrders.aggregate()
+// @ts-expect-error Aliases cannot collide with retained stored field names.
+storedAliasQuery.lookup({
+  from: "shopCustomers",
+  localField: "customerId",
+  foreignField: "code",
+  as: "customer_id",
+})
+// @ts-expect-error Nested keys under an optional parent are not valid join operands.
+lookupBound.shopOrders.aggregate().lookup({
+  from: "shopCustomers",
+  localField: "customerId",
+  foreignField: "optionalDetails.code",
+  as: "matches",
+})
+// @ts-expect-error A lookup specification rejects additional own keys.
+lookupBound.shopOrders.aggregate().lookup({
+  from: "shopCustomers",
+  localField: "customerId",
+  foreignField: "code",
+  as: "matches",
+  extra: true,
+})
+const invalidJoinAlternatives =
+  Math.random() > 0.5
+    ? ({
+        from: "shopCustomers",
+        localField: "customerId",
+        foreignField: "code",
+        as: "matches",
+      } as const)
+    : ({ from: "shopCustomers", localField: "id", foreignField: "code", as: "wrong" } as const)
+// @ts-expect-error Each complete alternative must have a compatible pair.
+lookupBound.shopOrders.aggregate().lookup(invalidJoinAlternatives)
 void bound.findOne({ id, amount: 1 }, { session: client.startSession() })
 void bound.findOne({})
 // @ts-expect-error unknown filter key

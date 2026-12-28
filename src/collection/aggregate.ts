@@ -482,6 +482,116 @@ type AggregateRow<S extends FieldShape> = S extends unknown
     >
   : never
 
+type LookupKind<F> = F extends { readonly kind: "string" | "objectId" }
+  ? F extends { readonly isNullable: false; readonly isOptional: false }
+    ? F["kind"]
+    : never
+  : never
+type LookupFieldAtPath<S extends FieldShape, P extends string> = P extends `${infer H}.${infer T}`
+  ? H extends keyof S
+    ? S[H] extends {
+        readonly kind: "object"
+        readonly isNullable: false
+        readonly isOptional: false
+        readonly children?: infer C
+      }
+      ? C extends FieldShape
+        ? LookupFieldAtPath<C, T>
+        : never
+      : never
+    : never
+  : P extends keyof S
+    ? S[P] extends { readonly isNullable: false; readonly isOptional: false }
+      ? S[P]
+      : never
+    : never
+type LookupPath<S extends FieldShape> = {
+  [P in PipelinePath<S>]: LookupKind<LookupFieldAtPath<S, P>> extends never ? never : P
+}[PipelinePath<S>]
+type LookupPairs<S extends FieldShape, F extends FieldShape> = {
+  [Local in LookupPath<S>]: {
+    [Foreign in LookupPath<F>]: LookupKind<LookupFieldAtPath<S, Local>> extends LookupKind<
+      LookupFieldAtPath<F, Foreign>
+    >
+      ? LookupKind<LookupFieldAtPath<F, Foreign>> extends LookupKind<LookupFieldAtPath<S, Local>>
+        ? { readonly localField: Local; readonly foreignField: Foreign }
+        : never
+      : never
+  }[LookupPath<F>]
+}[LookupPath<S>]
+type LookupSpecFor<
+  S extends FieldShape,
+  Registry extends Record<string, FieldShape>,
+  From extends keyof Registry & string,
+> =
+  LookupPairs<S, Registry[From]> extends infer Pair
+    ? Pair extends {
+        readonly localField: infer Local extends string
+        readonly foreignField: infer Foreign extends string
+      }
+      ? {
+          readonly from: From
+          readonly localField: Local
+          readonly foreignField: Foreign
+          readonly as: string
+        }
+      : never
+    : never
+type LookupSpec<S extends FieldShape, Registry extends Record<string, FieldShape>> = {
+  [From in keyof Registry & string]: LookupSpecFor<S, Registry, From>
+}[keyof Registry & string]
+type LookupStoredAlias<S extends FieldShape, A extends string> = true extends {
+  [K in keyof S & string]: S[K] extends { readonly storedName: A } ? true : never
+}[keyof S & string]
+  ? true
+  : false
+type LookupAliasFree<S extends FieldShape, A extends string> = A extends keyof S
+  ? false
+  : LookupStoredAlias<S, A> extends true
+    ? false
+    : true
+type LookupOutputField<Registry extends Record<string, FieldShape>, A> = A extends {
+  readonly from: infer F extends keyof Registry
+  readonly as: string
+}
+  ? Field<
+      "array",
+      undefined,
+      DocumentOf<Registry[F]>[],
+      false,
+      false,
+      false,
+      undefined,
+      Field<"object", undefined, DocumentOf<Registry[F]>, false, false, false, Registry[F]>
+    >
+  : never
+type LookupShape<
+  S extends FieldShape,
+  Registry extends Record<string, FieldShape>,
+  A,
+> = A extends unknown
+  ? A extends { readonly as: infer Alias extends string }
+    ? Simplify<S & { [K in Alias]: LookupOutputField<Registry, A> }>
+    : never
+  : never
+type LookupSpecValid<S extends FieldShape, Registry extends Record<string, FieldShape>, A> =
+  A extends LookupSpec<S, Registry>
+    ? [InvalidExactAlternative<A, LookupSpec<S, Registry>>] extends [never]
+      ? A extends { readonly as: infer Alias extends string }
+        ? Alias extends "" | "_id" | `${string}.${string}` | `$${string}` | `${string}\0${string}`
+          ? false
+          : string extends Alias
+            ? false
+            : LookupAliasFree<S, Alias>
+        : false
+      : false
+    : false
+type LookupValid<
+  S extends FieldShape,
+  Registry extends Record<string, FieldShape>,
+  A,
+> = false extends (A extends unknown ? LookupSpecValid<S, Registry, A> : never) ? never : unknown
+
 type UnwindablePath<S extends FieldShape> = {
   [K in keyof S & string]: [S[K]] extends [
     Field<"array", string | undefined, unknown, boolean, boolean, boolean, undefined, infer E>,
@@ -577,6 +687,7 @@ interface AggregateStageBuilder<S extends FieldShape> {
     path: R & (string extends R ? never : unknown),
     options: O & NoInfer<ExactUnwindOptions<O>>,
   ): AggregateStageBuilder<UnwoundShape<S, R, UnwindPreserve<O>>>
+  lookup(specification: Record<string, unknown>): AggregateStageBuilder<FieldShape>
 }
 
 export interface FacetStageBuilder<S extends FieldShape> {
@@ -639,43 +750,49 @@ type ValidFacetBranches<B> = keyof B extends never
         : never
     }
 
-export interface AggregateQuery<S extends FieldShape> extends AsyncIterable<AggregateRow<S>> {
+export interface AggregateQuery<
+  S extends FieldShape,
+  Registry extends Record<string, FieldShape> = Record<string, FieldShape>,
+> extends AsyncIterable<AggregateRow<S>> {
   toArray(): Promise<AggregateRow<S>[]>
   facet<const B extends FacetBranches<S>>(
     branches: B & NoInfer<ValidFacetBranches<B>>,
-  ): AggregateQuery<FacetShape<B>>
+  ): AggregateQuery<FacetShape<B>, Registry>
   match<const F>(
     filter: F &
       Filter<S> &
       NoInfer<ExactFilter<F, Filter<S>>> &
       NoInfer<Record<InvalidFilterKeys<S, F>, never>>,
-  ): AggregateQuery<S>
+  ): AggregateQuery<S, Registry>
   group<const A>(
     specification: A & NoInfer<GroupEveryBranch<S, A>>,
-  ): AggregateQuery<GroupShape<S, A>>
+  ): AggregateQuery<GroupShape<S, A>, Registry>
   sort<const A extends SortArgument<S>>(
     specification: A &
       SortArgument<S> &
       NoInfer<
         ValidSortArgument<S, A> extends never ? { readonly [invalidSortArgument]: never } : unknown
       >,
-  ): AggregateQuery<S>
+  ): AggregateQuery<S, Registry>
   skip<const N extends number>(
     count: N & (PageCountValid<N> extends true ? unknown : never),
-  ): AggregateQuery<S>
+  ): AggregateQuery<S, Registry>
   limit<const N extends number>(
     count: N & (PageCountValid<N, true> extends true ? unknown : never),
-  ): AggregateQuery<S>
+  ): AggregateQuery<S, Registry>
   project<const A>(
     specification: A & NoInfer<ProjectionArg<S, A>>,
-  ): AggregateQuery<PipelineProjectShape<S, A>>
+  ): AggregateQuery<PipelineProjectShape<S, A>, Registry>
   unwind<const R extends UnwindReference<S>>(
     path: R & (string extends R ? never : unknown),
-  ): AggregateQuery<UnwoundShape<S, R>>
+  ): AggregateQuery<UnwoundShape<S, R>, Registry>
   unwind<const R extends UnwindReference<S>, const O extends UnwindOptions>(
     path: R & (string extends R ? never : unknown),
     options: O & NoInfer<ExactUnwindOptions<O>>,
-  ): AggregateQuery<UnwoundShape<S, R, UnwindPreserve<O>>>
+  ): AggregateQuery<UnwoundShape<S, R, UnwindPreserve<O>>, Registry>
+  lookup<const A>(
+    specification: A & LookupSpec<S, Registry> & NoInfer<LookupValid<S, Registry, A>>,
+  ): AggregateQuery<LookupShape<S, Registry, A>, Registry>
 }
 type FieldConditionValid<F, V> = F extends FieldDefinition
   ? [V] extends [FieldFilterValue<F>]
@@ -751,9 +868,10 @@ function createStageBuilder(
   fields: FieldShape,
   stages: readonly Stage[],
   origin: object,
+  registry: Readonly<Record<string, { readonly name: string; readonly fields: FieldShape }>> = {},
 ): AggregateStageBuilder<FieldShape> {
   const append = (stage: Stage, nextFields = fields): AggregateStageBuilder<FieldShape> =>
-    createStageBuilder(nextFields, [...stages, stage], origin)
+    createStageBuilder(nextFields, [...stages, stage], origin, registry)
   const builder = {
     facet(branches: Record<string, unknown>) {
       if (arguments.length > 1)
@@ -1581,6 +1699,131 @@ function createStageBuilder(
         Object.freeze(output),
       )
     },
+    lookup(specification: Record<string, unknown>) {
+      if (arguments.length !== 1 || !plainRecord(specification))
+        inputError(
+          "lookup",
+          "invalidLookup",
+          "one plain specification",
+          actualKind(specification),
+          undefined,
+          "aggregate",
+        )
+      const snapshot = ownDataSnapshot(
+        specification,
+        "aggregate",
+        "lookup",
+        "input",
+        undefined,
+        fields,
+      )
+      const expected = ["from", "localField", "foreignField", "as"]
+      const keys = Reflect.ownKeys(snapshot)
+      if (keys.length !== expected.length || expected.some((key) => !Object.hasOwn(snapshot, key)))
+        inputError(
+          "lookup",
+          "invalidLookup",
+          "exactly from, localField, foreignField and as",
+          "extra or missing option",
+          undefined,
+          "aggregate",
+        )
+      const { from, localField, foreignField, as: alias } = snapshot
+      if (typeof from !== "string" || !Object.hasOwn(registry, from))
+        inputError(
+          "lookup.from",
+          "unknownCollection",
+          "schema key in originating binding",
+          actualKind(from),
+          undefined,
+          "aggregate",
+        )
+      if (
+        typeof localField !== "string" ||
+        typeof foreignField !== "string" ||
+        typeof alias !== "string"
+      )
+        inputError(
+          "lookup",
+          "invalidLookup",
+          "string field names and alias",
+          "invalid option kind",
+          undefined,
+          "aggregate",
+        )
+      const fromKey = from as string
+      const localPath = localField as string
+      const foreignPath = foreignField as string
+      const outputAlias = alias as string
+      if (
+        !outputAlias ||
+        outputAlias === "_id" ||
+        outputAlias.includes(".") ||
+        outputAlias.startsWith("$") ||
+        outputAlias.includes("\0") ||
+        Object.hasOwn(fields, outputAlias) ||
+        Object.entries(fields).some(([key, field]) => (field.storedName ?? key) === outputAlias)
+      )
+        inputError(
+          "lookup.as",
+          "invalidOutputAlias",
+          "fresh output alias",
+          actualKind(alias),
+          undefined,
+          "aggregate",
+        )
+      const foreign = registry[fromKey]!
+      const left = resolveFieldPath(
+        fields,
+        localPath,
+        "aggregate",
+        "lookup.localField",
+        "string",
+        "unsupportedLookup",
+      )
+      const right = resolveFieldPath(
+        foreign.fields,
+        foreignPath,
+        "aggregate",
+        "lookup.foreignField",
+        "string",
+        "unsupportedLookup",
+      )
+      const valid = (field: FieldShape[string], parents: FieldShape[string][]) =>
+        (field.kind === "string" || field.kind === "objectId") &&
+        !field.isOptional &&
+        !field.isNullable &&
+        parents.every((parent) => !parent.isOptional && !parent.isNullable)
+      if (
+        !valid(left.field, left.parents) ||
+        !valid(right.field, right.parents) ||
+        left.field.kind !== right.field.kind
+      )
+        inputError(
+          "lookup",
+          "unsupportedLookup",
+          "matching required non-nullable string or ObjectId fields",
+          "incompatible fields",
+          right.storedPath,
+          "aggregate",
+        )
+      const element = new Field("object", undefined, undefined, foreign.fields)
+      const nextFields = {
+        ...fields,
+        [outputAlias]: new Field("array", undefined, undefined, undefined, element),
+      }
+      return append(
+        {
+          $lookup: {
+            from: foreign.name,
+            localField: left.storedPath,
+            foreignField: right.storedPath,
+            as: outputAlias,
+          },
+        },
+        nextFields,
+      )
+    },
   } as unknown as AggregateStageBuilder<FieldShape>
   builderStates.set(builder, { origin, fields, stages })
   return builder
@@ -1624,14 +1867,21 @@ function createFacetBranch<S extends FieldShape>(
   return state
 }
 
-export function createAggregate<S extends FieldShape>(
+export function createAggregate<S extends FieldShape, Registry extends Record<string, FieldShape>>(
   initial: S,
   native: DriverAggregate,
   options?: { readonly session?: ClientSession },
-): AggregateQuery<S> {
+  registry: Readonly<{
+    [K in keyof Registry]: { readonly name: string; readonly fields: Registry[K] }
+  }> = {} as Readonly<{
+    [K in keyof Registry]: { readonly name: string; readonly fields: Registry[K] }
+  }>,
+): AggregateQuery<S, Registry> {
   const session = validateSessionOptions(options, "aggregate")
   const origin = {}
-  const executable = (builder: AggregateStageBuilder<FieldShape>): AggregateQuery<FieldShape> => {
+  const executable = (
+    builder: AggregateStageBuilder<FieldShape>,
+  ): AggregateQuery<FieldShape, Registry> => {
     const state = builderStates.get(builder)!
     const consume = async function* (): AsyncIterableIterator<DocumentOf<FieldShape>> {
       const cursor = native.aggregate(state.stages as Document[], {
@@ -1657,7 +1907,10 @@ export function createAggregate<S extends FieldShape>(
       },
     })
     builderStates.set(query, state)
-    return query as unknown as AggregateQuery<FieldShape>
+    return query as unknown as AggregateQuery<FieldShape, Registry>
   }
-  return executable(createStageBuilder(initial, [], origin)) as unknown as AggregateQuery<S>
+  return executable(createStageBuilder(initial, [], origin, registry)) as unknown as AggregateQuery<
+    S,
+    Registry
+  >
 }
