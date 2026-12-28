@@ -197,6 +197,8 @@ export async function verifyEditor(consumerDirectory) {
       ["elementFieldWithContainers", ["country", "priority"]],
       ["elementCondition", ["$ne", "$gt"]],
       ["elementChoice", ["GR", "US"]],
+      ["extremaDatePath", ["$placedAt"]],
+      ["extremaAmountPath", ["$amount"]],
     ]
     const completions = []
     for (const [label, expected] of completionCases) {
