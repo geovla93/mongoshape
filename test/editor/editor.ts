@@ -18,6 +18,7 @@ const orders = collection("orders", {
   customerId: string("customer_id"),
   amount: number(),
   status: oneOf(["open", "paid"]),
+  tags: array(oneOf(["sale", "vip"])),
   placedAt: date(),
   shipping: object("shipping_address", { postalCode: string("postal_code"), city: string() })
     .nullable()
@@ -135,5 +136,8 @@ bound.updateOne(
   { id: new ObjectId(), ...withAddress() },
   { $set: { "shipping.postalCode": "10558" } },
 )
+bound.updateOne({ id: new ObjectId() }, { $push: { tags: "/*completion:pushValue*/sale" } })
+bound.deleteOne({ status: "open" /*completion:deleteOneFilter*/ })
+bound.deleteMany({/*completion:deleteManyFilter*/})
 
 void [inlineFilter, savedQuery, returnedQuery, renamed, copiedAddress]
