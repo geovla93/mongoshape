@@ -12,6 +12,7 @@ import {
   uuid,
 } from "mongoshape"
 import type { Db } from "mongodb"
+import type { InferQueryRow } from "mongoshape"
 
 const orders = collection("orders", {
   id: objectId("_id"),
@@ -29,6 +30,7 @@ function checkPaidOrderTypes(nativeDb: Db) {
     .group({
       _id: "$customerId",
       total: { $sum: "$amount" },
+      mean: { $avg: "$amount" },
       low: { $min: "$amount" },
       high: { $max: "$amount" },
       latest: { $max: "$placedAt" },
@@ -38,10 +40,14 @@ function checkPaidOrderTypes(nativeDb: Db) {
   type Equal<A, B> =
     (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false
   const exactRows: Equal<
-    Awaited<typeof rowsPromise>,
-    { _id: string; total: number; low: number; high: number; latest: Date }[]
+    InferQueryRow<typeof totals>[],
+    { _id: string; total: number; mean: number; low: number; high: number; latest: Date }[]
   > = true
-  void exactRows
+  const exactPromiseRows: Equal<
+    Awaited<typeof rowsPromise>,
+    { _id: string; total: number; mean: number; low: number; high: number; latest: Date }[]
+  > = true
+  void [exactRows, exactPromiseRows]
   // @ts-expect-error Grouped rows discard source fields.
   void totals.match({ status: "paid" })
 }
@@ -92,6 +98,7 @@ try {
     .group({
       _id: "$customerId",
       total: { $sum: "$amount" },
+      mean: { $avg: "$amount" },
       low: { $min: "$amount" },
       high: { $max: "$amount" },
       latest: { $max: "$placedAt" },
@@ -102,6 +109,7 @@ try {
     rows.length !== 1 ||
     rows[0]?._id !== "c1" ||
     rows[0].total !== 110 ||
+    rows[0].mean !== 55 ||
     rows[0].low !== 45 ||
     rows[0].high !== 65 ||
     rows[0].latest?.toISOString() !== "2026-01-03T00:00:00.000Z"
