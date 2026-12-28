@@ -33,7 +33,7 @@ const stats = db.shopOrders.aggregate().match({ status: "paid" }).group({
 Evidence:
 
 - `pnpm check` and `pnpm build` passed with pinned pnpm 12.10.1. Consumer assertions passed in NodeNext and bundler modes, including exact `InferQueryRow` and independently written expected types, Decimal128 and optional Decimal128, numeric and Decimal128 alternatives, and invalid operand/operator alternatives.
-- `pnpm test` passed: 213 tests across 2 files. The installed application test compared mapped aggregation with independently authored native stages on stored names. Numeric values 65 and string `"45"` yielded mean 65 and count 2; Decimal128 values 1.25 and 2.75 yielded a Decimal128 `2.00`. It also covered missing, null and all-nonnumeric operands, empty input, repeat consumption, later match and regroup, malformed accumulator input, decimal zero, Long and unexpected null results.
+- `pnpm test` passed: 214 tests across 2 files after integrating the current expansion tip. The installed application test compared mapped aggregation with independently authored native stages on stored names. Numeric values 65 and string `"45"` yielded mean 65 and count 2; Decimal128 values 1.25 and 2.75 yielded a Decimal128 `2.00`. It also covered missing, null and all-nonnumeric operands, empty input, repeat consumption, later match and regroup, malformed accumulator input, decimal zero, Long and unexpected null results.
 - Existing sum and count restrictions remained covered by the full suite. The installed paid-orders consumer checks the average beside sum, extrema and count.
 - The commands emitted pnpm's workspace-hoist warning because this worktree reused `node_modules` through the requested symlink; each script completed successfully using the pinned toolchain.
 
@@ -41,3 +41,4 @@ Evidence:
 
 - 2026-12-28: Claimed on branch `expansion/average`, based on `integration/expansion` at `1f5461b`.
 - 2026-12-28: Resolved after pinned checks and the full replica-set suite passed. The test used the isolated expansion replica set and dropped its `group_average_orders` fixture in `finally`.
+- 2026-12-28: Rechecked after merging `integration/expansion` at `86b3702`; `pnpm check`, `pnpm build` and `pnpm test` passed, with 214 tests across 2 files.
