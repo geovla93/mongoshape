@@ -27,6 +27,20 @@ const orders = collection("orders", {
 const bound = mongoshape(new MongoClient("mongodb://127.0.0.1:27017").db(), {
   schema: { shopOrders: orders },
 }).shopOrders
+const lookupCustomers = collection("customers", {
+  id: objectId("_id"),
+  code: string("customer_code"),
+  displayName: string("display_name"),
+})
+const lookupBound = mongoshape(new MongoClient("mongodb://127.0.0.1:27017").db(), {
+  schema: { shopOrders: orders, shopCustomers: lookupCustomers },
+})
+lookupBound.shopOrders.aggregate().lookup({
+  from: "/*completion:lookupSchema*/shopCustomers",
+  localField: "/*completion:lookupLocal*/customerId",
+  foreignField: "/*completion:lookupForeign*/code",
+  as: "matches",
+})
 const taggedOrders = collection("tagged-orders", {
   id: objectId("_id"),
   tags: array(oneOf(["sale", "vip"]).nullable())
