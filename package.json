@@ -20,7 +20,8 @@
   },
   "scripts": {
     "build": "pnpm run typecheck && tsdown",
-    "check": "pnpm run lint && pnpm run format:check && pnpm run typecheck && pnpm run typecheck:test && pnpm run typecheck:consumer",
+    "check": "pnpm run lint && pnpm run format:check && pnpm run typecheck && pnpm run typecheck:test && pnpm run typecheck:consumer && pnpm run check:docs",
+    "check:docs": "node test/docs.ts",
     "lint": "oxlint --deny-warnings",
     "lint:fix": "oxlint --deny-warnings --fix",
     "format": "oxfmt --write",
