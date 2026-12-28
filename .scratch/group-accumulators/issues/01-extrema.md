@@ -33,6 +33,7 @@ Evidence:
 
 - `pnpm check` and `pnpm build` passed with pinned pnpm 12.10.1. The source and consumer TypeScript checks covered NodeNext and bundler resolution; lint and formatting checks passed.
 - `pnpm test` passed: 209 tests across 2 files, including installed application type checks and editor completions.
+- The installed package's `paid-orders.ts` consumer names the grouped row with `InferQueryRow`, checks it against an independent expected type, and runs an ESM query whose numeric extrema and latest Date are asserted. The shape-changing `release-types.ts` consumer also checks `InferQueryRow` beside an independent `Awaited<ReturnType<toArray>>[number]` assertion after regrouping.
 - The replica-set test compared the public query with separately authored native `$group` stages on `total_amount` and `placed_at`. It checked Decimal128 and Date instances, repeated consumption, the original paid source query, optional and nested no-value results, empty input, later filtering/projection/regrouping, and fake driver rows with a wrong kind and unexpected null.
 - Consumer type probes covered number, Decimal128, Date, optional and nullable nested paths, valid and invalid reference unions, broad strings, wrong kinds, extra accumulator operators, and alias use after match, projection and regrouping.
 

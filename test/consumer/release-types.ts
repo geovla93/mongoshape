@@ -1,5 +1,6 @@
 import {
   collection,
+  date,
   decimal128,
   mongoshape,
   number,
@@ -32,6 +33,7 @@ const completeOrders = collection("complete-release-type-orders", {
   customerId: string("customer_id"),
   status: oneOf(["open", "paid"]),
   amount: number(),
+  placedAt: date(),
   price: decimal128(),
   shipping: object({ postalCode: string("postal_code") })
     .nullable()
@@ -47,6 +49,7 @@ const paidFindExact: Equal<
     customerId: string
     status: "open" | "paid"
     amount: number
+    placedAt: Date
     price: Decimal128
     shipping?: { postalCode: string } | null
   }
@@ -73,6 +76,7 @@ const withoutAmountExact: Equal<
     id: import("mongodb").ObjectId
     customerId: string
     status: "open" | "paid"
+    placedAt: Date
     price: Decimal128
     shipping?: { postalCode: string } | null
   }
@@ -129,6 +133,36 @@ const decimalChoiceReport = completeBound
 type DecimalChoiceRow = InferQueryRow<typeof decimalChoiceReport>
 const decimalChoiceExact: Equal<DecimalChoiceRow, { _id: null; sum: number | Decimal128 }> = true
 void decimalChoiceExact
+const extremaReport = completeBound.aggregate().group({
+  _id: null,
+  low: { $min: "$amount" },
+  latest: { $max: "$placedAt" },
+})
+type ExtremaReportRow = InferQueryRow<typeof extremaReport>
+const extremaReportExact: Equal<ExtremaReportRow, { _id: null; low: number; latest: Date }> = true
+const extremaReportIndependent: Equal<
+  Awaited<ReturnType<typeof extremaReport.toArray>>[number],
+  { _id: null; low: number; latest: Date }
+> = true
+const reshapedExtremaReport = extremaReport
+  .match({ low: { $gte: 0 } })
+  .project({ minimum: "$low", latest: 1 })
+  .group({ _id: null, low: { $min: "$minimum" }, latest: { $max: "$latest" } })
+type ReshapedExtremaReportRow = InferQueryRow<typeof reshapedExtremaReport>
+const reshapedExtremaExact: Equal<
+  ReshapedExtremaReportRow,
+  { _id: null; low: number; latest: Date }
+> = true
+const reshapedExtremaIndependent: Equal<
+  Awaited<ReturnType<typeof reshapedExtremaReport.toArray>>[number],
+  { _id: null; low: number; latest: Date }
+> = true
+void [
+  extremaReportExact,
+  extremaReportIndependent,
+  reshapedExtremaExact,
+  reshapedExtremaIndependent,
+]
 type ToArrayRow = Awaited<ReturnType<typeof releaseReport.toArray>>[number]
 const toArrayAgreement: Equal<ReleaseReportRow, ToArrayRow> = true
 void toArrayAgreement
