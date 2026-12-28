@@ -99,6 +99,9 @@ export type UpdateArgument<S extends FieldShape> = NonEmpty<{
   readonly $push?: NonEmpty<{
     readonly [P in UpdatePushPath<S>]: UpdatePushValue<FieldAtPath<S, P>>
   }>
+  readonly $addToSet?: NonEmpty<{
+    readonly [P in UpdatePushPath<S>]: UpdatePushValue<FieldAtPath<S, P>>
+  }>
 }>
 
 export type UpdateResult = { matchedCount: number; modifiedCount: number }
@@ -134,11 +137,17 @@ function mapUpdate(
     Record<string, unknown>
   >
   for (const [operator, values] of Object.entries(entries)) {
-    if (operator !== "$set" && operator !== "$unset" && operator !== "$inc" && operator !== "$push")
+    if (
+      operator !== "$set" &&
+      operator !== "$unset" &&
+      operator !== "$inc" &&
+      operator !== "$push" &&
+      operator !== "$addToSet"
+    )
       inputError(
         `update.${operator}`,
         "unsupportedOperator",
-        "$set, $unset, $inc or $push",
+        "$set, $unset, $inc, $push or $addToSet",
         "string",
         undefined,
         operation,
@@ -211,7 +220,7 @@ function mapUpdate(
         mappedValues[resolved.storedPath] = value
         continue
       }
-      if (operator === "$push") {
+      if (operator === "$push" || operator === "$addToSet") {
         if (
           field.kind !== "array" ||
           field.isNullable ||

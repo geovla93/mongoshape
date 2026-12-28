@@ -35,6 +35,22 @@ const taggedOrders = collection("tagged-orders", {
 const taggedBound = mongoshape(new MongoClient("mongodb://127.0.0.1:27017").db(), {
   schema: { taggedOrders },
 }).taggedOrders
+const updateTagsBound = mongoshape(new MongoClient("mongodb://127.0.0.1:27017").db(), {
+  schema: {
+    updateTags: collection("update-tags", {
+      id: objectId("_id"),
+      tags: array(oneOf(["sale", "vip"])),
+    }),
+  },
+}).updateTags
+updateTagsBound.updateOne(
+  { id: new ObjectId() },
+  {
+    /*completion:addToSetOperator*/ $addToSet: {
+      /*completion:addToSetPath*/ tags: "/*completion:addToSetValue*/sale",
+    },
+  },
+)
 taggedBound.find({/*completion:arrayField*/})
 taggedBound.find({
   tags: { /*completion:arrayOperators*/ $contains: "/*completion:arrayChoice*/sale" },

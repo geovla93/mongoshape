@@ -424,6 +424,37 @@ void partialUpdateBound.updateOne(
   { shipping: { $hasValue: true } },
   { $push: { "shipping.labels": "fragile" } },
 )
+void partialUpdateBound.updateOne({ amount: 1 }, { $addToSet: { tags: "sale" } })
+const conditionalAddToSetUpdate: { $addToSet: { tags: "sale" } } | { $set: { amount: 2 } } =
+  Math.random() > 0.5 ? { $addToSet: { tags: "sale" } } : { $set: { amount: 2 } }
+void partialUpdateBound.updateMany({ amount: 1 }, conditionalAddToSetUpdate)
+void partialUpdateBound.updateOne(
+  { shipping: { $hasValue: true } },
+  { $addToSet: { "shipping.labels": "fragile" } },
+)
+// @ts-expect-error Add-to-set values must match the array element type.
+void partialUpdateBound.updateOne({ amount: 1 }, { $addToSet: { tags: 1 } })
+// @ts-expect-error Add-to-set values must preserve array element choices.
+void partialUpdateBound.updateOne({ amount: 1 }, { $addToSet: { tags: "other" } })
+// @ts-expect-error Array fields cannot be add-to-set scalar targets.
+void partialUpdateBound.updateOne({ amount: 1 }, { $addToSet: { amount: 1 } })
+void partialUpdateBound.updateOne(
+  { amount: 1 },
+  // @ts-expect-error A path cannot be pushed and add-to-set in one update.
+  { $push: { tags: "sale" }, $addToSet: { tags: "sale" } },
+)
+void partialUpdateBound.updateOne(
+  { amount: 1 },
+  // @ts-expect-error A path cannot be set and add-to-set in one update.
+  { $set: { tags: ["sale"] }, $addToSet: { tags: "sale" } },
+)
+void partialUpdateBound.updateOne(
+  { shipping: { $hasValue: true } },
+  // @ts-expect-error A parent and its child cannot be updated together.
+  { $set: { shipping: { postalCode: "x", labels: [] } }, $addToSet: { "shipping.labels": "x" } },
+)
+// @ts-expect-error Dotted add-to-set targets require an unconditional parent guard.
+void partialUpdateBound.updateOne({ amount: 1 }, { $addToSet: { "shipping.labels": "x" } })
 // @ts-expect-error Push values must match the array element type.
 void partialUpdateBound.updateOne({ amount: 1 }, { $push: { tags: 1 } })
 // @ts-expect-error Push values must preserve array element choices.
