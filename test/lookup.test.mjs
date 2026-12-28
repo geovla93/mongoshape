@@ -500,6 +500,39 @@ describe("installed application on a replica set", () => {
 
   afterEach(() => vi.restoreAllMocks())
 
+  it("reads an alternate root ID alongside an application field named _id", async () => {
+    const definition = api.collection("alternate_read_ids", {
+      orderId: api.objectId("_id"),
+      _id: api.string("legacy_id"),
+      status: api.oneOf(["open", "paid"]),
+    })
+    const native = first.collection("alternate_read_ids")
+    const bound = api.mongoshape(first, { schema: { alternateOrders: definition } }).alternateOrders
+    const ids = [new api.ObjectId(), new api.ObjectId()]
+    await native.insertMany([
+      { _id: ids[0], legacy_id: "old-1", status: "open" },
+      { _id: ids[1], legacy_id: "old-2", status: "paid" },
+    ])
+
+    const projected = await bound.find({}, { projection: { _id: 1 }, sort: { _id: 1 } }).toArray()
+    expect(projected).toStrictEqual([
+      { orderId: ids[0], _id: "old-1" },
+      { orderId: ids[1], _id: "old-2" },
+    ])
+    expect(await bound.findOne({ _id: "old-2" })).toStrictEqual({
+      orderId: ids[1],
+      _id: "old-2",
+      status: "paid",
+    })
+    expect(await bound.countDocuments({ status: "open" })).toBe(1)
+    expect((await bound.distinct("_id", {})).toSorted()).toStrictEqual(["old-1", "old-2"])
+    const findCommand = commands.find(
+      (event) => event.commandName === "find" && event.command.find === "alternate_read_ids",
+    ).command
+    expect(findCommand.projection).toStrictEqual({ legacy_id: 1 })
+    expect([...findCommand.sort]).toStrictEqual([["legacy_id", 1]])
+  })
+
   it("sorts projected reads by mapped fields without adding a tie breaker", async () => {
     const definition = api.collection("sorted_projected_orders", {
       id: api.objectId("_id"),
@@ -6876,3 +6909,47 @@ describe("existing shop adoption", () => {
     expect(numericDirect).toStrictEqual([{ _id: "c1", total: 110, count: 2 }])
   })
 })
+
+it("offers only application field names for read options and distinct paths", () => {
+  const consumerRequire = createRequire(join(shopApp.consumerDirectory, "package.json"))
+  const ts = consumerRequire("typescript")
+  const fileName = join(shopApp.consumerDirectory, "read-completion-probe.ts")
+  const source = [
+    'import { collection, objectId, string, number, mongoshape } from "mongoshape"',
+    'import type { Db } from "mongodb"',
+    'const definition = collection("orders", { orderId: objectId("_id"), _id: string("legacy_id"), customerId: string("customer_id"), amount: number() })',
+    "declare const native: Db",
+    "const bound = mongoshape(native, { schema: { orders: definition } }).orders",
+    "bound.find({  })",
+    "bound.find({}, { projection: {  } })",
+    "bound.find({}, { sort: {  } })",
+    'bound.distinct("", {})',
+  ].join("\n")
+  const options = ts.getParsedCommandLineOfConfigFile(
+    join(shopApp.consumerDirectory, "tsconfig.json"),
+    {},
+    {
+      ...ts.sys,
+      onUnRecoverableConfigFileDiagnostic: (diagnostic) => {
+        throw new Error(ts.flattenDiagnosticMessageText(diagnostic.messageText, "\n"))
+      },
+    },
+  ).options
+  const probe = createCompletionProbe(
+    ts,
+    { [fileName]: source },
+    options,
+    shopApp.consumerDirectory,
+  )
+  const completions = (needle, offset = 0) =>
+    probe.entriesAt(fileName, source.indexOf(needle) + offset)
+  for (const entries of [
+    completions("bound.find({  })", "bound.find({ ".length),
+    completions("projection: {  }", "projection: { ".length),
+    completions("sort: {  }", "sort: { ".length),
+    completions('bound.distinct("", {})', 'bound.distinct("'.length),
+  ]) {
+    expect(entries).toEqual(expect.arrayContaining(["orderId", "_id", "customerId", "amount"]))
+    expect(entries).not.toContain("customer_id")
+  }
+}, 120_000)
