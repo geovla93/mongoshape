@@ -163,6 +163,58 @@ const paidReport = paidTotals.facet({
       revenue: { $sum: "$total" },
     }),
 })
+declare const broadFacetName: string
+// @ts-expect-error A computed broad string cannot define a checked facet alias.
+void paidTotals.facet({ [broadFacetName]: (branch) => branch.limit(1) })
+const savedFacetCallback = (_branch: unknown): never => {
+  throw new Error("type-only facet callback")
+}
+const broadSavedFacetMap = { [broadFacetName]: savedFacetCallback }
+// @ts-expect-error A saved broad string alias map cannot define checked facet rows.
+void paidTotals.facet(broadSavedFacetMap)
+const lookupAliasChoice: "buyers" | "matches" = Math.random() > 0.5 ? "buyers" : "matches"
+const lookupAliasAlternatives = facetJoinBound.reportOrders.aggregate().lookup({
+  from: "shopCustomers",
+  localField: "customerId",
+  foreignField: "code",
+  as: lookupAliasChoice,
+})
+type LookupAliasAlternativeRow = InferQueryRow<typeof lookupAliasAlternatives>
+type LookupAliasAlternativeExpected =
+  | {
+      id: ObjectId
+      customerId: string
+      amount: number
+      status: "open" | "paid"
+      buyers: { id: ObjectId; code: string; displayName: string; profile?: { label: string } }[]
+    }
+  | {
+      id: ObjectId
+      customerId: string
+      amount: number
+      status: "open" | "paid"
+      matches: { id: ObjectId; code: string; displayName: string; profile?: { label: string } }[]
+    }
+const lookupAliasAlternativesExact: Equal<
+  LookupAliasAlternativeRow,
+  LookupAliasAlternativeExpected
+> = true
+void lookupAliasAlternativesExact
+const facetLookupAliasAlternatives = facetJoinBound.reportOrders.aggregate().facet({
+  detail: (branch) =>
+    branch.lookup({
+      from: "shopCustomers",
+      localField: "customerId",
+      foreignField: "code",
+      as: lookupAliasChoice,
+    }),
+})
+type FacetLookupAliasAlternativeRow = InferQueryRow<typeof facetLookupAliasAlternatives>
+const facetLookupAliasAlternativesExact: Equal<
+  FacetLookupAliasAlternativeRow,
+  { detail: LookupAliasAlternativeExpected[] }
+> = true
+void facetLookupAliasAlternativesExact
 const paidReportRows = paidReport.toArray()
 const paidReportRowsExact: Equal<
   Awaited<typeof paidReportRows>,

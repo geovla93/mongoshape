@@ -581,8 +581,8 @@ type LookupStageArgument<S extends FieldShape, Registry extends Record<string, F
   NoInfer<LookupValid<S, Registry, A>>
 
 interface AggregateStageBuilder<S extends FieldShape> {
-  facet<const B extends FacetBranches<S>>(
-    branches: B & NoInfer<ValidFacetBranches<B>>,
+  facet<const B extends object>(
+    branches: B & FacetBranches<S, Record<string, FieldShape>, B>,
   ): AggregateStageBuilder<FacetShape<B>>
   match<const F>(filter: MatchStageArgument<S, F>): AggregateStageBuilder<S>
   group<const A>(specification: GroupStageArgument<S, A>): AggregateStageBuilder<GroupShape<S, A>>
@@ -640,8 +640,17 @@ type FacetCallback<S extends FieldShape, Registry extends Record<string, FieldSh
 ) => { readonly [facetStageBrand]: true }
 type FacetBranches<
   S extends FieldShape,
-  Registry extends Record<string, FieldShape> = Record<string, FieldShape>,
-> = Record<string, FacetCallback<S, Registry>>
+  Registry extends Record<string, FieldShape>,
+  B extends object,
+> = {
+  [K in keyof B]: K extends string
+    ? string extends K
+      ? never
+      : K extends "" | "_id" | `$${string}` | `${string}.${string}` | `${string}\0${string}`
+        ? never
+        : FacetCallback<S, Registry>
+    : never
+}
 type FacetBranchShape<C> = C extends (
   ...args: infer _A
 ) => FacetStageBuilder<infer F, infer _R, true>
@@ -663,25 +672,13 @@ type FacetShape<B> = {
     ? FacetArrayField<FacetBranchShape<B[K]>>
     : never
 }
-type ValidFacetBranches<B> = keyof B extends never
-  ? never
-  : {
-      [K in keyof B]: K extends string
-        ? K extends "" | "_id" | `$${string}` | `${string}.${string}` | `${string}\0${string}`
-          ? never
-          : B[K] extends (...args: never[]) => unknown
-            ? B[K]
-            : never
-        : never
-    }
-
 export interface AggregateQuery<
   S extends FieldShape,
   Registry extends Record<string, FieldShape> = Record<string, FieldShape>,
 > extends AsyncIterable<AggregateRow<S>> {
   toArray(): Promise<AggregateRow<S>[]>
-  facet<const B extends FacetBranches<S, Registry>>(
-    branches: B & NoInfer<ValidFacetBranches<B>>,
+  facet<const B extends object>(
+    branches: B & FacetBranches<S, Registry, B>,
   ): AggregateQuery<FacetShape<B>, Registry>
   match<const F>(filter: MatchStageArgument<S, F>): AggregateQuery<S, Registry>
   group<const A>(
@@ -744,7 +741,11 @@ type GroupKeyArgumentValid<S extends FieldShape, A> = A extends { readonly _id: 
         : "_id" extends PresentKeys<Key>
           ? false
           : false extends {
-                [K in PresentKeys<Key>]: Key[K] extends GroupKeyReference<S> ? true : false
+                [K in PresentKeys<Key>]: ValidGroupAlias<K> extends true
+                  ? Key[K] extends GroupKeyReference<S>
+                    ? true
+                    : false
+                  : false
               }[PresentKeys<Key>]
             ? false
             : true

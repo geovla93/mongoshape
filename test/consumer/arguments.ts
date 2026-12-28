@@ -559,6 +559,21 @@ const widenedNamedKey = { _id: { customer: "$customerId" as string } }
 reportBound.aggregate().group(widenedNamedKey)
 // @ts-expect-error Named group keys cannot include an optional path.
 postalGroupBound.aggregate().group({ _id: { postalCode: "$shipping.postalCode" } })
+// @ts-expect-error Named group key aliases cannot contain dots.
+reportBound.aggregate().group({ _id: { "bad.name": "$customerId" } })
+// @ts-expect-error Named group key aliases cannot be empty.
+reportBound.aggregate().group({ _id: { "": "$customerId" } })
+// @ts-expect-error Named group key aliases cannot start with a dollar sign.
+reportBound.aggregate().group({ _id: { $bad: "$customerId" } })
+// @ts-expect-error Named group key aliases cannot contain NUL.
+reportBound.aggregate().group({ _id: { ["bad\0name"]: "$customerId" } })
+const symbolGroupKey = Symbol("customer")
+// @ts-expect-error Named group key aliases must be strings.
+reportBound.aggregate().group({ _id: { [symbolGroupKey]: "$customerId" } })
+declare const broadGroupKeyRecord: Record<string, "$customerId">
+// @ts-expect-error Named group keys cannot use a broad string index signature.
+reportBound.aggregate().group({ _id: broadGroupKeyRecord })
+reportBound.aggregate().group({ _id: { ["__proto__"]: "$customerId" } })
 // @ts-expect-error Computed keys are not supported.
 postalGroupBound.aggregate().group({ _id: { $literal: "10558" } })
 const decimalBound = mongoshape(client.db(), {
