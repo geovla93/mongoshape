@@ -32,3 +32,5 @@ Verification on 2026-12-28 with Node 26.15.1, pnpm 12.10.1, TypeScript 5.9.3 and
 
 - 2026-12-28: Claimed on `expansion/reshaped`, based on `integration/expansion` at `4032df7`. Merged the latest integration tip `178df14` before final verification.
 - 2026-12-28: Resolved after public consumer, editor, native aggregate, malformed-result and unwind coverage passed with the full package checks.
+- 2026-12-28: Follow-up after `baf12d4`: lookup output inference now distributes a literal alias union into one-key row alternatives instead of adding every alias at once. Added exact `InferQueryRow` controls for parent lookups and lookup inside facets; the consumer typecheck passed.
+- 2026-12-28: Final follow-up verification on `expansion/review`: the exact parent and facet alias-union row controls pass in both consumer module-resolution modes, and the full package test suite passed (226 tests across 2 files).

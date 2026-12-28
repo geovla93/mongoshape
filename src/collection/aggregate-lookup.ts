@@ -97,7 +97,9 @@ export type LookupShape<
   A,
 > = A extends unknown
   ? A extends { readonly as: infer Alias extends string }
-    ? Simplify<S & { [K in Alias]: LookupOutputField<Registry, A> }>
+    ? Alias extends unknown
+      ? Simplify<S & { [K in Alias]: LookupOutputField<Registry, A> }>
+      : never
     : never
   : never
 type LookupSpecValid<S extends FieldShape, Registry extends Record<string, FieldShape>, A> =
