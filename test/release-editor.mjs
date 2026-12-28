@@ -193,6 +193,7 @@ export async function verifyEditor(consumerDirectory) {
       ["arrayChoice", ['"sale"', '"vip"']],
       ["elementOperator", ["$elemMatch"]],
       ["elementField", ["country"]],
+      ["elementFieldWithContainers", ["country", "priority"]],
       ["elementChoice", ['"GR"', '"US"']],
     ]
     const completions = []
@@ -206,12 +207,14 @@ export async function verifyEditor(consumerDirectory) {
         label === "elementOperator"
           ? ["$contains", "$all", "$isNull", "postal_code"]
           : label === "elementField"
-            ? ["postal_code", "details", "$in", "$isNull"]
-            : label === "grouped"
-              ? ["status", "customerId", "amount"]
-              : label === "renamed"
-                ? ["_id", "status"]
-                : []
+            ? ["postal_code", "$in", "$isNull"]
+            : label === "elementFieldWithContainers"
+              ? ["nested", "aliases", "$in", "$isNull"]
+              : label === "grouped"
+                ? ["status", "customerId", "amount"]
+                : label === "renamed"
+                  ? ["_id", "status"]
+                  : []
       for (const name of forbidden)
         assert.ok(
           !names.includes(name),

@@ -45,12 +45,22 @@ const addressBound = mongoshape(new MongoClient("mongodb://127.0.0.1:27017").db(
         object({
           country: oneOf(["GR", "US"]),
           postalCode: string("postal_code").nullable(),
+          priority: number(),
+          nested: object({ code: string() }),
+          aliases: array(string()),
         }),
       ),
     }),
   },
 }).orders
 addressBound.find({ addresses: { /*completion:elementOperator*/ $size: 2 } })
+addressBound.find({
+  addresses: {
+    /*completion:elementForbidden*/ $elemMatch: {
+      /*completion:elementFieldWithContainers*/ postalCode: "10558",
+    },
+  },
+})
 addressBound.find({
   addresses: {
     $elemMatch: { /*completion:elementField*/ postalCode: "10558" },

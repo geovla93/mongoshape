@@ -456,19 +456,6 @@ An empty `tags` array does not match `$contains` or a positive `$all` condition;
 
 Use `$elemMatch` when one embedded document in an array must satisfy every condition. Child fields use application names, including their declared stored-name mappings. The filter keeps the full matching array in the returned document; it does not select or trim the matching element. Element conditions accept direct scalar equality, `$eq`, `$ne` and ordered comparisons on supported scalar fields. They do not accept nested paths, logical keys or array operands.
 
-```ts
-const greekDelivery = {
-  addresses: {
-    $elemMatch: {
-      country: "GR",
-      postalCode: { $eq: "10558", $ne: "00000" },
-    },
-  },
-}
-
-const ordersWithGreekDelivery = await nestedBound.find(greekDelivery).toArray()
-```
-
 Use an existing MongoDB driver `Db` as `nativeDb`.
 
 ```ts
@@ -489,6 +476,23 @@ const nestedBound = mongoshape(nativeDb, {
     }),
   },
 }).orders
+
+const greekDelivery = {
+  addresses: {
+    $elemMatch: {
+      country: "GR",
+      postalCode: { $eq: "10558", $ne: "00000" },
+    },
+  },
+}
+
+const ordersWithGreekDelivery = await nestedBound.find(greekDelivery).toArray()
+```
+
+`$size` applies to any declared array and requires an integer from 0 through 2,147,483,647. `$all` applies only to scalar arrays and requires a nonempty dense list of non-null declared element values; combine it with `$size` when the exact length matters. `$contains` applies only to scalar arrays, while `$elemMatch` applies only to arrays of embedded documents.
+
+```ts
+// `nestedBound` is defined in the preceding example.
 
 void nestedBound.find({ note: null })
 void nestedBound.find({ note: { $isNull: true } })

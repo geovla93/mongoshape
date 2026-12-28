@@ -1771,43 +1771,58 @@ describe("installed application on a replica set", () => {
         tags: ["sale", "vip"],
       }),
       bound.insertOne({ tags: ["sale", "vip"] }),
-      bound.insertOne({
-        addresses: [
-          { country: "GR", postalCode: "10558" },
-          { country: "US", postalCode: "10001" },
-        ],
-        tags: ["sale", "vip"],
-      }),
     ])
     const filter = {
-      addresses: { $elemMatch: { country: "GR", postalCode: { $eq: "10558", $ne: "00000" } } },
+      addresses: { $elemMatch: { country: "GR", postalCode: { $gte: "10558", $lt: "10559" } } },
       tags: { $all: ["sale", "vip"], $size: 2 },
     }
     const selected = await bound.find(filter).toArray()
-    const direct = await native
-      .find({
-        address_list: {
-          $elemMatch: { country: "GR", postal_code: { $eq: "10558", $ne: "00000" } },
-        },
-        labels: { $all: ["sale", "vip"], $size: 2, $type: "array" },
-      })
-      .toArray()
-    expect(selected.map((row) => row.id).toSorted()).toEqual([ids[1], ids[3]].toSorted())
-    expect(selected[0]?.addresses).toStrictEqual([
-      { country: "GR", postalCode: "10558" },
-      { country: "US", postalCode: "10001" },
-    ])
-    expect(selected.map((row) => row.id)).toEqual(direct.map((row) => row._id))
-    expect(await bound.countDocuments(filter)).toBe(2)
-    expect((await bound.distinct("id", filter)).toSorted()).toEqual([ids[1], ids[3]].toSorted())
     expect(
       commands.findLast(
         (event) => event.commandName === "find" && event.command.find === "array-element-filters",
       )?.command.filter,
     ).toStrictEqual({
-      address_list: { $elemMatch: { country: "GR", postal_code: { $eq: "10558", $ne: "00000" } } },
+      address_list: { $elemMatch: { country: "GR", postal_code: { $gte: "10558", $lt: "10559" } } },
       labels: { $all: ["sale", "vip"], $size: 2, $type: "array" },
     })
+    const direct = await native
+      .find({
+        address_list: {
+          $elemMatch: { country: "GR", postal_code: { $gte: "10558", $lt: "10559" } },
+        },
+        labels: { $all: ["sale", "vip"], $size: 2, $type: "array" },
+      })
+      .toArray()
+    expect(selected.map((row) => row.id)).toEqual([ids[1]])
+    expect(selected[0]?.addresses).toStrictEqual([
+      { country: "GR", postalCode: "10558" },
+      { country: "US", postalCode: "10001" },
+    ])
+    expect(selected.map((row) => row.id)).toEqual(direct.map((row) => row._id))
+    expect(await bound.countDocuments(filter)).toBe(1)
+    expect(await bound.distinct("id", filter)).toEqual([ids[1]])
+    expect(await bound.findOne(filter)).toMatchObject({ id: ids[1] })
+    expect(
+      (await bound.find({ tags: { $contains: "sale", $all: ["sale", "vip"], $size: 2 } }).toArray())
+        .map((row) => row.id)
+        .toSorted(),
+    ).toEqual([ids[0], ids[1], ids[2]].toSorted())
+    let elementOwnKeysCalls = 0
+    const changingElement = new Proxy(
+      { country: "GR" },
+      {
+        ownKeys(target) {
+          elementOwnKeysCalls += 1
+          return elementOwnKeysCalls === 1 ? Reflect.ownKeys(target) : []
+        },
+      },
+    )
+    expect(
+      (await bound.find({ addresses: { $elemMatch: changingElement } }).toArray())
+        .map((row) => row.id)
+        .toSorted(),
+    ).toEqual([ids[0], ids[1]].toSorted())
+    expect(elementOwnKeysCalls).toBe(1)
     expect(
       (
         await bound
@@ -1825,7 +1840,7 @@ describe("installed application on a replica set", () => {
       )
         .map((row) => String(row.id))
         .toSorted(),
-    ).toEqual([ids[1], ids[3]].map(String).toSorted())
+    ).toEqual([ids[1]].map(String))
     const explicitNullPostalId = await bound.insertOne({
       addresses: [{ country: "GR", postalCode: null }],
       tags: [],
@@ -1863,6 +1878,19 @@ describe("installed application on a replica set", () => {
         "address_list.$elemMatch.country.$in",
       ],
       [
+        { addresses: { $elemMatch: { postalCode: { $eq: "10558", $in: ["x"] } } } },
+        "addresses.$elemMatch.postalCode.$in",
+        "unsupportedOperator",
+        "address_list.$elemMatch.postal_code.$in",
+      ],
+      [
+        { addresses: { $elemMatch: { postalCode: { $eq: "10558", typo: true } } } },
+        "addresses.$elemMatch.postalCode.typo",
+        "unsupportedOperator",
+        "address_list.$elemMatch.postal_code.typo",
+      ],
+      [{ tags: { $all: ["sale", "vip", 42] } }, "tags.$all.2", "typeMismatch", "labels.$all.2"],
+      [
         { tags: { $elemMatch: { country: "GR" } } },
         "tags.$elemMatch",
         "unsupportedOperator",
@@ -1888,16 +1916,21 @@ describe("installed application on a replica set", () => {
       const asyncExpected = { ...expected, operation: "findOne" }
       await expect(bound.findOne(invalid)).rejects.toMatchObject(asyncExpected)
     }
-    const copied = { addresses: { $elemMatch: { country: "GR", postalCode: "10558" } } }
-    expect((await bound.find(copied).toArray()).map((row) => row.id).toSorted()).toEqual(
-      [ids[1], ids[3]].toSorted(),
+    const savedAllWithExtra = ["sale", "vip"]
+    Object.defineProperty(savedAllWithExtra, "unexpected", { value: true, enumerable: true })
+    expect(() => bound.find({ tags: { $all: savedAllWithExtra } })).toThrow(
+      expect.objectContaining({ path: "tags.$all", reason: "invalidArray" }),
     )
-    const invalidAlternative =
-      Math.random() > 0.5
-        ? { $elemMatch: { country: "GR", unknown: true } }
-        : { $elemMatch: { postalCode: "10558", unknown: true } }
+    const copied = { addresses: { $elemMatch: { country: "GR", postalCode: "10558" } } }
+    expect((await bound.find(copied).toArray()).map((row) => row.id)).toEqual([ids[1]])
+    const invalidAlternative = {
+      $elemMatch: { country: "GR", postalCode: { $eq: "10558", $in: ["x"] } },
+    }
     expect(() => bound.find({ addresses: invalidAlternative })).toThrow(
-      expect.objectContaining({ path: "addresses.$elemMatch.unknown", reason: "unknownField" }),
+      expect.objectContaining({
+        path: "addresses.$elemMatch.postalCode.$in",
+        reason: "unsupportedOperator",
+      }),
     )
     await expect(
       bound.updateOne(
@@ -1905,22 +1938,23 @@ describe("installed application on a replica set", () => {
         { $set: { "shipping.postalCode": "10558" } },
       ),
     ).rejects.toMatchObject({ path: "shipping.postalCode", reason: "unsafeNestedUpdate" })
+    await native.deleteMany({})
+    const writeIds = await Promise.all([
+      bound.insertOne({ addresses: [{ country: "GR", postalCode: "11527" }], tags: ["sale"] }),
+      bound.insertOne({ addresses: [{ country: "GR", postalCode: "10558" }], tags: ["sale"] }),
+    ])
+    const writeFilter = { addresses: { $elemMatch: { country: "GR", postalCode: "10558" } } }
     await expect(
-      bound.updateOne(
-        { id: ids[1], addresses: { $elemMatch: { country: "GR", postalCode: "10558" } } },
-        { $set: { tags: ["ready"] } },
-      ),
-    ).resolves.toMatchObject({ matchedCount: 1, modifiedCount: 1 })
-    expect(await native.findOne({ _id: ids[1] })).toMatchObject({ labels: ["ready"] })
-    expect(await native.findOne({ _id: ids[0] })).toMatchObject({ labels: ["sale", "vip"] })
-    expect(await native.findOne({ _id: ids[2] })).toMatchObject({ labels: ["sale", "vip"] })
-    expect(
-      await bound.deleteOne({
-        id: ids[3],
-        addresses: { $elemMatch: { country: "GR", postalCode: "10558" } },
-      }),
-    ).toBe(1)
-    expect(await native.findOne({ _id: ids[3] })).toBeNull()
+      bound.updateMany(writeFilter, { $set: { tags: ["ready"] } }),
+    ).resolves.toMatchObject({
+      matchedCount: 1,
+      modifiedCount: 1,
+    })
+    expect(await native.findOne({ _id: writeIds[0] })).toMatchObject({ labels: ["sale"] })
+    expect(await native.findOne({ _id: writeIds[1] })).toMatchObject({ labels: ["ready"] })
+    expect(await bound.deleteMany(writeFilter)).toBe(1)
+    expect(await native.findOne({ _id: writeIds[0] })).not.toBeNull()
+    expect(await native.findOne({ _id: writeIds[1] })).toBeNull()
     await native.deleteMany({})
   })
 

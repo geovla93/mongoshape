@@ -1053,6 +1053,24 @@ const elementFilterBound = mongoshape(nativeDb, {
 }).orders
 const requestedAddress = { country: "GR", postalCode: { $eq: "10558", $ne: "00000" } } as const
 void elementFilterBound.find({ addresses: { $elemMatch: requestedAddress } })
+const projectedElementBound = elementFilterBound.aggregate().project({ destinations: "$addresses" })
+projectedElementBound.match({ destinations: { $elemMatch: { country: "GR" } } })
+const alternativeWithoutAddresses =
+  Math.random() > 0.5
+    ? ({ addresses: { $elemMatch: { country: "GR" } } } as const)
+    : ({ shipping: { $exists: true } } as const)
+void elementFilterBound.find(alternativeWithoutAddresses)
+const mixedNestedElementOperator = {
+  addresses: { $elemMatch: { postalCode: { $eq: "10558", $in: ["x"] } } },
+} as const
+// @ts-expect-error Every nested element operator must be supported.
+void elementFilterBound.find(mixedNestedElementOperator)
+const invalidNestedElementAlternative =
+  Math.random() > 0.5
+    ? ({ addresses: { $elemMatch: { country: "GR" } } } as const)
+    : ({ addresses: { $elemMatch: { postalCode: { $eq: "10558", $in: ["x"] } } } } as const)
+// @ts-expect-error A union with one invalid element condition must be rejected.
+void elementFilterBound.find(invalidNestedElementAlternative)
 type AddressElementCondition = NonNullable<
   Parameters<typeof elementFilterBound.find>[0]["addresses"]
 >["$elemMatch"]
@@ -1111,8 +1129,12 @@ void membershipFilterBound.find({ tags: { $all: ["sale"], typo: true } })
 void membershipFilterBound.find({ tags: { $size: -1 } })
 // @ts-expect-error $size rejects fractional literals.
 void membershipFilterBound.find({ tags: { $size: 1.5 } })
+void membershipFilterBound.find({ tags: { $size: 3 } })
+void membershipFilterBound.find({ tags: { $size: 999_999_999 } })
 // @ts-expect-error $size rejects values over the server integer limit.
 void membershipFilterBound.find({ tags: { $size: 2_147_483_648 } })
+// @ts-expect-error $size rejects ten-digit values beyond the server integer limit.
+void membershipFilterBound.find({ tags: { $size: 10_000_000_000 } })
 // @ts-expect-error $all is only available for arrays.
 void membershipFilterBound.find({ id: { $all: ["sale"] } })
 // @ts-expect-error Non-scalar fields only support presence checks.
