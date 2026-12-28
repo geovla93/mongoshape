@@ -88,7 +88,7 @@ type UpdatePushValue<F> = F extends { readonly kind: "array"; readonly element?:
     : never
   : never
 
-export type UpdateArgument<S extends FieldShape> = NonEmpty<{
+export type UpdateContext<S extends FieldShape> = {
   readonly $set?: NonEmpty<{
     readonly [P in UpdateSetPath<S>]: UpdateValue<FieldAtPath<S, P>>
   }>
@@ -102,7 +102,8 @@ export type UpdateArgument<S extends FieldShape> = NonEmpty<{
   readonly $addToSet?: NonEmpty<{
     readonly [P in UpdatePushPath<S>]: UpdatePushValue<FieldAtPath<S, P>>
   }>
-}>
+}
+export type UpdateArgument<S extends FieldShape> = NonEmpty<UpdateContext<S>>
 
 export type UpdateResult = { matchedCount: number; modifiedCount: number }
 

@@ -41,16 +41,47 @@ const updateTagsBound = mongoshape(new MongoClient("mongodb://127.0.0.1:27017").
     updateTags: collection("update-tags", {
       id: objectId("_id"),
       tags: array(oneOf(["sale", "vip"])),
+      labels: array(oneOf(["hot", "cold", ""])),
+      status: oneOf(["open", "paid", ""]),
+      amount: number(),
+      quantity: number(),
+      note: string().optional(),
+      memo: string().optional(),
     }),
   },
 }).updateTags
+updateTagsBound.insertOne({
+  id: new ObjectId(),
+  tags: ["sale"],
+  labels: ["hot"],
+  amount: 1,
+  quantity: 1,
+  status: "/*completion:insertChoice*/open",
+})
 updateTagsBound.updateOne(
   { id: new ObjectId() },
   {
-    /*completion:addToSetOperator*/ $addToSet: {
-      /*completion:addToSetPath*/ tags: "/*completion:addToSetValue*/sale",
-    },
+    /*completion:updateOperator*/ $set: { status: "open" },
   },
+)
+updateTagsBound.updateOne({ id: new ObjectId() }, { $unset: { /*completion:unsetPath*/ memo: 1 } })
+updateTagsBound.updateOne({ id: new ObjectId() }, { $inc: { /*completion:incPath*/ quantity: 1 } })
+updateTagsBound.updateOne(
+  { id: new ObjectId() },
+  { $push: { /*completion:pushPath*/ labels: "hot" } },
+)
+updateTagsBound.updateOne(
+  { id: new ObjectId() },
+  { $addToSet: { /*completion:addToSetPath*/ labels: "hot" } },
+)
+updateTagsBound.updateOne({ id: new ObjectId() }, { $set: { /*completion:setPath*/ amount: 1 } })
+updateTagsBound.updateOne(
+  { id: new ObjectId() },
+  { /*completion:updateOperatorSecond*/ $unset: { memo: 1 } },
+)
+updateTagsBound.updateOne(
+  { id: new ObjectId() },
+  { $addToSet: { labels: "/*completion:addToSetValue*/hot" } },
 )
 taggedBound.find({/*completion:arrayField*/})
 taggedBound.find({

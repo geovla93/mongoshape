@@ -19,7 +19,12 @@ import {
   type FindOptions,
   type ExactOptions,
 } from "./read-options.js"
-import { executeUpdate, type UpdateArgument, type UpdateResult } from "./update.js"
+import {
+  executeUpdate,
+  type UpdateArgument,
+  type UpdateContext,
+  type UpdateResult,
+} from "./update.js"
 import { executeDelete } from "./delete.js"
 import type { UpdatePathsValid, UpdateGuardsValid } from "./update-guards.js"
 import {
@@ -48,38 +53,42 @@ export type Collection<S extends FieldShape> = {
     ...options: Args & NoInfer<ExactOptions<Args, SessionOptions>>
   ): AggregateQuery<S>
   insertOne<const I extends InsertDocument<S>, const Args extends [] | [SessionOptions] = []>(
-    input: Exact<I, InsertDocument<S>>,
+    input: InsertDocument<S> & I & NoInfer<Exact<I, InsertDocument<S>>>,
     ...options: Args & NoInfer<ExactOptions<Args, SessionOptions>>
   ): Promise<ObjectId>
   insertMany<
     const I extends readonly InsertDocument<S>[],
     const Args extends [] | [SessionOptions] = [],
   >(
-    inputs: I & ValidInsertBatch<I, S>,
+    inputs: readonly InsertDocument<S>[] & I & ValidInsertBatch<I, S>,
     ...options: Args & NoInfer<ExactOptions<Args, SessionOptions>>
   ): Promise<ObjectId[]>
   updateOne<
     const F extends Filter<S>,
-    const U extends UpdateArgument<S>,
+    const U extends UpdateContext<S>,
     const Args extends [] | [SessionOptions] = [],
   >(
     filter: F & AtLeastOne<Filter<S>> & NoInfer<ExactFilter<F, Filter<S>>>,
-    update: U &
+    update: UpdateGuardsValid<S, F, U> &
+      UpdateContext<S> &
+      U &
       NoInfer<Exact<U, UpdateArgument<S>>> &
-      UpdatePathsValid<U> &
-      UpdateGuardsValid<S, F, U>,
+      UpdateArgument<S> &
+      UpdatePathsValid<U>,
     ...options: Args & NoInfer<ExactOptions<Args, SessionOptions>>
   ): Promise<UpdateResult>
   updateMany<
     const F extends Filter<S>,
-    const U extends UpdateArgument<S>,
+    const U extends UpdateContext<S>,
     const Args extends [] | [SessionOptions] = [],
   >(
     filter: F & NoInfer<ExactFilter<F, Filter<S>>>,
-    update: U &
+    update: UpdateGuardsValid<S, F, U> &
+      UpdateContext<S> &
+      U &
       NoInfer<Exact<U, UpdateArgument<S>>> &
-      UpdatePathsValid<U> &
-      UpdateGuardsValid<S, F, U>,
+      UpdateArgument<S> &
+      UpdatePathsValid<U>,
     ...options: Args & NoInfer<ExactOptions<Args, SessionOptions>>
   ): Promise<UpdateResult>
   deleteOne<const F extends Filter<S>, const Args extends [] | [SessionOptions] = []>(
