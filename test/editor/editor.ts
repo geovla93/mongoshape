@@ -113,6 +113,11 @@ grouped.project({ _id: 0, customerId: "$_id", total: 1 }).match({/*completion:pr
 const renamed = grouped.project({ _id: 0, customerId: "$_id", total: 1 })
 renamed.match({/*completion:renamed*/})
 renamed.match({ _id: "c1" })
+const namedGrouped = bound
+  .aggregate()
+  .group({ _id: { customer: "$customerId", state: "$status" }, total: { $sum: "$amount" } })
+// @ts-expect-error The stored customer_id name is not an application key component.
+namedGrouped.sort({ /*completion:namedKeyChild*/ "_id.customer_id": 1 })
 const widenedGroup = { _id: "$customerId", total: { $sum: "$amount" } }
 bound.aggregate().group(widenedGroup)
 bound.aggregate().group({ _id: null, latest: { $max: "$p/*completion:extremaDatePath*/lacedAt" } })

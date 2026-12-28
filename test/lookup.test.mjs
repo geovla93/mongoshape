@@ -5839,6 +5839,7 @@ describe("installed application on a replica set", () => {
         .skip(0)
         .limit(10)
         .group(savedGroup)
+        .sort({ _id: 1 })
         .project({ _id: 0, customerId: "$_id", total: 1, count: 1 })
       savedMatch.status = "open"
       savedGroup.total.$sum = "$status"
@@ -5859,6 +5860,7 @@ describe("installed application on a replica set", () => {
             total: { $sum: "$amount" },
             count: { $count: {} },
           })
+          .sort({ _id: 1 })
           .project({ _id: 0, customerId: "$_id", total: 1, count: 1 })
       const factoryRows = []
       for await (const row of factoryPipeline()) factoryRows.push(row)
@@ -5869,6 +5871,7 @@ describe("installed application on a replica set", () => {
         { $skip: 0 },
         { $limit: 10 },
         { $group: { _id: "$customer_id", total: { $sum: "$amount" }, count: { $count: {} } } },
+        { $sort: new Map([["_id", 1]]) },
         { $project: { _id: 0, customerId: "$_id", total: 1, count: 1 } },
       ]
       expect(aggregate.mock.calls.map(([stages]) => stages)).toStrictEqual([

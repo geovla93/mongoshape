@@ -187,6 +187,7 @@ export async function verifyEditor(consumerDirectory) {
       ["returnedPipeline", ["_id", "total"]],
       ["groupedSort", ["total"]],
       ["grouped", ["_id", "total"]],
+      ["namedKeyChild", ['"_id.customer"', '"_id.state"']],
       ["projected", ["customerId", "total"]],
       ["renamed", ["customerId", "total"]],
       ["inferredQueryRow", ["_id", "total"]],
@@ -223,17 +224,19 @@ export async function verifyEditor(consumerDirectory) {
                   ? ["addresses", '"addresses.postal_code"']
                   : label === "elementCondition"
                     ? ["$exists", "$isNull", "$in", "$nin"]
-                    : label === "grouped"
-                      ? ["status", "customerId", "amount"]
-                      : label === "groupedSort"
+                    : label === "namedKeyChild"
+                      ? ['"_id.customer_id"', "customerId", "status"]
+                      : label === "grouped"
                         ? ["status", "customerId", "amount"]
-                        : label === "renamed"
-                          ? ["_id", "status"]
-                          : label === "projected"
-                            ? ["_id", "status", "amount"]
-                            : label === "inferredQueryRow"
-                              ? ["amount", "status"]
-                              : []
+                        : label === "groupedSort"
+                          ? ["status", "customerId", "amount"]
+                          : label === "renamed"
+                            ? ["_id", "status"]
+                            : label === "projected"
+                              ? ["_id", "status", "amount"]
+                              : label === "inferredQueryRow"
+                                ? ["amount", "status"]
+                                : []
       for (const name of forbidden)
         assert.ok(
           !names.includes(name),

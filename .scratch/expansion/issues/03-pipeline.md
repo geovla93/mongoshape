@@ -28,3 +28,4 @@ Verification: `pnpm check`, `pnpm build`, and `pnpm test` passed; the full test 
 ## Comments
 
 - Implemented and verified on `expansion/pipeline`; no stage source change was necessary.
+- 2026-12-28: Integrated the named-group editor key completion and made the saved/factory scalar-group result test deterministic by sorting on `_id` before strict row comparison. The captured native pipeline expectation includes the sort stage. `source /private/tmp/mongoshape-expansion-env.sh && pnpm check && pnpm build && pnpm test` passed; 217 tests passed across 2 files.
