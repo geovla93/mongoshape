@@ -37,6 +37,26 @@ taggedBound.find({
   tags: { /*completion:arrayOperators*/ $contains: /*completion:arrayChoice*/ "sale" },
 })
 taggedBound.find({ tags: { $all: ["sale"], $size: 2 } })
+const addressBound = mongoshape(new MongoClient("mongodb://127.0.0.1:27017").db(), {
+  schema: {
+    orders: collection("orders", {
+      id: objectId("_id"),
+      addresses: array(
+        object({
+          country: oneOf(["GR", "US"]),
+          postalCode: string("postal_code").nullable(),
+        }),
+      ),
+    }),
+  },
+}).orders
+addressBound.find({ addresses: { /*completion:elementOperator*/ $size: 2 } })
+addressBound.find({
+  addresses: {
+    $elemMatch: { /*completion:elementField*/ postalCode: "10558" },
+  },
+})
+addressBound.find({ addresses: { $elemMatch: { country: /*completion:elementChoice*/ "GR" } } })
 type Order = InferCollectionSelect<typeof orders>
 
 const inlineFilter = bound.find({ status: "paid" /*completion:inline*/ })

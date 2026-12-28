@@ -452,7 +452,22 @@ Optional fields can be missing. Nullable fields can contain `null`. These filter
 | `{ tags: { $all: ["sale", "vip"], $size: 2 } }` | A `tags` array containing both values and exactly two elements |
 | `{ shipping: { $hasValue: true } }` | A present, non-null `shipping` document |
 
-An empty `tags` array matches none of the three tag filters shown here. `{ tags: { $exists: true } }` includes an explicit `null` value. The element type must be nullable to use `$contains: null`.
+An empty `tags` array does not match `$contains` or a positive `$all` condition; it does match `{ tags: { $size: 0 } }`. `{ tags: { $exists: true } }` includes an explicit `null` value. The element type must be nullable to use `$contains: null`.
+
+Use `$elemMatch` when one embedded document in an array must satisfy every condition. Child fields use application names, including their declared stored-name mappings. The filter keeps the full matching array in the returned document; it does not select or trim the matching element. Element conditions accept direct scalar equality, `$eq`, `$ne` and ordered comparisons on supported scalar fields. They do not accept nested paths, logical keys or array operands.
+
+```ts
+const greekDelivery = {
+  addresses: {
+    $elemMatch: {
+      country: "GR",
+      postalCode: { $eq: "10558", $ne: "00000" },
+    },
+  },
+}
+
+const ordersWithGreekDelivery = await nestedBound.find(greekDelivery).toArray()
+```
 
 Use an existing MongoDB driver `Db` as `nativeDb`.
 
@@ -468,6 +483,9 @@ const nestedBound = mongoshape(nativeDb, {
         .nullable()
         .optional(),
       tags: array(string().nullable()).nullable().optional(),
+      addresses: array(
+        object({ country: string(), postalCode: string("postal_code").nullable().optional() }),
+      ).optional(),
     }),
   },
 }).orders

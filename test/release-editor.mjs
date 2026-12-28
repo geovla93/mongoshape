@@ -191,6 +191,9 @@ export async function verifyEditor(consumerDirectory) {
       ["arrayField", ["tags"]],
       ["arrayOperators", ["$all", "$size", "$exists"]],
       ["arrayChoice", ['"sale"', '"vip"']],
+      ["elementOperator", ["$elemMatch"]],
+      ["elementField", ["country"]],
+      ["elementChoice", ['"GR"', '"US"']],
     ]
     const completions = []
     for (const [label, expected] of completionCases) {
@@ -200,11 +203,15 @@ export async function verifyEditor(consumerDirectory) {
       for (const name of expected)
         assert.ok(names.includes(name), `${version} ${label} completions omit ${name}: ${names}`)
       const forbidden =
-        label === "grouped"
-          ? ["status", "customerId", "amount"]
-          : label === "renamed"
-            ? ["_id", "status"]
-            : []
+        label === "elementOperator"
+          ? ["$contains", "$all", "$isNull", "postal_code"]
+          : label === "elementField"
+            ? ["postal_code", "details", "$in", "$isNull"]
+            : label === "grouped"
+              ? ["status", "customerId", "amount"]
+              : label === "renamed"
+                ? ["_id", "status"]
+                : []
       for (const name of forbidden)
         assert.ok(
           !names.includes(name),

@@ -1035,6 +1035,70 @@ void membershipFilterBound.updateMany(allTagsFilter, { $set: { tags: ["sale"] } 
 void membershipFilterBound.deleteOne(allTagsFilter)
 void membershipFilterBound.deleteMany(allTagsFilter)
 void membershipFilterBound.aggregate().match(allTagsFilter)
+const elementFilterDefinition = collection("element-filter-orders", {
+  id: objectId("_id"),
+  addresses: array(
+    object({
+      country: oneOf(["GR", "US"]),
+      postalCode: string("postal_code").nullable().optional(),
+      priority: number(),
+    }),
+  ),
+  shipping: object({ postalCode: string("shipping_postal_code") })
+    .nullable()
+    .optional(),
+})
+const elementFilterBound = mongoshape(nativeDb, {
+  schema: { orders: elementFilterDefinition },
+}).orders
+const requestedAddress = { country: "GR", postalCode: { $eq: "10558", $ne: "00000" } } as const
+void elementFilterBound.find({ addresses: { $elemMatch: requestedAddress } })
+type AddressElementCondition = NonNullable<
+  Parameters<typeof elementFilterBound.find>[0]["addresses"]
+>["$elemMatch"]
+const addressElementConditionProbe: AddressElementCondition = { country: "GR" }
+void addressElementConditionProbe
+// @ts-expect-error Element condition lookup keeps child keys exact.
+const invalidAddressElementConditionProbe: AddressElementCondition = { country: "GR", typo: true }
+void invalidAddressElementConditionProbe
+void elementFilterBound.find({
+  $or: [
+    { addresses: { $elemMatch: { country: "GR" } } },
+    { addresses: { $elemMatch: { country: "US" } } },
+  ],
+})
+const savedElementAlternative =
+  Math.random() > 0.5
+    ? ({ $elemMatch: { country: "GR", postalCode: "10558" } } as const)
+    : ({ $elemMatch: { country: "US", priority: { $gte: 2 } } } as const)
+void elementFilterBound.find({ addresses: savedElementAlternative })
+const invalidElementAlternatives =
+  Math.random() > 0.5
+    ? ({ $elemMatch: { country: "GR", postalCode: { $in: ["10558"] } } } as const)
+    : ({ $elemMatch: { country: "US", typo: true } } as const)
+// @ts-expect-error Every saved element-condition alternative must be valid.
+void elementFilterBound.find({ addresses: invalidElementAlternatives })
+void elementFilterBound.updateOne(
+  { addresses: { $elemMatch: { country: "GR", postalCode: "10558" } } },
+  // @ts-expect-error An element condition does not provide the required shipping parent guard.
+  { $set: { "shipping.postalCode": "10558" } },
+)
+// @ts-expect-error Element conditions must contain at least one field.
+void elementFilterBound.find({ addresses: { $elemMatch: {} } })
+// @ts-expect-error Element conditions reject unknown siblings.
+void elementFilterBound.find({ addresses: { $elemMatch: { country: "GR", typo: true } } })
+// @ts-expect-error Element conditions use application names.
+void elementFilterBound.find({ addresses: { $elemMatch: { country: "GR", postal_code: "10558" } } })
+// @ts-expect-error Element conditions reject nested paths.
+void elementFilterBound.find({ addresses: { $elemMatch: { "details.code": "x" } } })
+// @ts-expect-error Element conditions reject arrays and nested documents.
+void elementFilterBound.find({ addresses: { $elemMatch: { country: ["GR"] } } })
+// @ts-expect-error Element conditions reject unsupported operators.
+void elementFilterBound.find({ addresses: { $elemMatch: { country: { $in: ["GR"] } } } })
+// @ts-expect-error Nullable equality follows the child field nullability.
+void elementFilterBound.find({ addresses: { $elemMatch: { country: null } } })
+// @ts-expect-error Embedded array elements cannot use scalar membership.
+void elementFilterBound.find({ addresses: { $contains: { country: "GR" } } })
 // @ts-expect-error $all must have at least one requested value.
 void membershipFilterBound.find({ tags: { $all: [] } })
 // @ts-expect-error $all excludes null even for nullable array elements.
