@@ -690,37 +690,55 @@ interface AggregateStageBuilder<S extends FieldShape> {
   lookup(specification: Record<string, unknown>): AggregateStageBuilder<FieldShape>
 }
 
-export interface FacetStageBuilder<S extends FieldShape> {
+export interface FacetStageBuilder<
+  S extends FieldShape,
+  Registry extends Record<string, FieldShape> = Record<string, FieldShape>,
+> {
   readonly [facetFields]: S
   match<const F>(
     filter: F &
       Filter<S> &
       NoInfer<ExactFilter<F, Filter<S>>> &
       NoInfer<Record<InvalidFilterKeys<S, F>, never>>,
-  ): FacetStageBuilder<S>
+  ): FacetStageBuilder<S, Registry>
   group<const A>(
     specification: A & NoInfer<GroupEveryBranch<S, A>>,
-  ): FacetStageBuilder<GroupShape<S, A>>
+  ): FacetStageBuilder<GroupShape<S, A>, Registry>
   sort<const A extends SortArgument<S>>(
     specification: A &
       SortArgument<S> &
       NoInfer<
         ValidSortArgument<S, A> extends never ? { readonly [invalidSortArgument]: never } : unknown
       >,
-  ): FacetStageBuilder<S>
+  ): FacetStageBuilder<S, Registry>
   skip<const N extends number>(
     count: N & (PageCountValid<N> extends true ? unknown : never),
-  ): FacetStageBuilder<S>
+  ): FacetStageBuilder<S, Registry>
   limit<const N extends number>(
     count: N & (PageCountValid<N, true> extends true ? unknown : never),
-  ): FacetStageBuilder<S>
+  ): FacetStageBuilder<S, Registry>
   project<const A>(
     specification: A & NoInfer<ProjectionArg<S, A>>,
-  ): FacetStageBuilder<PipelineProjectShape<S, A>>
+  ): FacetStageBuilder<PipelineProjectShape<S, A>, Registry>
+  unwind<const R extends UnwindReference<S>>(
+    path: R & (string extends R ? never : unknown),
+  ): FacetStageBuilder<UnwoundShape<S, R>, Registry>
+  unwind<const R extends UnwindReference<S>, const O extends UnwindOptions>(
+    path: R & (string extends R ? never : unknown),
+    options: O & NoInfer<ExactUnwindOptions<O>>,
+  ): FacetStageBuilder<UnwoundShape<S, R, UnwindPreserve<O>>, Registry>
+  lookup<const A>(
+    specification: A & LookupSpec<S, Registry> & NoInfer<LookupValid<S, Registry, A>>,
+  ): FacetStageBuilder<LookupShape<S, Registry, A>, Registry>
 }
 
-type FacetCallback<S extends FieldShape> = (branch: FacetStageBuilder<S>) => unknown
-type FacetBranches<S extends FieldShape> = Record<string, FacetCallback<S>>
+type FacetCallback<S extends FieldShape, Registry extends Record<string, FieldShape>> = (
+  branch: FacetStageBuilder<S, Registry>,
+) => unknown
+type FacetBranches<
+  S extends FieldShape,
+  Registry extends Record<string, FieldShape> = Record<string, FieldShape>,
+> = Record<string, FacetCallback<S, Registry>>
 type FacetBranchShape<C> = C extends (...args: infer _A) => FacetStageBuilder<infer F> ? F : never
 type FacetBranchRow<F extends FieldShape> = F extends unknown ? DocumentOf<F> : never
 type FacetArrayField<F extends FieldShape> = Field<
@@ -755,7 +773,7 @@ export interface AggregateQuery<
   Registry extends Record<string, FieldShape> = Record<string, FieldShape>,
 > extends AsyncIterable<AggregateRow<S>> {
   toArray(): Promise<AggregateRow<S>[]>
-  facet<const B extends FacetBranches<S>>(
+  facet<const B extends FacetBranches<S, Registry>>(
     branches: B & NoInfer<ValidFacetBranches<B>>,
   ): AggregateQuery<FacetShape<B>, Registry>
   match<const F>(
@@ -945,6 +963,7 @@ function createStageBuilder(
         const state = createFacetBranch(
           fields,
           callback as (branch: FacetStageBuilder<FieldShape>) => unknown,
+          registry,
         )
         defineOwn(mapped, name, [...state.stages])
         const element = new Field("object", undefined, undefined, state.fields)
@@ -1836,14 +1855,17 @@ const facetStageMethods = new Set<PropertyKey>([
   "skip",
   "limit",
   "project",
+  "lookup",
+  "unwind",
 ])
 
 function createFacetBranch<S extends FieldShape>(
   fields: S,
   callback: (branch: FacetStageBuilder<S>) => unknown,
+  registry: Readonly<Record<string, { readonly name: string; readonly fields: FieldShape }>>,
 ): BuilderState {
   const origin = {}
-  const initial = createStageBuilder(fields, Object.freeze([]), origin)
+  const initial = createStageBuilder(fields, Object.freeze([]), origin, registry)
   const restrict = (builder: AggregateStageBuilder<FieldShape>): FacetStageBuilder<FieldShape> => {
     const branch = new Proxy(builder, {
       get(target, key, receiver) {

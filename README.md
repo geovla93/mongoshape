@@ -347,7 +347,7 @@ const averages = db.shopOrders.aggregate({ session })
 
 ## Build reports with facets
 
-Use `facet` to run a nonempty set of named, independent pipeline branches over the same incoming rows in one aggregate command. Each callback receives the current row shape and can use `match`, `group`, `sort`, `skip`, `limit` and `project`. It must return a staged branch. Branches cannot execute their own cursors or sessions, and the original pipeline remains reusable.
+Use `facet` to run a nonempty set of named, independent pipeline branches over the same incoming rows in one aggregate command. Each callback receives the current row shape and can use `match`, `group`, `sort`, `skip`, `limit`, `project`, `lookup` and `unwind`. It must return a staged branch. Branches cannot execute their own cursors or sessions, and the original pipeline remains reusable.
 
 ```ts
 const report = totals.facet({
@@ -368,6 +368,31 @@ const rows = await report.toArray()
 ```
 
 A facet replaces the input row, including its root ID. Each alias is a required mutable array of that branch's final rows. With no input rows, MongoDB still returns one document whose arrays are empty. A projection after the facet can keep, rename or discard those arrays.
+
+A detail branch can join and unwind rows while a sibling summary continues to count customers and revenue from the original facet input. Keep the summary independent of the expanded detail rows:
+
+```ts
+const joinedReport = db.shopOrders
+  .aggregate({ session })
+  .match({ status: "paid" })
+  .group({ _id: "$customerId", total: { $sum: "$amount" } })
+  .facet({
+    leaders: (branch) =>
+      branch
+        .sort({ total: -1, _id: 1 })
+        .limit(10)
+        .lookup({ from: "shopCustomers", localField: "_id", foreignField: "code", as: "matches" })
+        .unwind("$matches", { preserveNullAndEmptyArrays: true }),
+    summary: (branch) =>
+      branch.group({
+        _id: null,
+        customers: { $count: {} },
+        revenue: { $sum: "$total" },
+      }),
+  })
+```
+
+A lookup can produce more than one matching customer. Unwinding those matches duplicates the leader's total in the detail array. The summary branch still counts each grouped customer once, so calculate revenue from that summary instead of summing expanded leader rows. The limit applies before the join, and each selected leader can still produce several detail rows.
 
 MongoDB limits the document produced by `$facet` to 100 MB, and `$facet` cannot spill to disk. The final returned BSON document must fit within 16 MiB. An outer `limit` does not bound the arrays inside a facet. Put selective indexed filters before the facet when possible, bound each branch with its own limit, and use separate queries for large or streaming results. See [MongoDB's `$facet` limits](https://www.mongodb.com/docs/manual/reference/operator/aggregation/facet/).
 
