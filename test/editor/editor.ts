@@ -41,6 +41,20 @@ lookupBound.shopOrders.aggregate().lookup({
   foreignField: "/*completion:lookupForeign*/code",
   as: "matches",
 })
+const reshapedLookup = lookupBound.shopOrders.aggregate().project({ buyer: "$customerId" }).lookup({
+  from: "/*completion:reshapedLookupSchema*/shopCustomers",
+  localField: "/*completion:reshapedLookupLocal*/buyer",
+  foreignField: "/*completion:reshapedLookupForeign*/code",
+  as: "matches",
+})
+reshapedLookup.match({ id: new ObjectId() /*completion:reshapedLookupRow*/ })
+reshapedLookup.match({ buyer: "Ada" })
+reshapedLookup.match({
+  matches: { $elemMatch: { code: "c1" /*completion:reshapedLookupElement*/ } },
+})
+reshapedLookup.match({ matches: { $elemMatch: { displayName: "Ada" } } })
+reshapedLookup.unwind("$matches").sort({ buyer: 1 /*completion:reshapedLookupUnwound*/ })
+reshapedLookup.unwind("$matches").sort({ "matches.displayName": 1 })
 const taggedOrders = collection("tagged-orders", {
   id: objectId("_id"),
   tags: array(oneOf(["sale", "vip"]).nullable())

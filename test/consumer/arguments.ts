@@ -46,7 +46,7 @@ const lookupCustomers = collection("customers", {
   id: objectId("_id"),
   code: string("customer_code"),
   managerId: objectId("manager_id"),
-  name: string("display_name"),
+  displayName: string("display_name"),
   optionalDetails: object({ code: string() }).optional(),
 })
 const lookupBound = mongoshape(client.db(), {
@@ -70,6 +70,64 @@ const reshapedJoin = lookupBound.shopOrders
 type ReshapedJoinRow = InferQueryRow<typeof reshapedJoin>
 const reshapedCustomerKey: string = null as unknown as ReshapedJoinRow["lookupKey"]
 void reshapedCustomerKey
+const projectedBuyerJoin = lookupBound.shopOrders
+  .aggregate()
+  .project({ buyer: "$customerId", amount: 1 })
+  .lookup({
+    from: "shopCustomers",
+    localField: "buyer",
+    foreignField: "code",
+    as: "matches",
+  })
+type ProjectedBuyerJoinRow = InferQueryRow<typeof projectedBuyerJoin>
+type ExpectedProjectedBuyerJoin = { id: ObjectId; buyer: string; amount: number } & {
+  matches: InferCollectionSelect<typeof lookupCustomers>[]
+}
+const expectedProjectedBuyerJoin: ExpectedProjectedBuyerJoin =
+  null as unknown as ProjectedBuyerJoinRow
+const actualProjectedBuyerJoin: ProjectedBuyerJoinRow =
+  null as unknown as ExpectedProjectedBuyerJoin
+void expectedProjectedBuyerJoin
+void actualProjectedBuyerJoin
+// @ts-expect-error The source key is no longer present after projection.
+projectedBuyerJoin.match({ customerId: "c1" })
+// @ts-expect-error Dotted paths cannot be used to traverse the joined array.
+projectedBuyerJoin.match({ "matches.displayName": "Ada" })
+const groupedBuyerJoin = lookupBound.shopOrders
+  .aggregate()
+  .group({ _id: "$customerId", amount: { $sum: "$amount" } })
+  .lookup({
+    from: "shopCustomers",
+    localField: "_id",
+    foreignField: "code",
+    as: "matches",
+  })
+type GroupedBuyerJoinRow = InferQueryRow<typeof groupedBuyerJoin>
+type ExpectedGroupedBuyerJoin = { _id: string; amount: number } & {
+  matches: InferCollectionSelect<typeof lookupCustomers>[]
+}
+const expectedGroupedBuyerJoin: ExpectedGroupedBuyerJoin = null as unknown as GroupedBuyerJoinRow
+const actualGroupedBuyerJoin: GroupedBuyerJoinRow = null as unknown as ExpectedGroupedBuyerJoin
+void expectedGroupedBuyerJoin
+void actualGroupedBuyerJoin
+const branchWithDiscardedBuyer =
+  Math.random() > 0.5
+    ? lookupBound.shopOrders.aggregate().project({ buyer: "$customerId" })
+    : lookupBound.shopOrders.aggregate().project({ amount: 1 })
+// @ts-expect-error The current join key must exist on every possible row alternative.
+branchWithDiscardedBuyer.lookup({
+  from: "shopCustomers",
+  localField: "buyer",
+  foreignField: "code",
+  as: "matches",
+})
+// @ts-expect-error A foreign field is resolved only against its selected collection definition.
+projectedBuyerJoin.lookup({
+  from: "shopCustomers",
+  localField: "buyer",
+  foreignField: "matches.displayName",
+  as: "otherMatches",
+})
 type ExpectedCustomerJoin = InferCollectionSelect<typeof orders> & {
   matches: InferCollectionSelect<typeof lookupCustomers>[]
 }

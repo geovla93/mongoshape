@@ -253,6 +253,21 @@ type EnrichedOrder = InferQueryRow<typeof enrichedOrders>
 
 The stage uses application names in the call and maps them to stored names in one `$lookup` stage. A row with no matches keeps an empty `matches` array, while multiple matches stay separate and MongoDB does not promise their order. The query keeps its parent cursor and session and performs no secondary reads. Index the foreign key in MongoDB when the collection size and query pattern call for it; MongoShape does not create that index. MongoDB can match missing keys in malformed stored data, and final-row validation checks the returned rows when they are consumed.
 
+The local field is resolved against the row produced by the preceding stages. A projection can rename it, or a group can make it the string `_id`; the old source field is unavailable after projection. `matches` is an array of full mapped customer documents. Filter its elements with `$elemMatch`, then use `unwind` when later stages need one customer document per row:
+
+```ts
+const buyers = db.shopOrders
+  .aggregate()
+  .project({ buyer: "$customerId", amount: 1 })
+  .lookup({ from: "shopCustomers", localField: "buyer", foreignField: "code", as: "matches" })
+  .match({ matches: { $elemMatch: { displayName: "Ada" } } })
+
+const totalsWithCustomers = db.shopOrders
+  .aggregate()
+  .group({ _id: "$customerId", total: { $sum: "$amount" } })
+  .lookup({ from: "shopCustomers", localField: "_id", foreignField: "code", as: "matches" })
+```
+
 Use `sort` for one to 32 distinct current scalar paths, with each direction set to `1` or `-1`. `skip` accepts a nonnegative safe integer and `limit` a positive safe integer. Paging works with or without a sort. Supply a unique tie-breaker for predictable pages. Each stage returns a new pipeline branch. The same saved totals can feed both reports.
 
 ```ts

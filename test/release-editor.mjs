@@ -218,6 +218,12 @@ export async function verifyEditor(consumerDirectory) {
       ["lookupSchema", ["shopCustomers"]],
       ["lookupLocal", ["customerId"]],
       ["lookupForeign", ["code"]],
+      ["reshapedLookupSchema", ["shopCustomers"]],
+      ["reshapedLookupLocal", ["buyer"]],
+      ["reshapedLookupForeign", ["code"]],
+      ["reshapedLookupRow", ["buyer", "matches"]],
+      ["reshapedLookupElement", ["displayName"]],
+      ["reshapedLookupUnwound", ['"matches.displayName"', "id"]],
     ]
     const completions = []
     for (const [label, expected] of completionCases) {
@@ -259,7 +265,25 @@ export async function verifyEditor(consumerDirectory) {
                                       ? ["id", "code", "displayName", "customer_id"]
                                       : label === "lookupForeign"
                                         ? ["id", "customerId", "customer_id", "displayName"]
-                                        : []
+                                        : label === "reshapedLookupSchema"
+                                          ? ["orders", "customers"]
+                                          : label === "reshapedLookupLocal"
+                                            ? [
+                                                "id",
+                                                "code",
+                                                "displayName",
+                                                "customerId",
+                                                "customer_id",
+                                              ]
+                                            : label === "reshapedLookupForeign"
+                                              ? ["id", "customerId", "customer_id", "displayName"]
+                                              : label === "reshapedLookupRow"
+                                                ? ["customerId", "status", "displayName"]
+                                                : label === "reshapedLookupElement"
+                                                  ? ["customer_code", "customerId"]
+                                                  : label === "reshapedLookupUnwound"
+                                                    ? ["matches", '"matches.customer_code"']
+                                                    : []
       for (const name of forbidden)
         assert.ok(
           !names.includes(name),

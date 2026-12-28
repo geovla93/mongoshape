@@ -8473,6 +8473,184 @@ describe("unwind aggregate rows", () => {
       await secondDatabase.dropDatabase()
     }
   })
+
+  it("joins reshaped rows, filters match elements and validates retained matches", async () => {
+    const orders = api.collection("reshaped_lookup_orders", {
+      id: api.objectId("_id"),
+      customerId: api.string("customer_id"),
+      quantity: api.number(),
+    })
+    const customers = api.collection("reshaped_lookup_customers", {
+      id: api.objectId("_id"),
+      code: api.string("customer_code"),
+      displayName: api.string("display_name"),
+    })
+    const bound = api.mongoshape(database, { schema: { orders, customers } })
+    const nativeOrders = database.collection("reshaped_lookup_orders")
+    const nativeCustomers = database.collection("reshaped_lookup_customers")
+    const ids = Array.from({ length: 3 }, () => new api.ObjectId())
+    try {
+      await nativeOrders.insertMany([
+        { _id: ids[0], customer_id: "none", quantity: 3 },
+        { _id: ids[1], customer_id: "one", quantity: 5 },
+        { _id: ids[2], customer_id: "many", quantity: 7 },
+      ])
+      await nativeCustomers.insertMany([
+        { _id: new api.ObjectId(), customer_code: "one", display_name: "Ada" },
+        { _id: new api.ObjectId(), customer_code: "many", display_name: "Lin" },
+        { _id: new api.ObjectId(), customer_code: "many", display_name: "Grace" },
+      ])
+      const projected = bound.orders
+        .aggregate()
+        .project({ buyer: "$customerId", quantity: 1 })
+        .lookup({ from: "customers", localField: "buyer", foreignField: "code", as: "matches" })
+      const filtered = await projected
+        .match({ matches: { $elemMatch: { displayName: "Ada" } } })
+        .toArray()
+      expect(filtered).toHaveLength(1)
+      expect(filtered[0]).toMatchObject({
+        buyer: "one",
+        quantity: 5,
+        matches: [{ displayName: "Ada" }],
+      })
+      const unwound = await projected.unwind("$matches").toArray()
+      expect(unwound.map(({ buyer, matches }) => [buyer, matches.displayName])).toStrictEqual([
+        ["one", "Ada"],
+        ["many", "Lin"],
+        ["many", "Grace"],
+      ])
+      const preserved = await projected
+        .unwind("$matches", { preserveNullAndEmptyArrays: true })
+        .toArray()
+      expect(preserved).toHaveLength(4)
+      expect(preserved.find(({ buyer }) => buyer === "none")).toMatchObject({ buyer: "none" })
+      expect(
+        Object.hasOwn(
+          preserved.find(({ buyer }) => buyer === "none"),
+          "matches",
+        ),
+      ).toBe(false)
+
+      const grouped = bound.orders
+        .aggregate()
+        .group({ _id: "$customerId", quantity: { $sum: "$quantity" } })
+        .lookup({ from: "customers", localField: "_id", foreignField: "code", as: "matches" })
+      const nativeGrouped = await nativeOrders
+        .aggregate([
+          { $group: { _id: "$customer_id", quantity: { $sum: "$quantity" } } },
+          { $sort: { _id: 1 } },
+          {
+            $lookup: {
+              from: "reshaped_lookup_customers",
+              localField: "_id",
+              foreignField: "customer_code",
+              as: "matches",
+            },
+          },
+        ])
+        .toArray()
+      expect(await grouped.sort({ _id: 1 }).toArray()).toStrictEqual(
+        nativeGrouped.map(({ _id, quantity, matches }) => ({
+          _id,
+          quantity,
+          matches: matches.map(({ _id: id, customer_code: code, display_name: displayName }) => ({
+            id,
+            code,
+            displayName,
+          })),
+        })),
+      )
+
+      await nativeCustomers.insertOne({
+        _id: new api.ObjectId(),
+        customer_code: "broken",
+        display_name: 17,
+      })
+      await nativeCustomers.insertOne({ _id: new api.ObjectId(), customer_code: "missing" })
+      await nativeOrders.insertOne({ _id: new api.ObjectId(), customer_id: "broken", quantity: 1 })
+      await nativeOrders.insertOne({ _id: new api.ObjectId(), customer_id: "missing", quantity: 1 })
+      const malformed = bound.orders.aggregate().lookup({
+        from: "customers",
+        localField: "customerId",
+        foreignField: "code",
+        as: "matches",
+      })
+      const malformedNative = await nativeOrders
+        .aggregate([
+          {
+            $lookup: {
+              from: "reshaped_lookup_customers",
+              localField: "customer_id",
+              foreignField: "customer_code",
+              as: "matches",
+            },
+          },
+        ])
+        .toArray()
+      expect(
+        malformedNative.some(({ matches }) =>
+          matches.some(({ display_name }) => display_name === 17),
+        ),
+      ).toBe(true)
+      expect(
+        malformedNative.some(({ matches }) =>
+          matches.some(
+            (customer) => customer.customer_code === "missing" && !("display_name" in customer),
+          ),
+        ),
+      ).toBe(true)
+      const firstError = await malformed.toArray().catch((error) => error)
+      expect(firstError).toMatchObject({
+        operation: "aggregate",
+        phase: "result",
+        path: "matches.0.displayName",
+        storedPath: "matches.0.display_name",
+        rowIndex: 3,
+        reason: "typeMismatch",
+        expected: "string",
+        actual: "number",
+      })
+      const secondError = await malformed.toArray().catch((error) => error)
+      expect(secondError).toMatchObject({ path: "matches.0.displayName", rowIndex: 3 })
+      await expect(
+        (async () => {
+          for await (const _row of malformed) void _row
+        })(),
+      ).rejects.toMatchObject({ path: "matches.0.displayName", rowIndex: 3 })
+      const missingKeyError = await bound.orders
+        .aggregate()
+        .match({ customerId: "missing" })
+        .lookup({
+          from: "customers",
+          localField: "customerId",
+          foreignField: "code",
+          as: "matches",
+        })
+        .toArray()
+        .catch((error) => error)
+      expect(missingKeyError).toMatchObject({
+        path: "matches.0.displayName",
+        storedPath: "matches.0.display_name",
+        rowIndex: 0,
+        reason: "missingField",
+      })
+      await expect(
+        bound.orders
+          .aggregate()
+          .lookup({
+            from: "customers",
+            localField: "customerId",
+            foreignField: "code",
+            as: "matches",
+          })
+          .project({ id: 1, customerId: 1, quantity: 1 })
+          .toArray(),
+      ).resolves.toHaveLength(5)
+    } finally {
+      await nativeOrders.deleteMany({})
+      await nativeCustomers.deleteMany({})
+    }
+  })
 })
 
 const createShopBindings = (database) => {
