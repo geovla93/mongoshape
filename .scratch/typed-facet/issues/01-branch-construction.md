@@ -1,6 +1,6 @@
 # Separate stage construction from query consumption
 
-Status: open
+Status: resolved
 Type: task
 Blocked by: expansion/04
 
@@ -12,8 +12,25 @@ Separate [stage construction and execution](../../../src/collection/aggregate.ts
 
 ## Acceptance
 
-- [ ] Re-run the existing paid totals, ranked and qualifying branches. Preserve captured snapshots, six independent cursors for six consumptions, session identity, validation and close behavior. Keep the existing public executable query signatures compatible.
-- [ ] Give each internal branch a distinct origin and an initially empty stage list. Test that valid stage chains use current fields, preserve alternatives and leave the parent and siblings untouched. Verify construction performs zero driver I/O.
-- [ ] Test stage restrictions after multiple chained calls. A parent query, identity branch, promise or another callback’s structurally identical result cannot be accepted as a completed branch. Confirm the runtime identity check independently of static typing. Keep internal builders private.
+- [x] Re-run the existing paid totals, ranked and qualifying branches. Preserve captured snapshots, six independent cursors for six consumptions, session identity, validation and close behavior. Keep the existing public executable query signatures compatible.
+- [x] Give each internal branch a distinct origin and an initially empty stage list. Test that valid stage chains use current fields, preserve alternatives and leave the parent and siblings untouched. Verify construction performs zero driver I/O.
+- [x] Test stage restrictions after multiple chained calls. A parent query, identity branch, promise or another callback’s structurally identical result cannot be accepted as a completed branch. Confirm the runtime identity check independently of static typing. Keep internal builders private.
+
+## Answer
+
+Separated private stage construction from query consumption. Executable aggregate queries wrap the same immutable field/stage builder and preserve their existing method signatures, snapshots, fresh cursor per consumption, session propagation, validation and cleanup behavior. Facet callback construction now creates a branch with a distinct origin and empty stages, exposes only the six allowed methods at every chain depth, and accepts only a nonempty descendant belonging to that callback. The helper is exported only from the internal source module for its tests; neither it nor its builder type is re-exported by the package root or present in installed declarations.
+
+Added internal-boundary runtime checks for mapped current fields, one callback invocation, hidden consumption and unwind methods after chained calls, plus rejection of empty identity returns, a parent executable query, a promise, a structurally similar lookalike and a result from another callback. Existing replica-set aggregation coverage verifies snapshots, six consumptions and session identity; it now also asserts construction performs no aggregate driver call.
+
+Verification on 2026-12-28 with Node 26.15.1, pnpm 12.10.1, TypeScript 5.9.3, MongoDB driver 8.0.0 and the isolated MongoDB 8.0 replica set:
+
+- `source /private/tmp/mongoshape-expansion-env.sh && pnpm --config.verify-deps-before-run=false check` — passed lint, formatting, package types and consumer types in NodeNext and bundler modes.
+- `source /private/tmp/mongoshape-expansion-env.sh && pnpm --config.verify-deps-before-run=false build` — passed before the internal facet boundary was added; the full test run rebuilt the final package successfully.
+- `source /private/tmp/mongoshape-expansion-env.sh && pnpm --config.verify-deps-before-run=false test` — 221 tests passed across 2 files, including installed-package, editor and replica-set checks.
+
+The public facet callback integration and its installed-consumer usage remain in issue 02.
 
 ## Comments
+
+- 2026-12-28: Claimed on `expansion/branch`, based on `integration/expansion` at `4f8e915c501b9d16a86971c89c8169242071cb73`. Expansion issue 04 is resolved in the base.
+- 2026-12-28: Resolved after the builder split, internal callback identity/restriction checks and full package verification passed. No public package-root test export was added.
