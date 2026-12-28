@@ -120,6 +120,11 @@ const copiedAddress = bound.aggregate().project({ id: 0, destination: "$shipping
 copiedAddress.match({/*completion:copied*/})
 copiedAddress.match({ "destination.city": "Athens" })
 
+addressBound
+  .aggregate()
+  .unwind("$addresses")
+  .sort({ /*completion:unwoundElementField*/ "addresses.postalCode": 1 })
+
 bound.updateOne({ id: new ObjectId() }, { $set: { "shipping.postalCode": "10558" } })
 const missingGuardFilter = { id: new ObjectId() } as const
 bound.updateOne(missingGuardFilter, { $set: { "shipping.postalCode": "11527" } })

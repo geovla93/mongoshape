@@ -432,6 +432,39 @@ type AggregateRow<S extends FieldShape> = S extends unknown
     >
   : never
 
+type UnwindablePath<S extends FieldShape> = {
+  [K in keyof S & string]: [S[K]] extends [
+    Field<"array", string | undefined, unknown, boolean, boolean, boolean, undefined, infer E>,
+  ]
+    ? E extends FieldDefinition
+      ? E["kind"] extends "array"
+        ? never
+        : K
+      : never
+    : never
+}[keyof S & string]
+type UnwindReference<S extends FieldShape> = `$${UnwindablePath<S>}`
+type UnwoundField<F> =
+  F extends Field<"array", infer Stored, unknown, boolean, boolean, boolean, undefined, infer E>
+    ? E extends FieldDefinition
+      ? Field<
+          E["kind"],
+          Stored,
+          FieldValueOf<E>,
+          false,
+          E["isNullable"],
+          false,
+          E["children"],
+          E["element"]
+        >
+      : never
+    : never
+type UnwoundShape<S extends FieldShape, Ref extends string> = Ref extends `$${infer K}`
+  ? K extends keyof S
+    ? Simplify<Omit<S, K> & { [P in K]: UnwoundField<S[K]> }>
+    : never
+  : never
+
 export interface AggregateQuery<S extends FieldShape> extends AsyncIterable<AggregateRow<S>> {
   toArray(): Promise<AggregateRow<S>[]>
   match<const F>(
@@ -459,6 +492,9 @@ export interface AggregateQuery<S extends FieldShape> extends AsyncIterable<Aggr
   project<const A>(
     specification: A & NoInfer<ProjectionArg<S, A>>,
   ): AggregateQuery<PipelineProjectShape<S, A>>
+  unwind<const R extends UnwindReference<S>>(
+    path: R & (string extends R ? never : unknown),
+  ): AggregateQuery<UnwoundShape<S, R>>
 }
 type FieldConditionValid<F, V> = F extends FieldDefinition
   ? [V] extends [FieldFilterValue<F>]
@@ -1043,6 +1079,93 @@ export function createAggregate<S extends FieldShape>(
           )
         }
         return append({ $project: mapped }, Object.freeze(output))
+      },
+      unwind(path: string) {
+        if (arguments.length > 1)
+          inputError(
+            "arguments",
+            "unsupportedArguments",
+            "one array field reference",
+            "extra arguments",
+            undefined,
+            "aggregate",
+          )
+        if (typeof path !== "string" || !path.startsWith("$") || path.length < 2)
+          inputError(
+            "unwind",
+            "invalidUnwind",
+            "top-level array field reference",
+            actualKind(path),
+            undefined,
+            "aggregate",
+          )
+        const applicationPath = path.slice(1)
+        if (applicationPath.includes("."))
+          inputError(
+            "unwind",
+            "invalidUnwind",
+            "top-level array field reference",
+            "nested field path",
+            applicationPath,
+            "aggregate",
+          )
+        const resolved = resolveFieldPath(
+          fields,
+          applicationPath,
+          "aggregate",
+          "unwind",
+          "string",
+          "invalidUnwind",
+        )
+        if (resolved.field.kind !== "array")
+          return inputError(
+            "unwind",
+            "invalidUnwind",
+            "array field",
+            resolved.field.kind,
+            resolved.storedPath,
+            "aggregate",
+          )
+        const element = resolved.field.element
+        if (!element)
+          return inputError(
+            "unwind",
+            "invalidUnwind",
+            "array field with an element definition",
+            "missing element definition",
+            resolved.storedPath,
+            "aggregate",
+          )
+        if (element.kind === "array")
+          return inputError(
+            "unwind",
+            "invalidUnwind",
+            "array of scalar values or documents",
+            "array of arrays",
+            resolved.storedPath,
+            "aggregate",
+          )
+        const output: Record<string, FieldShape[string]> = {}
+        for (const [name, field] of Object.entries(fields)) {
+          if (name !== applicationPath) {
+            defineOwn(output, name, field)
+            continue
+          }
+          defineOwn(
+            output,
+            name,
+            new Field(
+              element.kind,
+              field.storedName,
+              element.choices,
+              element.children,
+              element.element,
+              false,
+              element.isNullable,
+            ),
+          )
+        }
+        return append({ $unwind: `$${resolved.storedPath}` }, Object.freeze(output))
       },
       async toArray() {
         const rows: DocumentOf<FieldShape>[] = []
