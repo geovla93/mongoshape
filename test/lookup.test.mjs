@@ -6661,6 +6661,147 @@ describe("installed application on a replica set", () => {
     }
   })
 
+  it("groups by mapped named scalar components", async () => {
+    const name = `named_group_keys_${new api.ObjectId().toHexString()}`
+    const definition = api.collection(name, {
+      id: api.objectId("_id"),
+      customerId: api.string("customer_id"),
+      amount: api.number(),
+      status: api.oneOf(["open", "paid"]),
+      placedAt: api.date("placed_at"),
+    })
+    const native = first.collection(name)
+    const orders = [
+      {
+        _id: new api.ObjectId(),
+        customer_id: "c1",
+        amount: 65,
+        status: "paid",
+        placed_at: new Date("2026-01-01T00:00:00.000Z"),
+      },
+      {
+        _id: new api.ObjectId(),
+        customer_id: "c1",
+        amount: 45,
+        status: "paid",
+        placed_at: new Date("2026-01-02T00:00:00.000Z"),
+      },
+      {
+        _id: new api.ObjectId(),
+        customer_id: "c1",
+        amount: 10,
+        status: "open",
+        placed_at: new Date("2026-01-03T00:00:00.000Z"),
+      },
+      {
+        _id: new api.ObjectId(),
+        customer_id: "c2",
+        amount: 65,
+        status: "paid",
+        placed_at: new Date("2026-01-04T00:00:00.000Z"),
+      },
+    ]
+    await native.insertMany(orders)
+    const bound = api.mongoshape(first, { schema: { orders: definition } }).orders
+    try {
+      const grouped = bound.aggregate().group({
+        _id: { customer: "$customerId", state: "$status" },
+        total: { $sum: "$amount" },
+        orders: { $count: {} },
+      })
+      const rows = (await grouped.toArray()).sort((a, b) =>
+        `${a._id.customer}:${a._id.state}`.localeCompare(`${b._id.customer}:${b._id.state}`),
+      )
+      expect(rows).toStrictEqual([
+        { _id: { customer: "c1", state: "open" }, total: 10, orders: 1 },
+        { _id: { customer: "c1", state: "paid" }, total: 110, orders: 2 },
+        { _id: { customer: "c2", state: "paid" }, total: 65, orders: 1 },
+      ])
+      expect(
+        await native
+          .aggregate([
+            {
+              $group: {
+                _id: { customer: "$customer_id", state: "$status" },
+                total: { $sum: "$amount" },
+                orders: { $sum: 1 },
+              },
+            },
+            { $sort: { "_id.customer": 1, "_id.state": 1 } },
+          ])
+          .toArray(),
+      ).toStrictEqual([
+        { _id: { customer: "c1", state: "open" }, total: 10, orders: 1 },
+        { _id: { customer: "c1", state: "paid" }, total: 110, orders: 2 },
+        { _id: { customer: "c2", state: "paid" }, total: 65, orders: 1 },
+      ])
+      expect(
+        await native
+          .aggregate([
+            {
+              $group: {
+                _id: { customer: "$customer_id", state: "$status" },
+                total: { $sum: "$amount" },
+              },
+            },
+          ])
+          .toArray(),
+      ).toHaveLength(3)
+      const bsonRows = await bound
+        .aggregate()
+        .group({ _id: { key: "$id", when: "$placedAt" }, orders: { $count: {} } })
+        .toArray()
+      expect(bsonRows).toHaveLength(4)
+      for (const order of orders) {
+        expect(bsonRows).toContainEqual({
+          _id: { key: order._id, when: order.placed_at },
+          orders: 1,
+        })
+      }
+      expect(bsonRows.every((row) => row._id.key instanceof api.ObjectId)).toBe(true)
+      expect(bsonRows.every((row) => row._id.when instanceof Date)).toBe(true)
+      expect(
+        (
+          await bound
+            .aggregate()
+            .group({ _id: { customer: "$customerId" }, orders: { $count: {} } })
+            .toArray()
+        ).sort((a, b) => a._id.customer.localeCompare(b._id.customer)),
+      ).toStrictEqual([
+        { _id: { customer: "c1" }, orders: 3 },
+        { _id: { customer: "c2" }, orders: 1 },
+      ])
+      expect(
+        (
+          await bound
+            .aggregate()
+            .group({
+              _id: { customer: "$customerId" },
+              customer: { $sum: "$amount" },
+            })
+            .toArray()
+        ).sort((a, b) => a._id.customer.localeCompare(b._id.customer)),
+      ).toStrictEqual([
+        { _id: { customer: "c1" }, customer: 120 },
+        { _id: { customer: "c2" }, customer: 65 },
+      ])
+      const prototypeRows = await bound
+        .aggregate()
+        .group({ _id: { ["__proto__"]: "$customerId" }, orders: { $count: {} } })
+        .toArray()
+      expect(prototypeRows.every((row) => Object.hasOwn(row._id, "__proto__"))).toBe(true)
+      expect(
+        await bound
+          .aggregate()
+          .match({ amount: { $gt: 1000 } })
+          .group({ _id: { customer: "$customerId", state: "$status" }, orders: { $count: {} } })
+          .toArray(),
+      ).toStrictEqual([])
+    } finally {
+      await native.drop()
+    }
+  })
+
   it("rejects malformed group keys and accumulators before the driver call", async () => {
     const definition = api.collection("invalid_group_inputs", {
       id: api.objectId("_id"),
@@ -6703,15 +6844,28 @@ describe("installed application on a replica set", () => {
       expect(() =>
         bound.aggregate().group({ _id: { $literal: "c1" }, rows: { $count: {} } }),
       ).toThrow(api.MongoShapeValidationError)
+      expect(() => bound.aggregate().group({ _id: {} })).toThrow(api.MongoShapeValidationError)
       expect(() =>
-        bound
-          .aggregate()
-          .group({ _id: { postalCode: "$shipping.postalCode" }, rows: { $count: {} } }),
-      ).toThrow(
-        expect.objectContaining({
-          reason: "invalidGroupKey",
-          expected: "scalar field reference or null",
+        bound.aggregate().group({ _id: { customer: { $toLower: "$customerId" } } }),
+      ).toThrow(api.MongoShapeValidationError)
+      expect(() => bound.aggregate().group({ _id: { customer: "$missing" } })).toThrow(
+        api.MongoShapeValidationError,
+      )
+      expect(() => bound.aggregate().group({ _id: { _id: "$customerId" } })).toThrow(
+        api.MongoShapeValidationError,
+      )
+      expect(() =>
+        bound.aggregate().group({
+          _id: Object.defineProperty({}, "customer", {
+            get() {
+              throw new Error("must not run")
+            },
+          }),
         }),
+      ).toThrow(api.MongoShapeValidationError)
+      const symbolKey = { customer: "$customerId", [Symbol("hidden")]: "$status" }
+      expect(() => bound.aggregate().group({ _id: symbolKey })).toThrow(
+        api.MongoShapeValidationError,
       )
       expect(() =>
         bound.aggregate().group({ _id: "$customerId", rows: { $count: { extra: true } } }),
@@ -6743,6 +6897,20 @@ describe("installed application on a replica set", () => {
         bound.aggregate().group({ _id: "$customerId", rows: { $sum: "$status" } }),
       ).toThrow(api.MongoShapeValidationError)
       expect(aggregateBoundary).toHaveBeenCalledTimes(callsBeforeInvalid)
+
+      const componentKey = { customer: "$customerId" }
+      const captured = bound.aggregate().group({ _id: componentKey })
+      componentKey.customer = "$status"
+      aggregateBoundary.mockImplementationOnce(() => ({
+        async next() {
+          return null
+        },
+        async close() {},
+      }))
+      await expect(captured.toArray()).resolves.toStrictEqual([])
+      expect(aggregateBoundary.mock.calls.at(-1)?.[0]).toStrictEqual([
+        { $group: { _id: { customer: "$customer_id" } } },
+      ])
     } finally {
       aggregateBoundary.mockRestore()
       await native.drop().catch(() => undefined)
