@@ -8,7 +8,12 @@ import {
   type FieldValueOf,
   type RootKey,
 } from "../field-model.js"
-import type { InvalidExactAlternative, KeysOfUnion } from "./constraints.js"
+import type {
+  CompareDigits,
+  CompareLength,
+  InvalidExactAlternative,
+  KeysOfUnion,
+} from "./constraints.js"
 import { bsonReadOptions, validateStoredDocument } from "./document.js"
 import { resolveFieldPath } from "./field-path.js"
 import { mapFilter, type ExactFilter, type FieldFilterValue, type Filter } from "./filter.js"
@@ -81,35 +86,6 @@ type ValidSortArgument<S extends FieldShape, A> = false extends (
 )
   ? never
   : unknown
-type Digit = "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9"
-type CompareDigit<A extends Digit, B extends Digit> = A extends B
-  ? "equal"
-  : "0123456789" extends `${string}${A}${string}${B}${string}`
-    ? "less"
-    : "greater"
-type CompareDigits<
-  A extends string,
-  B extends string,
-> = A extends `${infer AH extends Digit}${infer AR}`
-  ? B extends `${infer BH extends Digit}${infer BR}`
-    ? CompareDigit<AH, BH> extends "equal"
-      ? AR extends ""
-        ? "equal"
-        : CompareDigits<AR, BR>
-      : CompareDigit<AH, BH>
-    : "greater"
-  : B extends ""
-    ? "equal"
-    : "less"
-type CompareLength<S extends string, Count extends unknown[] = []> = S extends ""
-  ? Count["length"] extends 16
-    ? "equal"
-    : "short"
-  : Count["length"] extends 16
-    ? "long"
-    : S extends `${string}${infer Rest}`
-      ? CompareLength<Rest, [...Count, unknown]>
-      : "short"
 type SafePageMagnitude<S extends string> =
   CompareLength<S> extends "short"
     ? true

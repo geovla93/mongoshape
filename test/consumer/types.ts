@@ -959,6 +959,8 @@ const filterOrders = collection("filter-orders", {
   enabled: boolean(),
 })
 const filterDb = mongoshape(nativeDb, { schema: { orders: filterOrders } }).orders
+const mutableCustomerIds: string[] = ["c1", "c2"]
+void filterDb.find({ customerId: { $in: mutableCustomerIds } })
 const savedCustomer = (customerId: string) => ({ customerId })
 const paidFilter = () =>
   ({ status: "paid" }) satisfies Partial<InferCollectionSelect<typeof filterOrders>>
@@ -1012,6 +1014,162 @@ const presenceFilterOrders = collection("presence-filter-orders", {
 })
 const presenceFilterDb = mongoshape(nativeDb, { schema: { orders: presenceFilterOrders } }).orders
 void presenceFilterDb.find({ details: { $exists: false }, tags: { $exists: true } })
+const membershipFilterDefinition = collection("membership-filter-orders", {
+  id: objectId("_id"),
+  tags: array(oneOf(["sale", "vip"]).nullable())
+    .nullable()
+    .optional(),
+})
+const membershipFilterBound = mongoshape(nativeDb, {
+  schema: { orders: membershipFilterDefinition },
+}).orders
+void membershipFilterBound.find({ tags: { $all: ["sale", "vip"], $size: 2 } })
+void membershipFilterBound.find({ tags: { $all: ["sale"] as const, $size: 0 } })
+void membershipFilterBound.find({ tags: { $size: 2_147_483_647 } })
+const dynamicArraySize: number = Math.random() > 0.5 ? 2 : 3
+void membershipFilterBound.find({ tags: { $size: dynamicArraySize } })
+const allTagsFilter = { tags: { $all: ["sale", "vip"], $size: 2 } } as const
+const mutableAllTags: ["sale", "vip"] = ["sale", "vip"]
+void membershipFilterBound.find({ tags: { $all: mutableAllTags } })
+void membershipFilterBound.findOne(allTagsFilter)
+void membershipFilterBound.countDocuments(allTagsFilter)
+void membershipFilterBound.distinct("id", allTagsFilter)
+void membershipFilterBound.updateOne(allTagsFilter, { $set: { tags: ["sale"] } })
+void membershipFilterBound.updateMany(allTagsFilter, { $set: { tags: ["sale"] } })
+void membershipFilterBound.deleteOne(allTagsFilter)
+void membershipFilterBound.deleteMany(allTagsFilter)
+void membershipFilterBound.aggregate().match(allTagsFilter)
+const elementFilterDefinition = collection("element-filter-orders", {
+  id: objectId("_id"),
+  addresses: array(
+    object({
+      country: oneOf(["GR", "US"]),
+      postalCode: string("postal_code").nullable().optional(),
+      priority: number(),
+    }),
+  ),
+  shipping: object({ postalCode: string("shipping_postal_code") })
+    .nullable()
+    .optional(),
+})
+const elementFilterBound = mongoshape(nativeDb, {
+  schema: { orders: elementFilterDefinition },
+}).orders
+const requestedAddress = { country: "GR", postalCode: { $eq: "10558", $ne: "00000" } } as const
+void elementFilterBound.find({ addresses: { $elemMatch: requestedAddress } })
+const projectedElementBound = elementFilterBound.aggregate().project({ destinations: "$addresses" })
+projectedElementBound.match({ destinations: { $elemMatch: { country: "GR" } } })
+const projectedElementUnion =
+  Math.random() > 0.5 ? ({ destinations: "$addresses" } as const) : ({ id: 1 } as const)
+elementFilterBound
+  .aggregate()
+  .project(projectedElementUnion)
+  .match({
+    // @ts-expect-error A projected-row union is rejected if one alternative omits the array.
+    destinations: { $elemMatch: { country: "GR" } },
+  })
+const unchangedElementRows = elementFilterBound.find({
+  addresses: { $elemMatch: { country: "GR", postalCode: "10558" } },
+})
+type ExpectedElementReadRow = {
+  id: ObjectId
+  addresses: {
+    country: "GR" | "US"
+    postalCode?: string | null
+    priority: number
+  }[]
+  shipping?: { postalCode: string } | null
+}
+const unchangedElementRowExact: Equal<
+  Awaited<ReturnType<typeof unchangedElementRows.toArray>>[number],
+  ExpectedElementReadRow
+> = true
+void unchangedElementRowExact
+const alternativeWithoutAddresses =
+  Math.random() > 0.5
+    ? ({ addresses: { $elemMatch: { country: "GR" } } } as const)
+    : ({ shipping: { $exists: true } } as const)
+void elementFilterBound.find(alternativeWithoutAddresses)
+const mixedNestedElementOperator = {
+  addresses: { $elemMatch: { postalCode: { $eq: "10558", $in: ["x"] } } },
+} as const
+// @ts-expect-error Every nested element operator must be supported.
+void elementFilterBound.find(mixedNestedElementOperator)
+const invalidNestedElementAlternative =
+  Math.random() > 0.5
+    ? ({ addresses: { $elemMatch: { country: "GR" } } } as const)
+    : ({ addresses: { $elemMatch: { postalCode: { $eq: "10558", $in: ["x"] } } } } as const)
+// @ts-expect-error A union with one invalid element condition must be rejected.
+void elementFilterBound.find(invalidNestedElementAlternative)
+type AddressElementCondition = NonNullable<
+  Parameters<typeof elementFilterBound.find>[0]["addresses"]
+>["$elemMatch"]
+const addressElementConditionProbe: AddressElementCondition = { country: "GR" }
+void addressElementConditionProbe
+// @ts-expect-error Element condition lookup keeps child keys exact.
+const invalidAddressElementConditionProbe: AddressElementCondition = { country: "GR", typo: true }
+void invalidAddressElementConditionProbe
+void elementFilterBound.find({
+  $or: [
+    { addresses: { $elemMatch: { country: "GR" } } },
+    { addresses: { $elemMatch: { country: "US" } } },
+  ],
+})
+const savedElementAlternative =
+  Math.random() > 0.5
+    ? ({ $elemMatch: { country: "GR", postalCode: "10558" } } as const)
+    : ({ $elemMatch: { country: "US", priority: { $gte: 2 } } } as const)
+void elementFilterBound.find({ addresses: savedElementAlternative })
+const invalidElementAlternatives =
+  Math.random() > 0.5
+    ? ({ $elemMatch: { country: "GR", postalCode: { $in: ["10558"] } } } as const)
+    : ({ $elemMatch: { country: "US", typo: true } } as const)
+// @ts-expect-error Every saved element-condition alternative must be valid.
+void elementFilterBound.find({ addresses: invalidElementAlternatives })
+void elementFilterBound.updateOne(
+  { addresses: { $elemMatch: { country: "GR", postalCode: "10558" } } },
+  // @ts-expect-error An element condition does not provide the required shipping parent guard.
+  { $set: { "shipping.postalCode": "10558" } },
+)
+// @ts-expect-error Element conditions must contain at least one field.
+void elementFilterBound.find({ addresses: { $elemMatch: {} } })
+// @ts-expect-error Element conditions reject unknown siblings.
+void elementFilterBound.find({ addresses: { $elemMatch: { country: "GR", typo: true } } })
+// @ts-expect-error Element conditions use application names.
+void elementFilterBound.find({ addresses: { $elemMatch: { country: "GR", postal_code: "10558" } } })
+// @ts-expect-error Element conditions reject nested paths.
+void elementFilterBound.find({ addresses: { $elemMatch: { "details.code": "x" } } })
+// @ts-expect-error Element conditions reject arrays and nested documents.
+void elementFilterBound.find({ addresses: { $elemMatch: { country: ["GR"] } } })
+// @ts-expect-error Element conditions reject unsupported operators.
+void elementFilterBound.find({ addresses: { $elemMatch: { country: { $in: ["GR"] } } } })
+// @ts-expect-error Nullable equality follows the child field nullability.
+void elementFilterBound.find({ addresses: { $elemMatch: { country: null } } })
+// @ts-expect-error Embedded array elements cannot use scalar membership.
+void elementFilterBound.find({ addresses: { $contains: { country: "GR" } } })
+// @ts-expect-error $all must have at least one requested value.
+void membershipFilterBound.find({ tags: { $all: [] } })
+// @ts-expect-error $all excludes null even for nullable array elements.
+void membershipFilterBound.find({ tags: { $all: [null] } })
+// @ts-expect-error $all values must be declared element choices.
+void membershipFilterBound.find({ tags: { $all: ["pending"] } })
+const allTagsWithExtraKey = Object.assign(["sale"] as const, { extra: true })
+// @ts-expect-error A saved $all tuple rejects visible named extra keys.
+void membershipFilterBound.find({ tags: { $all: allTagsWithExtraKey } })
+// @ts-expect-error array filter operators reject extra keys.
+void membershipFilterBound.find({ tags: { $all: ["sale"], typo: true } })
+// @ts-expect-error $size rejects negative literals.
+void membershipFilterBound.find({ tags: { $size: -1 } })
+// @ts-expect-error $size rejects fractional literals.
+void membershipFilterBound.find({ tags: { $size: 1.5 } })
+void membershipFilterBound.find({ tags: { $size: 3 } })
+void membershipFilterBound.find({ tags: { $size: 999_999_999 } })
+// @ts-expect-error $size rejects values over the server integer limit.
+void membershipFilterBound.find({ tags: { $size: 2_147_483_648 } })
+// @ts-expect-error $size rejects eleven-digit values beyond the server integer limit.
+void membershipFilterBound.find({ tags: { $size: 10_000_000_000 } })
+// @ts-expect-error $all is only available for arrays.
+void membershipFilterBound.find({ id: { $all: ["sale"] } })
 // @ts-expect-error Non-scalar fields only support presence checks.
 void presenceFilterDb.find({ details: { $eq: { label: "x" } } })
 // @ts-expect-error Non-scalar fields require a presence operator.

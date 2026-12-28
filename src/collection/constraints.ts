@@ -37,3 +37,44 @@ export type InvalidExactAlternative<T, Allowed> = T extends unknown
     ? never
     : true
   : never
+
+type Digit = "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9"
+export type CompareDigit<A extends Digit, B extends Digit> = A extends B
+  ? "equal"
+  : "0123456789" extends `${string}${A}${string}${B}${string}`
+    ? "less"
+    : "greater"
+type CompareDigitLength<A extends string, B extends string> = A extends `${Digit}${infer AR}`
+  ? B extends `${Digit}${infer BR}`
+    ? CompareDigitLength<AR, BR>
+    : "greater"
+  : B extends ""
+    ? "equal"
+    : "less"
+type CompareEqualLengthDigits<
+  A extends string,
+  B extends string,
+> = A extends `${infer AH extends Digit}${infer AR}`
+  ? B extends `${infer BH extends Digit}${infer BR}`
+    ? CompareDigit<AH, BH> extends "equal"
+      ? AR extends ""
+        ? "equal"
+        : CompareEqualLengthDigits<AR, BR>
+      : CompareDigit<AH, BH>
+    : never
+  : "equal"
+export type CompareDigits<A extends string, B extends string> =
+  CompareDigitLength<A, B> extends infer Length
+    ? Length extends "equal"
+      ? CompareEqualLengthDigits<A, B>
+      : Length
+    : never
+export type CompareLength<S extends string, Count extends unknown[] = []> = S extends ""
+  ? Count["length"] extends 16
+    ? "equal"
+    : "short"
+  : Count["length"] extends 16
+    ? "long"
+    : S extends `${string}${infer Rest}`
+      ? CompareLength<Rest, [...Count, unknown]>
+      : "short"

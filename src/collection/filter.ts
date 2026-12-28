@@ -1,8 +1,13 @@
-import { matchesField, type FieldShape, type FieldValueOf } from "../field-model.js"
-import type { AtLeastOne, KeysOfUnion, ValuesAtKey } from "./constraints.js"
+import {
+  matchesField,
+  type FieldDefinition,
+  type FieldShape,
+  type FieldValueOf,
+} from "../field-model.js"
+import type { AtLeastOne, CompareDigits, KeysOfUnion, ValuesAtKey } from "./constraints.js"
 import { cloneScalarValue, type ScalarValue } from "./document.js"
 import { joinPath, fieldEntries, resolveFieldPath, type FieldPathOperation } from "./field-path.js"
-import { actualKind, inputError, plainRecord, arrayItems } from "./validation.js"
+import { actualKind, inputError, plainRecord, arrayItems, ownKeys } from "./validation.js"
 
 type MembershipValue<F> = Exclude<ScalarValue<F>, null>
 type ScalarOperators<F> = {
@@ -38,16 +43,61 @@ type ObjectFilterValue<F> =
 type ElementValue<E> = E extends { readonly kind: "object" | "array" }
   ? never
   : FieldValueOf<E> | (E extends { readonly isNullable: true } ? null : never)
+type ElementOperators<F> = Pick<
+  ScalarOperators<F>,
+  Extract<keyof ScalarOperators<F>, "$eq" | "$ne" | "$lt" | "$lte" | "$gt" | "$gte">
+>
+type ElementScalarCondition<F> =
+  | ScalarValue<F>
+  | (ElementOperators<F> & AtLeastOne<ElementOperators<F>>)
+type ElementCondition<S extends FieldShape> = {
+  readonly [
+    K in keyof S & string as S[K] extends { readonly kind: "object" | "array" } ? never : K
+  ]?: ElementScalarCondition<S[K]>
+} & AtLeastOne<{
+  readonly [
+    K in keyof S & string as S[K] extends { readonly kind: "object" | "array" } ? never : K
+  ]: ElementScalarCondition<S[K]>
+}>
+type ElementConditionFor<F> = F extends { readonly element?: infer E }
+  ? NonNullable<E> extends { readonly kind: "object"; readonly children?: infer S }
+    ? NonNullable<S> extends FieldShape
+      ? ElementCondition<NonNullable<S>>
+      : never
+    : never
+  : never
+type ArrayElementFilterOperators<F> = F extends { readonly element?: infer E }
+  ? NonNullable<E> extends { readonly kind: "object" }
+    ? { readonly $elemMatch?: ElementConditionFor<F> }
+    : NonNullable<E> extends { readonly kind: "array" }
+      ? unknown
+      : {
+          readonly $contains?: ElementValue<NonNullable<E>>
+          readonly $all?: readonly [
+            Exclude<ElementValue<NonNullable<E>>, null>,
+            ...Exclude<ElementValue<NonNullable<E>>, null>[],
+          ]
+        }
+  : unknown
 type ArrayFilterOperators<F> = {
   readonly $exists?: boolean
-  readonly $contains?: F extends { readonly element?: infer E } ? ElementValue<E> : never
+  readonly $size?: number
 } & (F extends { readonly isNullable: true } ? { readonly $isNull?: true } : unknown)
-type ArrayFilterValue<F> = ArrayFilterOperators<F> & AtLeastOne<ArrayFilterOperators<F>>
+type CompleteArrayFilterOperators<F> = ArrayFilterOperators<F> & ArrayElementFilterOperators<F>
+type ArrayFilterValue<F> = CompleteArrayFilterOperators<F> &
+  AtLeastOne<CompleteArrayFilterOperators<F>>
 export type FieldFilterValue<F> = F extends { readonly kind: "object" }
   ? ObjectFilterValue<F>
   : F extends { readonly kind: "array" }
     ? ArrayFilterValue<F>
     : ScalarFilterValue<F>
+const scalarArrayElement = (field: FieldDefinition) =>
+  field.kind === "array" &&
+  field.element &&
+  field.element.kind !== "object" &&
+  field.element.kind !== "array"
+    ? field.element
+    : undefined
 type UnionToIntersection<U> = (U extends unknown ? (value: U) => void : never) extends (
   value: infer I,
 ) => void
@@ -73,19 +123,43 @@ export type Filter<S extends FieldShape> = FieldPathFilters<S> & {
   readonly $and?: readonly [Filter<S>, ...Filter<S>[]]
   readonly $or?: readonly [Filter<S>, ...Filter<S>[]]
 }
+type ValidSizeLiteral<N extends number> = number extends N
+  ? true
+  : `${N}` extends `${bigint}`
+    ? `${N}` extends `-${string}`
+      ? false
+      : CompareDigits<`${N}`, "2147483647"> extends "greater"
+        ? false
+        : true
+    : false
+type ValidSizeValue<N> = N extends number ? (ValidSizeLiteral<N> extends true ? N : never) : N
+type ExactArrayValue<T extends readonly unknown[], AllowedItem, Logical extends boolean> = T &
+  Record<
+    Exclude<KeysOfUnion<T>, keyof unknown[] | keyof (readonly unknown[]) | `${number}`>,
+    never
+  > & {
+    [K in keyof T]: Logical extends true
+      ? ExactFilter<T[K], AllowedItem>
+      : ExactFilterValue<T[K], AllowedItem>
+  }
 type ExactFilterValue<T, Allowed, Logical extends boolean = false> = T extends null | undefined
   ? T
-  : T extends readonly (infer Item)[]
+  : T extends readonly unknown[]
     ? [NonNullable<Allowed>] extends [readonly (infer AllowedItem)[]]
-      ? readonly (Logical extends true
-          ? ExactFilter<Item, AllowedItem>
-          : ExactFilterValue<Item, AllowedItem>)[]
+      ? ExactArrayValue<T, AllowedItem, Logical>
       : T
     : T extends Record<string, unknown>
       ? [Extract<Allowed, Record<string, unknown>>] extends [never]
         ? T
         : T &
-            Record<Exclude<KeysOfUnion<T>, keyof Extract<Allowed, Record<string, unknown>>>, never>
+            Record<
+              Exclude<KeysOfUnion<T>, keyof Extract<Allowed, Record<string, unknown>>>,
+              never
+            > & {
+              [K in keyof T]: K extends "$size"
+                ? ValidSizeValue<T[K]>
+                : ExactFilterValue<T[K], ValuesAtKey<Extract<Allowed, Record<string, unknown>>, K>>
+            }
       : T
 
 export type ExactFilter<T, Allowed> = T &
@@ -116,6 +190,8 @@ export function mapFilter(
   cloneScalars: boolean,
   prefix = "",
   storedPrefix = "",
+  elementScope = false,
+  capturedKeys?: readonly (string | symbol)[],
 ): Record<string, unknown> {
   const mappedEntries: [string, unknown][] = []
   const expressions: Record<string, unknown>[] = []
@@ -125,10 +201,21 @@ export function mapFilter(
     prefix,
     storedPrefix || undefined,
     fields,
+    "invalidFilter",
+    capturedKeys,
   )) {
     const path = joinPath(prefix, key)
     const storedPath = joinPath(storedPrefix, key)
     if (key === "$and" || key === "$or") {
+      if (elementScope)
+        inputError(
+          path,
+          "unsupportedOperator",
+          "direct scalar element conditions",
+          actualKind(candidate),
+          storedPath,
+          operation,
+        )
       if (!Array.isArray(candidate) || candidate.length === 0)
         inputError(
           path,
@@ -167,6 +254,15 @@ export function mapFilter(
     const { field } = resolved
     const stored = resolved.storedPath
     const fullStored = joinPath(storedPrefix, stored)
+    if (elementScope && (key.includes(".") || field.kind === "object" || field.kind === "array"))
+      inputError(
+        path,
+        "unsupportedFilter",
+        "direct scalar element field",
+        actualKind(candidate),
+        fullStored,
+        operation,
+      )
     const validate = (value: unknown, operator: string, allowNull = false): unknown => {
       if (
         !(allowNull && value === null && field.isNullable) &&
@@ -202,7 +298,17 @@ export function mapFilter(
     }
     const operators: [string, unknown][] = []
     let hasSpecialCondition = false
+    let hasArrayElementCondition = false
     for (const [operator, value] of fieldEntries(candidate, operation, path, fullStored)) {
+      if (elementScope && !["$eq", "$ne", "$lt", "$lte", "$gt", "$gte"].includes(operator))
+        inputError(
+          `${path}.${operator}`,
+          "unsupportedOperator",
+          "element equality or ordered comparison",
+          actualKind(value),
+          `${fullStored}.${operator}`,
+          operation,
+        )
       if (operator === "$hasValue") {
         if (field.kind !== "object" || value !== true)
           inputError(
@@ -232,12 +338,17 @@ export function mapFilter(
         continue
       }
       if (operator === "$contains") {
-        if (
-          field.kind !== "array" ||
-          !field.element ||
-          field.element.kind === "object" ||
-          field.element.kind === "array"
-        )
+        if (hasArrayElementCondition)
+          inputError(
+            `${path}.$contains`,
+            "unsupportedOperator",
+            "one array element condition per array",
+            actualKind(value),
+            `${fullStored}.$contains`,
+            operation,
+          )
+        const element = scalarArrayElement(field)
+        if (!element)
           return inputError(
             `${path}.$contains`,
             "unsupportedOperator",
@@ -246,7 +357,6 @@ export function mapFilter(
             `${fullStored}.$contains`,
             operation,
           )
-        const element = field.element
         const validated =
           value === null && element.isNullable
             ? null
@@ -263,7 +373,127 @@ export function mapFilter(
                   operation,
                 )
         operators.push(["$elemMatch", { $eq: validated }])
+        hasArrayElementCondition = true
         hasSpecialCondition = true
+        continue
+      }
+      if (operator === "$elemMatch") {
+        const element = field.kind === "array" ? field.element : undefined
+        if (!element || element.kind !== "object" || !element.children)
+          inputError(
+            `${path}.$elemMatch`,
+            "unsupportedOperator",
+            "embedded document array element",
+            actualKind(value),
+            `${fullStored}.$elemMatch`,
+            operation,
+          )
+        if (!plainRecord(value))
+          inputError(
+            `${path}.$elemMatch`,
+            "invalidFilter",
+            "non-empty object of direct scalar conditions",
+            actualKind(value),
+            `${fullStored}.$elemMatch`,
+            operation,
+          )
+        if (hasArrayElementCondition)
+          inputError(
+            `${path}.$elemMatch`,
+            "unsupportedOperator",
+            "one element condition per array",
+            actualKind(value),
+            `${fullStored}.$elemMatch`,
+            operation,
+          )
+        const entries = ownKeys(value as object)
+        if (entries.length === 0)
+          inputError(
+            `${path}.$elemMatch`,
+            "invalidFilter",
+            "non-empty object of direct scalar conditions",
+            "object",
+            `${fullStored}.$elemMatch`,
+            operation,
+          )
+        const condition = mapFilter(
+          element!.children!,
+          value as Record<string, unknown>,
+          operation,
+          cloneScalars,
+          `${path}.$elemMatch`,
+          `${fullStored}.$elemMatch`,
+          true,
+          entries,
+        )
+        operators.push(["$elemMatch", condition])
+        hasArrayElementCondition = true
+        hasSpecialCondition = true
+        continue
+      }
+      if (operator === "$size") {
+        if (
+          field.kind !== "array" ||
+          typeof value !== "number" ||
+          !Number.isInteger(value) ||
+          value < 0 ||
+          value > 2_147_483_647
+        )
+          inputError(
+            `${path}.$size`,
+            "typeMismatch",
+            "integer from 0 through 2147483647 on an array",
+            actualKind(value),
+            `${fullStored}.$size`,
+            operation,
+          )
+        operators.push([operator, value])
+        continue
+      }
+      if (operator === "$all") {
+        const element = scalarArrayElement(field)
+        if (!element)
+          inputError(
+            `${path}.$all`,
+            "unsupportedOperator",
+            "non-empty list of scalar array element values",
+            actualKind(value),
+            `${fullStored}.$all`,
+            operation,
+          )
+        if (!Array.isArray(value) || value.length === 0)
+          inputError(
+            `${path}.$all`,
+            "invalidFilter",
+            "non-empty array of non-null scalar values",
+            actualKind(value),
+            `${fullStored}.$all`,
+            operation,
+          )
+        const scalarElement = element!
+        const items = arrayItems(
+          value as unknown[],
+          operation,
+          "input",
+          `${path}.$all`,
+          `${fullStored}.$all`,
+        )
+        operators.push([
+          "$all",
+          items.map((item, index) => {
+            if (item === null || !matchesField(scalarElement.kind, item, scalarElement.choices))
+              inputError(
+                `${path}.$all.${index}`,
+                "typeMismatch",
+                scalarElement.kind,
+                actualKind(item),
+                `${fullStored}.$all.${index}`,
+                operation,
+              )
+            return cloneScalars ? cloneScalarValue(scalarElement, item) : item
+          }),
+        ])
+        operators.push(["$type", "array"])
         continue
       }
       if (operator === "$exists") {

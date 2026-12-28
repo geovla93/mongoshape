@@ -449,9 +449,12 @@ Optional fields can be missing. Nullable fields can contain `null`. These filter
 | `{ tags: { $exists: false } }` | A missing `tags` field |
 | `{ tags: { $isNull: true } }` | A `tags` field set to `null` |
 | `{ tags: { $contains: null } }` | A `tags` array containing a `null` element |
+| `{ tags: { $all: ["sale", "vip"], $size: 2 } }` | A `tags` array containing both values and exactly two elements |
 | `{ shipping: { $hasValue: true } }` | A present, non-null `shipping` document |
 
-An empty `tags` array matches none of the three tag filters shown here. `{ tags: { $exists: true } }` includes an explicit `null` value. The element type must be nullable to use `$contains: null`.
+An empty `tags` array does not match `$contains` or a positive `$all` condition. It does match `{ tags: { $size: 0 } }`. `{ tags: { $exists: true } }` includes an explicit `null` value. The element type must be nullable to use `$contains: null`.
+
+Use `$elemMatch` when one embedded document in an array must satisfy every condition. Child fields use application names, including their declared stored-name mappings. The filter keeps the full matching array in the returned document. It does not select or trim the matching element. Element conditions accept direct scalar equality, `$eq`, `$ne` and ordered comparisons on supported scalar fields. They do not accept nested paths, logical keys or array operands.
 
 Use an existing MongoDB driver `Db` as `nativeDb`.
 
@@ -467,15 +470,36 @@ const nestedBound = mongoshape(nativeDb, {
         .nullable()
         .optional(),
       tags: array(string().nullable()).nullable().optional(),
+      addresses: array(
+        object({ country: string(), postalCode: string("postal_code").nullable().optional() }),
+      ).optional(),
     }),
   },
 }).orders
+
+const greekDelivery = {
+  addresses: {
+    $elemMatch: {
+      country: "GR",
+      postalCode: { $eq: "10558", $ne: "00000" },
+    },
+  },
+}
+
+const ordersWithGreekDelivery = await nestedBound.find(greekDelivery).toArray()
+```
+
+`$size` applies to any declared array and requires an integer from 0 through 2,147,483,647. `$all` applies only to scalar arrays and requires a nonempty dense list of non-null declared element values. Combine `$all` with `$size` when the exact length matters. `$contains` applies only to scalar arrays. `$elemMatch` applies only to arrays of embedded documents.
+
+```ts
+// `nestedBound` is defined in the preceding example.
 
 void nestedBound.find({ note: null })
 void nestedBound.find({ note: { $isNull: true } })
 void nestedBound.find({ tags: { $exists: false } })
 void nestedBound.find({ tags: { $isNull: true } })
 void nestedBound.find({ tags: { $contains: null } })
+void nestedBound.find({ tags: { $all: ["sale", "vip"], $size: 2 } })
 void nestedBound.find({ shipping: { $hasValue: true } })
 
 const matchingOrders = await nestedBound.find({ tags: { $contains: null } }).toArray()
