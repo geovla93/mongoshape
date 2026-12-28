@@ -18,7 +18,7 @@ Add element-local completion, recursive exact checking and stored path mapping. 
 
 ## Answer
 
-Implemented element-local conditions with recursive exact checks and stored path mapping through the field resolver. The acceptance checks verify single-element matching, copied aliases, nullable equality, legal comparisons, logical alternatives, rejection paths, guarded writes and parity across reads, counts, distinct and pipeline matching. `pnpm 12.10.1 check`, `pnpm build` and `pnpm test` passed, with 208 tests passing. The full release matrix passed 36/36 rows across Node 22.24.0, 24.24.0 and 26.15.1; TypeScript 5.9.2, 5.9.3, 6.0.3, 7.0.2 and 7.1.2; drivers 7.6.0, 7.10.1 and 8.0.0; servers 8.0.0, 8.0.40, 8.3.18 and 9.0.9; and NodeNext and bundler modes. See the [verified release results](../release-results.json). The tested local tarball matched the ledger SHA-256. No remaining limitations were recorded.
+Implemented element-local conditions with recursive exact checks and stored path mapping through the field resolver. Acceptance checks cover same-element matching, copied aliases, nullable equality, legal comparisons, logical alternatives, rejection paths, guarded writes and parity across reads, counts, distinct and pipeline matching. With pnpm 12.10.1, `pnpm check`, `pnpm build` and `pnpm test` passed with 208 tests. `node test/release-matrix.mjs --all` passed all 36 rows on one tarball. The matrix covered Node 22.24.0, 24.24.0 and 26.15.1, TypeScript 5.9.2, 5.9.3, 6.0.3, 7.0.2 and 7.1.2, drivers 7.6.0, 7.10.1 and 8.0.0, servers 8.0.0, 8.0.40, 8.3.18 and 9.0.9, and NodeNext and bundler modes. See the [verified release results](../release-results.json). The local tarball SHA-256 matches the ledger.
 
 ## Comments
 
