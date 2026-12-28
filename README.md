@@ -242,6 +242,22 @@ const byCustomerAndStatus = db.shopOrders.aggregate().group({
 // { _id: { customer: string, state: "open" | "paid" }, total: number, orders: number }[]
 ```
 
+Each component stays available to later stages by its literal key name. You can filter, sort, project an alias, or group again from one component:
+
+```ts
+const paidCustomers = byCustomerAndStatus
+  .match({ "_id.state": "paid" })
+  .sort({ "_id.customer": 1 })
+  .project({ _id: 0, customerId: "$_id.customer", total: 1 })
+
+const totalsByStatus = byCustomerAndStatus.group({
+  _id: "$_id.state",
+  total: { $sum: "$total" },
+})
+```
+
+The whole embedded key remains a document, so it cannot be sorted or grouped as a scalar.
+
 `$min` and `$max` accept references to number, Decimal128 or Date fields. They preserve the field kind, including BSON Decimal128 and JavaScript Date results. Their output becomes nullable when the referenced field or a parent can be absent or null. Use the literal output aliases in later pipeline stages.
 
 This example combines all qualifying customer rows into one summary with their total and count.
