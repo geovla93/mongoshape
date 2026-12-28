@@ -1,6 +1,6 @@
 # MongoShape expansion
 
-Start with [010 · Export InferQueryRow](../infer-query-row/issues/01-export-query-row.md). Read the [package-wide specification](spec.md) with each feature. These are implementation tickets. No feature has been implemented or verified by this planning review.
+The package-wide expansion delivery is complete. All five package tickets are resolved; installed application and release-matrix evidence is recorded in [issue 05](issues/05-installed-package.md). Publication and release approval remain with the maintainer.
 
 ## Notes
 
@@ -18,15 +18,6 @@ Reviewed the [nine plans](../../plans/README.md) against `8df749f` on 2026-12-28
 | 018 | P3 | [Build a report with independent facets](../typed-facet/spec.md) | [01 Separate stage construction from query consumption](../typed-facet/issues/01-branch-construction.md) · [02 Execute named branches in one aggregate command](../typed-facet/issues/02-facet-reports.md) |
 | Follow-up | P3 | [Join and unwind inside a facet](../facet-joins/spec.md) | [01 Enrich the leaderboard without multiplying revenue](../facet-joins/issues/01-preserve-summary.md) |
 | Package | Shared | [Type safety across MongoShape](spec.md) | [01 Check reusable definitions, filters and read results](issues/01-definitions-and-reads.md) · [02 Check reusable inserts, updates and deletes](issues/02-writes.md) · [03 Check stage availability and result inference across existing pipelines](issues/03-pipeline.md) · [04 Verify group and array behavior across the five extensions](issues/04-combined-contracts.md) · [05 Verify the integrated package from public imports](issues/05-installed-package.md) |
-
-### Order of work
-
-1. Start with 010. The three package-wide tasks for existing APIs can proceed alongside the feature work. Each extension must meet the same [verification requirements](spec.md#verification).
-2. Prioritize 012, 013 and 014, then 015 and 016. These five have no technical dependency on 010 or on each other. Review changes to group together and compare missing arrays, null containers and nullable elements in [the combined tests](issues/04-combined-contracts.md).
-3. After the five extensions and their combined review, 017 and 018 can proceed independently. Neither requires the other. The [composition issue](../facet-joins/issues/01-preserve-summary.md) requires both plus unwind.
-4. Finish with [installed package verification](issues/05-installed-package.md). Record the evidence before claiming success. No release or publication is scheduled here.
-
-Follow the [local tracker](../../docs/agents/issue-tracker.md). Choose the lowest-numbered open, unblocked ticket in the selected feature. Mark it claimed before work. Record the answer and evidence when resolved, append discussion under Comments and link the result below.
 
 ## Decisions so far
 
@@ -56,7 +47,3 @@ Follow the [local tracker](../../docs/agents/issue-tracker.md). Choose the lowes
 - [Facet joins issue 01](../facet-joins/issues/01-preserve-summary.md) enables lookup and unwind inside facet branches; check, build, installed editor probes and all 225 tests passed, including native-pipeline parity for independent detail and summary branches.
 - [Package issue 05](issues/05-installed-package.md) verifies the integrated package from public ESM imports in both installed applications. All operation families, `InferQueryRow`, and the composed report passed independent type/native checks; the frozen release matrix passed all 36 rows with no missing evidence.
 - **Deferred by the maintainer** — [011 · Cursor pagination](../../plans/011-cursor-pagination.md). No implementation issues or approved `findPage` API. Preserve current offset paging. Revisit boundary visibility, ordering and stable traversal if this feature returns.
-
-## Fog
-
-No product choices are pending. Implementation still needs to demonstrate the selected size bounds on supported servers, exact inference and editor cost on wide schemas and branch sets, malformed legacy data behavior, and installed-package compatibility. Each belongs to an acceptance test above. Reopen a decision if evidence contradicts its contract.

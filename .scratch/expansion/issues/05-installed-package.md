@@ -27,7 +27,7 @@ Repository verification used pnpm 12.10.1 and TypeScript 5.9.3:
 - `pnpm --config.verifyDepsBeforeRun=false build` — passed.
 - `pnpm --config.verifyDepsBeforeRun=false test` — 225 tests passed. This includes the installed editor completion probes in `test/lookup.test.mjs`.
 - `node test/release-matrix.mjs --all` — 36 of 36 rows passed, no skipped or missing rows. The ledger is [release-results.json](../release-results.json); it contains no MongoDB URI.
-- Frozen artifact: `/private/tmp/mongoshape-installed-release.tgz`, SHA-256 `905376317659335bf93c9ba54f1f4a3f768fbb6fcc16a0b37b9431e109211940`.
+- Frozen artifact: [mongoshape.tgz](../mongoshape.tgz) (ignored local copy), SHA-256 `905376317659335bf93c9ba54f1f4a3f768fbb6fcc16a0b37b9431e109211940`.
 
 The compiler comparison used the same `run.mjs` fixture, schemas, branch counts and TypeScript 5.9.3. Baseline values are from `b97f126` and its archived review samples; current values are repeated runs in this worktree.
 
@@ -44,5 +44,5 @@ The final diff only adds consumer type/runtime evidence and the local release le
 
 ## Comments
 
-- 2026-12-28: Claimed after confirming dependencies 01–04 were resolved. The first local consumer compile identified corrections needed in the new expected result types; the final public import checks passed without package source changes.
+- 2026-12-28: The first local consumer compile identified corrections needed in the new expected result types; final public import checks passed without package source changes.
 - 2026-12-28: Probed all four disposable replica sets as writable primaries before the matrix. All 36 installed-package rows passed from the one frozen tarball; no release failures or missing rows remain.

@@ -29,6 +29,5 @@ Verification on 2026-12-28 with Node 26.15.1, pnpm 12.10.1, TypeScript 5.9.3, Mo
 
 ## Comments
 
-- 2026-12-28: Claimed on `expansion/combined`, based on `integration/expansion` at `e83f18c`.
 - 2026-12-28: Resolved after the integrated compiler, installed editor and consumer checks, build and complete replica-set suite passed. No source implementation change was needed.
 - 2026-12-28: Added an embedded `$elemMatch` with distinct application and stored path names, checked the required array after both append operators, and reran the full suite: 219 tests passed across 2 files.

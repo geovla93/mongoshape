@@ -15,8 +15,6 @@ Apply the same current-row and method rules to the original six stages before re
 - [x] Assert identical array and iteration rows. Verify reusable branches, mutation after construction, stored command order and redacted errors with cursor cleanup. A discarded malformed value must not fail the final projection.
 - [x] Extend existing editor probes to cover valid suggestions and unavailable fields at each transition. Keep diagnostics readable on the supplied key. Record baseline compiler diagnostics for later comparison.
 
-## Comments
-
 ## Answer
 
 The pipeline contract is covered across public type, editor and runtime seams. Added a saved/factory paid-order consumer type case with an independent exact row assertion and a rejected post-group source field. Added runtime saved and factory paths that verify the same mapped command sequence and array/iteration result. Editor probes now check legal grouped sort and projected match suggestions, while existing probes continue checking removed source fields. Existing focused tests cover projection alternatives and copies, ID inclusion modes, accumulators, wide projections, malformed discarded group keys, cleanup and invalid stage arguments. No production implementation change was needed.
