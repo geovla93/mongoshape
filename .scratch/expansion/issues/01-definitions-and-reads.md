@@ -1,6 +1,6 @@
 # Check reusable definitions, filters and read results
 
-Status: open
+Status: claimed
 Type: task
 Blocked by:
 
