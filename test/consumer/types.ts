@@ -144,6 +144,29 @@ const paidTotals = reportOrdersBound
     _id: "$customerId",
     total: { $sum: "$amount" },
   })
+const savedPaidStages = <T>(pipeline: T) => pipeline
+const factoryPaidTotals = () =>
+  reportOrdersBound
+    .aggregate()
+    .match({ status: "paid" })
+    .group({
+      _id: "$customerId",
+      total: { $sum: "$amount" },
+      count: { $count: {} },
+    })
+const factoryPaidRows = savedPaidStages(factoryPaidTotals())
+  .sort({ total: -1 })
+  .skip(1)
+  .limit(10)
+  .project({ _id: 0, customerId: "$_id", total: 1, count: 1 })
+  .toArray()
+const factoryPaidRowsExact: Equal<
+  Awaited<typeof factoryPaidRows>,
+  { customerId: string; total: number; count: number }[]
+> = true
+void factoryPaidRowsExact
+// @ts-expect-error a grouped pipeline cannot refer to a field removed by grouping.
+void reportOrdersBound.aggregate().group({ _id: "$customerId" }).match({ amount: 1 })
 const qualifyingPaidTotals = paidTotals.match({ total: { $gte: 100 } })
 const rankedPaidTotals = paidTotals
   .sort({ total: -1, _id: 1 })

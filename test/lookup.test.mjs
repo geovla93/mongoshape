@@ -5807,6 +5807,57 @@ describe("installed application on a replica set", () => {
           .toArray(),
       ).resolves.toStrictEqual([])
 
+      aggregate.mockClear()
+      const savedMatch = { status: "paid" }
+      const savedGroup = {
+        _id: "$customerId",
+        total: { $sum: "$amount" },
+        count: { $count: {} },
+      }
+      const savedPipeline = bound
+        .aggregate()
+        .match(savedMatch)
+        .sort({ amount: -1 })
+        .skip(0)
+        .limit(10)
+        .group(savedGroup)
+        .project({ _id: 0, customerId: "$_id", total: 1, count: 1 })
+      savedMatch.status = "open"
+      savedGroup.total.$sum = "$status"
+      const savedRows = await savedPipeline.toArray()
+      expect(savedRows).toStrictEqual([
+        { customerId: "c1", total: 110, count: 2 },
+        { customerId: "c2", total: 65, count: 1 },
+      ])
+      const factoryPipeline = () =>
+        bound
+          .aggregate()
+          .match({ status: "paid" })
+          .sort({ amount: -1 })
+          .skip(0)
+          .limit(10)
+          .group({
+            _id: "$customerId",
+            total: { $sum: "$amount" },
+            count: { $count: {} },
+          })
+          .project({ _id: 0, customerId: "$_id", total: 1, count: 1 })
+      const factoryRows = []
+      for await (const row of factoryPipeline()) factoryRows.push(row)
+      expect(factoryRows).toStrictEqual(savedRows)
+      const expectedStages = [
+        { $match: { status: "paid" } },
+        { $sort: new Map([["amount", -1]]) },
+        { $skip: 0 },
+        { $limit: 10 },
+        { $group: { _id: "$customer_id", total: { $sum: "$amount" }, count: { $count: {} } } },
+        { $project: { _id: 0, customerId: "$_id", total: 1, count: 1 } },
+      ]
+      expect(aggregate.mock.calls.map(([stages]) => stages)).toStrictEqual([
+        expectedStages,
+        expectedStages,
+      ])
+
       const malformedNative = first.collection("paid_order_aggregate_legacy")
       await malformedNative.insertMany([
         { _id: new api.ObjectId(), customer_id: "c3", amount: 65, status: "paid" },

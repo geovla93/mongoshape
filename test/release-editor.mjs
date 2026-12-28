@@ -185,7 +185,9 @@ export async function verifyEditor(consumerDirectory) {
       ["inline", ["id", "customerId", "amount", "shipping"]],
       ["inlinePipeline", ["_id", "total"]],
       ["returnedPipeline", ["_id", "total"]],
+      ["groupedSort", ["total"]],
       ["grouped", ["_id", "total"]],
+      ["projected", ["customerId", "total"]],
       ["renamed", ["customerId", "total"]],
       ["inferredQueryRow", ["_id", "total"]],
       ["copied", ["destination", '"destination.city"', '"destination.postalCode"']],
@@ -223,11 +225,15 @@ export async function verifyEditor(consumerDirectory) {
                     ? ["$exists", "$isNull", "$in", "$nin"]
                     : label === "grouped"
                       ? ["status", "customerId", "amount"]
-                      : label === "renamed"
-                        ? ["_id", "status"]
-                        : label === "inferredQueryRow"
-                          ? ["amount", "status"]
-                          : []
+                      : label === "groupedSort"
+                        ? ["status", "customerId", "amount"]
+                        : label === "renamed"
+                          ? ["_id", "status"]
+                          : label === "projected"
+                            ? ["_id", "status", "amount"]
+                            : label === "inferredQueryRow"
+                              ? ["amount", "status"]
+                              : []
       for (const name of forbidden)
         assert.ok(
           !names.includes(name),
