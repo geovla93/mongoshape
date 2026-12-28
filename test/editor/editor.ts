@@ -1,6 +1,7 @@
 import { MongoClient, ObjectId } from "mongodb"
 import {
   collection,
+  type InferQueryRow,
   array,
   InferCollectionSelect,
   mongoshape,
@@ -90,6 +91,12 @@ const paidTotals = () =>
     .aggregate()
     .match({ status: "paid" })
     .group({ _id: "$customerId", total: { $sum: "$amount" } })
+type EditorPaidTotalRow = InferQueryRow<ReturnType<typeof paidTotals>>
+declare const editorPaidTotalRow: EditorPaidTotalRow
+void editorPaidTotalRow./*completion:inferredQueryRow*/ total
+// @ts-expect-error The public helper rejects values without both query consumers.
+type EditorInvalidQueryRow = InferQueryRow<Promise<{ total: number }>>
+void (null as unknown as EditorInvalidQueryRow)
 const inlineTotals = bound
   .aggregate()
   .match({ status: "paid" })
