@@ -255,6 +255,18 @@ const range = qualifying.group({
 })
 ```
 
+`$avg` accepts numeric and Decimal128 field references and preserves the operand's result kind. Its result is nullable when the referenced field or a parent can be missing or null. MongoDB ignores missing, null and nonnumeric values for `$avg`, while `$count` still counts those rows. For example, numeric amounts `65` and `"45"` produce an average of `65` and a count of `2`. A valid average therefore validates the returned aggregate row; it does not prove that every source amount was numeric.
+
+```ts
+const averages = db.shopOrders.aggregate({ session })
+  .match({ status: "paid" })
+  .group({
+    _id: "$customerId",
+    mean: { $avg: "$amount" },
+    orders: { $count: {} },
+  })
+```
+
 ## Project aggregation results
 
 `project` selects fields from the current pipeline row and can copy a field under a new top-level name. `id` and `_id` are not interchangeable. A collection that declares `id` for stored `_id` selects or drops it with `id`. A grouped row exposes `_id` as its application field and uses that name directly. The root ID stays by default when it exists. Set its declared application name to `0` to drop it. After grouping, `customerId` below becomes an ordinary output field and the result type no longer includes `_id`.
