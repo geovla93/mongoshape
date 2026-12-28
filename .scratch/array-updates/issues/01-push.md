@@ -22,6 +22,8 @@ Added `$push` to the typed update argument and runtime mapper. It accepts one sc
 Evidence:
 
 - `source /private/tmp/mongoshape-expansion-env.sh && pnpm check` — passed lint, format, package typecheck, and both consumer module-resolution checks.
+- Integrated checkout: `source /private/tmp/mongoshape-expansion-env.sh && pnpm check && pnpm build && pnpm test` — all passed; Vitest reported 2 files and 215 tests passed.
+- The full suite's installed-application test packed and installed the built tarball into fresh and existing consumers, compiled and ran the public examples, then verified TypeScript diagnostics and completions through the installed editor fixture.
 - `source /private/tmp/mongoshape-expansion-env.sh && pnpm exec vitest run test/lookup.test.mjs -t 'pushes one scalar|rejects invalid push'` — 2 passed against the isolated MongoDB 8.0 replica set.
 - Integration coverage checks duplicate append behavior and counts, `updateMany` scope, mapped nested paths, nullable elements, disjoint updates, unmatched filters, guarded-path rejection, malformed legacy targets, invalid operands, hidden keys, no pre-read, and zero default calls.
 - The type fixture checks scalar element values, invalid targets and values, guarded paths, overlap, and a valid conditional update union.

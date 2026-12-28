@@ -39,6 +39,7 @@ Follow the [local tracker](../../docs/agents/issue-tracker.md). Choose the lowes
 - [013 issue 01](../group-accumulators/issues/01-extrema.md) implements `$min` and `$max` for number, Decimal128 and Date references, with inferred nullability and runtime result validation.
 - [014 issue 01](../unwind/issues/01-unwind-elements.md) adds a typed `$unwind` stage for top-level arrays, with branch-specific paths and legal next-stage methods.
 - [Package issue 01](issues/01-definitions-and-reads.md) is resolved. Shared definitions and existing read APIs passed the expanded consumer, editor and runtime coverage; no source fix was needed.
+- [Array updates issue 01](../array-updates/issues/01-push.md) is resolved. `$push` is implemented with typed operands, mapped paths and parent guards; the integrated check, build, installed consumer/editor verification and full suite passed.
 - [ADR 0001](../../docs/adr/0001-scope-joins-to-the-database-binding.md) scopes joins, including self-joins, to the database binding. [ADR 0002](../../docs/adr/0002-build-facet-branches-without-execution.md) keeps facet callbacks from executing queries. Add lookup and unwind inside facets only with the [independent revenue test](../facet-joins/spec.md).
 - **Deferred by the maintainer** — [011 · Cursor pagination](../../plans/011-cursor-pagination.md). No implementation issues or approved `findPage` API. Preserve current offset paging. Revisit boundary visibility, ordering and stable traversal if this feature returns.
 
