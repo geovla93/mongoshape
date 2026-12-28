@@ -123,6 +123,12 @@ it("offers each aggregation row shape and diagnoses a discarded field at its use
     'const summary = totals.group({ _id: null, sum: { $sum: "$total" }, customers: { $count: {} } })',
     'const renamed = totals.project({ _id: 0, customerId: "$_id" })',
     'const leaderboard = totals.project({ _id: 0, customerId: "$_id", total: 1 })',
+    'const named = bound.aggregate().group({ _id: { customer: "$customerId", state: "$status" }, total: { $sum: "$amount" } })',
+    'named.match({ "_id.state": "paid" })',
+    'named.match({ "_id.customer": "c1" })',
+    'named.sort({ "_id.customer": 1 })',
+    'const namedProjection = named.project({ _id: 0, customerId: "$_id.customer", total: 1 })',
+    "namedProjection.match({  })",
     "totals.sort({  total: 1,  })",
     "renamed.sort({  customerId: 1,  })",
     "leaderboard.sort({  customerId: 1,  })",
@@ -175,6 +181,18 @@ it("offers each aggregation row shape and diagnoses a discarded field at its use
     expect(renamedCompletions).toContain("customerId")
     expect(renamedCompletions).not.toContain("total")
     expect(renamedCompletions).not.toContain("status")
+    const namedPosition =
+      source.indexOf("namedProjection.match({  })") + "namedProjection.match({  ".length
+    const namedCompletions = probe.entriesAt(fileName, namedPosition)
+    expect(namedCompletions).toEqual(expect.arrayContaining(["customerId", "total"]))
+    expect(namedCompletions).not.toContain("status")
+    const namedPathPosition = source.indexOf('"_id.state": "paid"') + '"_id.'.length
+    const namedPathCompletions = probe.entriesAt(fileName, namedPathPosition)
+    expect(namedPathCompletions).toContain("_id.customer")
+    expect(namedPathCompletions).not.toContain("_id.customer_id")
+    const namedValuePosition = source.indexOf('"_id.state": "paid"') + '"_id.state": "'.length
+    const namedValueCompletions = probe.entriesAt(fileName, namedValuePosition)
+    expect(namedValueCompletions).toEqual(expect.arrayContaining(["open", "paid"]))
     const destinationPosition =
       source.indexOf("repeatedDestination.match({  })") + "repeatedDestination.match({  ".length
     const destinationCompletions = probe.entriesAt(fileName, destinationPosition)
@@ -499,6 +517,39 @@ describe("installed application on a replica set", () => {
   })
 
   afterEach(() => vi.restoreAllMocks())
+
+  it("reads an alternate root ID alongside an application field named _id", async () => {
+    const definition = api.collection("alternate_read_ids", {
+      orderId: api.objectId("_id"),
+      _id: api.string("legacy_id"),
+      status: api.oneOf(["open", "paid"]),
+    })
+    const native = first.collection("alternate_read_ids")
+    const bound = api.mongoshape(first, { schema: { alternateOrders: definition } }).alternateOrders
+    const ids = [new api.ObjectId(), new api.ObjectId()]
+    await native.insertMany([
+      { _id: ids[0], legacy_id: "old-1", status: "open" },
+      { _id: ids[1], legacy_id: "old-2", status: "paid" },
+    ])
+
+    const projected = await bound.find({}, { projection: { _id: 1 }, sort: { _id: 1 } }).toArray()
+    expect(projected).toStrictEqual([
+      { orderId: ids[0], _id: "old-1" },
+      { orderId: ids[1], _id: "old-2" },
+    ])
+    expect(await bound.findOne({ _id: "old-2" })).toStrictEqual({
+      orderId: ids[1],
+      _id: "old-2",
+      status: "paid",
+    })
+    expect(await bound.countDocuments({ status: "open" })).toBe(1)
+    expect((await bound.distinct("_id", {})).toSorted()).toStrictEqual(["old-1", "old-2"])
+    const findCommand = commands.find(
+      (event) => event.commandName === "find" && event.command.find === "alternate_read_ids",
+    ).command
+    expect(findCommand.projection).toStrictEqual({ legacy_id: 1 })
+    expect([...findCommand.sort]).toStrictEqual([["legacy_id", 1]])
+  })
 
   it("sorts projected reads by mapped fields without adding a tie breaker", async () => {
     const definition = api.collection("sorted_projected_orders", {
@@ -1472,9 +1523,7 @@ describe("installed application on a replica set", () => {
         .object("shipping_address", { postalCode: api.string("postal_code") })
         .nullable()
         .optional(),
-      addresses: api
-        .array("address_list", api.object({ postalCode: api.string("postal_code") }))
-        .optional(),
+      addresses: api.array(api.object({ postalCode: api.string("postal_code") })).optional(),
       tags: api.array(api.string().nullable()).nullable().optional(),
       plainTags: api.array(api.string()).optional(),
       note: api.string().nullable().optional(),
@@ -4600,6 +4649,367 @@ describe("installed application on a replica set", () => {
     expect(defaultCalls()).toBe(0)
   })
 
+  it("pushes one scalar through mapped array paths without reading documents", async () => {
+    let defaultCalls = 0
+    const definition = api.collection("partial_update_push", {
+      id: api.objectId("_id"),
+      status: api.oneOf(["open", "paid"]),
+      amount: api.number(),
+      tags: api.array(api.oneOf(["open", "paid", "expedite"]).nullable()),
+      shipping: api
+        .object("shipping_address", { labels: api.array("label_list", api.string()) })
+        .nullable()
+        .optional(),
+      note: api
+        .string()
+        .optional()
+        .default(() => {
+          defaultCalls++
+          return "default"
+        }),
+    })
+    const native = first.collection("partial_update_push")
+    const ids = [new api.ObjectId(), new api.ObjectId(), new api.ObjectId()]
+    await native.insertMany([
+      {
+        _id: ids[0],
+        status: "paid",
+        amount: 1,
+        tags: ["paid"],
+        shipping_address: { label_list: [] },
+      },
+      {
+        _id: ids[1],
+        status: "paid",
+        amount: 2,
+        tags: ["open"],
+        shipping_address: { label_list: [] },
+      },
+      {
+        _id: ids[2],
+        status: "open",
+        amount: 3,
+        tags: ["open"],
+        shipping_address: { label_list: [] },
+      },
+    ])
+    const bound = api.mongoshape(first, { schema: { orders: definition } }).orders
+    const updateOneSpy = vi.spyOn(api.Collection.prototype, "updateOne")
+    const updateManySpy = vi.spyOn(api.Collection.prototype, "updateMany")
+    const findOneSpy = vi.spyOn(api.Collection.prototype, "findOne")
+    const findSpy = vi.spyOn(api.Collection.prototype, "find")
+
+    expect(await bound.updateOne({ id: ids[0] }, { $push: { tags: "paid" } })).toStrictEqual({
+      matchedCount: 1,
+      modifiedCount: 1,
+    })
+    expect(await bound.updateMany({ status: "paid" }, { $push: { tags: "paid" } })).toStrictEqual({
+      matchedCount: 2,
+      modifiedCount: 2,
+    })
+    expect(await bound.updateOne({ id: ids[1] }, { $push: { tags: null } })).toStrictEqual({
+      matchedCount: 1,
+      modifiedCount: 1,
+    })
+    expect(
+      await bound.updateOne({ id: ids[0] }, { $push: { tags: "paid" }, $inc: { amount: 1 } }),
+    ).toStrictEqual({ matchedCount: 1, modifiedCount: 1 })
+    expect(
+      await bound.updateOne(
+        { shipping: { $hasValue: true }, id: ids[0] },
+        { $push: { "shipping.labels": "fragile" } },
+      ),
+    ).toStrictEqual({ matchedCount: 1, modifiedCount: 1 })
+    expect(
+      await bound.updateOne({ id: new api.ObjectId() }, { $push: { tags: "paid" } }),
+    ).toStrictEqual({
+      matchedCount: 0,
+      modifiedCount: 0,
+    })
+    expect(updateOneSpy.mock.calls[3][1]).toMatchObject({
+      $push: { "shipping_address.label_list": "fragile" },
+    })
+    expect(updateOneSpy).toHaveBeenCalledTimes(5)
+    expect(updateManySpy).toHaveBeenCalledTimes(1)
+    expect(findOneSpy).not.toHaveBeenCalled()
+    expect(findSpy).not.toHaveBeenCalled()
+    expect(defaultCalls).toBe(0)
+    for (const filter of [
+      { id: ids[0] },
+      { id: ids[0], shipping: { $exists: true } },
+      { $or: [{ id: ids[0], shipping: { $hasValue: true } }, { id: ids[1] }] },
+    ])
+      await expect(
+        bound.updateOne(filter, { $push: { "shipping.labels": "fragile" } }),
+      ).rejects.toMatchObject({ path: "shipping.labels", reason: "unsafeNestedUpdate" })
+    findOneSpy.mockClear()
+    findSpy.mockClear()
+    expect(await native.findOne({ _id: ids[0] })).toMatchObject({
+      tags: ["paid", "paid", "paid", "paid"],
+      amount: 2,
+      shipping_address: { label_list: ["fragile"] },
+    })
+    expect(await native.findOne({ _id: ids[1] })).toMatchObject({ tags: ["open", "paid", null] })
+    expect(await native.findOne({ _id: ids[2] })).toMatchObject({ tags: ["open"] })
+    const legacyIds = [new api.ObjectId(), new api.ObjectId(), new api.ObjectId()]
+    await native.insertMany([
+      { _id: legacyIds[0], status: "open", shipping_address: { label_list: [] } },
+      { _id: legacyIds[1], status: "open", tags: null, shipping_address: { label_list: [] } },
+      { _id: legacyIds[2], status: "open", tags: "open", shipping_address: { label_list: [] } },
+    ])
+    expect(await bound.updateOne({ id: legacyIds[0] }, { $push: { tags: "paid" } })).toStrictEqual({
+      matchedCount: 1,
+      modifiedCount: 1,
+    })
+    expect(await native.findOne({ _id: legacyIds[0] })).toMatchObject({ tags: ["paid"] })
+    await expect(
+      bound.updateOne({ id: legacyIds[1] }, { $push: { tags: "paid" } }),
+    ).rejects.toBeInstanceOf(Error)
+    await expect(
+      bound.updateOne({ id: legacyIds[2] }, { $push: { tags: "paid" } }),
+    ).rejects.toBeInstanceOf(Error)
+  })
+
+  it("rejects invalid push targets and operands before driver work", async () => {
+    const { bound } = await makePartialUpdateFixture("partial_update_push_invalid")
+    const choiceDefinition = api.collection("partial_update_push_choices", {
+      id: api.objectId("_id"),
+      tags: api.array(api.oneOf(["open", "paid"])),
+    })
+    const choiceNative = first.collection("partial_update_push_choices")
+    const choiceId = new api.ObjectId()
+    await choiceNative.insertOne({ _id: choiceId, tags: ["open"] })
+    const choiceBound = api.mongoshape(first, { schema: { orders: choiceDefinition } }).orders
+    const updateOneSpy = vi.spyOn(api.Collection.prototype, "updateOne")
+    const updateManySpy = vi.spyOn(api.Collection.prototype, "updateMany")
+    for (const [filter, update] of [
+      [{ amount: 10 }, { $push: { amount: 1 } }],
+      [{ amount: 10 }, { $push: { tags: 1 } }],
+      [{ amount: 10 }, { $push: { tags: { $each: ["paid"] } } }],
+      [{ amount: 10 }, { $push: { tags: "paid" }, $set: { tags: ["paid"] } }],
+      [{ amount: 10 }, { $push: {} }],
+    ]) {
+      await expect(bound.updateOne(filter, update)).rejects.toBeInstanceOf(
+        api.MongoShapeValidationError,
+      )
+    }
+    await expect(
+      choiceBound.updateOne({ id: choiceId }, { $push: { tags: "other" } }),
+    ).rejects.toBeInstanceOf(api.MongoShapeValidationError)
+    const hiddenTarget = { tags: "paid" }
+    Object.defineProperty(hiddenTarget, "hidden", { enumerable: false, value: "extra" })
+    await expect(bound.updateMany({}, { $push: hiddenTarget })).rejects.toBeInstanceOf(
+      api.MongoShapeValidationError,
+    )
+    expect(updateOneSpy).not.toHaveBeenCalled()
+    expect(updateManySpy).not.toHaveBeenCalled()
+  })
+
+  it("adds one scalar per array value through mapped paths without reading documents", async () => {
+    let defaultCalls = 0
+    const definition = api.collection("partial_update_add_to_set", {
+      id: api.objectId("_id"),
+      status: api.oneOf(["open", "paid"]),
+      amount: api.number(),
+      tags: api.array(api.oneOf(["open", "paid", "expedite"]).nullable()),
+      dates: api.array(api.date()),
+      refs: api.array(api.objectId()),
+      shipping: api
+        .object("shipping_address", { labels: api.array("label_list", api.string()) })
+        .nullable()
+        .optional(),
+      note: api
+        .string()
+        .optional()
+        .default(() => {
+          defaultCalls++
+          return "default"
+        }),
+    })
+    const native = first.collection("partial_update_add_to_set")
+    const nativeReference = first.collection("partial_update_add_to_set_reference")
+    const ids = [new api.ObjectId(), new api.ObjectId(), new api.ObjectId()]
+    const referenceIds = [new api.ObjectId(), new api.ObjectId(), new api.ObjectId()]
+    const date = new Date("2026-01-02T03:04:05.000Z")
+    const ref = new api.ObjectId()
+    await native.insertMany([
+      {
+        _id: ids[0],
+        status: "paid",
+        amount: 1,
+        tags: ["paid", "paid"],
+        dates: [],
+        refs: [],
+        shipping_address: { label_list: [] },
+      },
+      {
+        _id: ids[1],
+        status: "paid",
+        amount: 2,
+        tags: ["open"],
+        dates: [],
+        refs: [],
+        shipping_address: { label_list: [] },
+      },
+      {
+        _id: ids[2],
+        status: "open",
+        amount: 3,
+        tags: ["open"],
+        dates: [],
+        refs: [],
+        shipping_address: { label_list: [] },
+      },
+    ])
+    await nativeReference.insertMany([
+      { _id: referenceIds[0], status: "paid", amount: 1, tags: ["paid", "paid"] },
+      { _id: referenceIds[1], status: "paid", amount: 2, tags: ["open"] },
+      { _id: referenceIds[2], status: "open", amount: 3, tags: ["open"] },
+    ])
+    const bound = api.mongoshape(first, { schema: { orders: definition } }).orders
+    const updateOneSpy = vi.spyOn(api.Collection.prototype, "updateOne")
+    const updateManySpy = vi.spyOn(api.Collection.prototype, "updateMany")
+    const findOneSpy = vi.spyOn(api.Collection.prototype, "findOne")
+    const findSpy = vi.spyOn(api.Collection.prototype, "find")
+    const session = client.startSession()
+    try {
+      expect(
+        await bound.updateOne({ id: ids[0] }, { $addToSet: { tags: "paid" } }, { session }),
+      ).toStrictEqual({ matchedCount: 1, modifiedCount: 0 })
+      expect(
+        await bound.updateOne({ id: ids[0] }, { $addToSet: { tags: "expedite" } }),
+      ).toStrictEqual({ matchedCount: 1, modifiedCount: 1 })
+      expect(
+        await bound.updateOne({ id: ids[0] }, { $addToSet: { tags: "expedite" } }),
+      ).toStrictEqual({ matchedCount: 1, modifiedCount: 0 })
+      expect(
+        await bound.updateMany(
+          { status: "paid" },
+          { $addToSet: { tags: "paid" }, $inc: { amount: 1 } },
+        ),
+      ).toStrictEqual({ matchedCount: 2, modifiedCount: 2 })
+      expect(await bound.updateOne({ id: ids[1] }, { $addToSet: { tags: null } })).toStrictEqual({
+        matchedCount: 1,
+        modifiedCount: 1,
+      })
+      expect(
+        await bound.updateOne({ id: ids[1] }, { $addToSet: { dates: date, refs: ref } }),
+      ).toStrictEqual({ matchedCount: 1, modifiedCount: 1 })
+      expect(
+        await bound.updateOne(
+          { shipping: { $hasValue: true }, id: ids[0] },
+          { $addToSet: { "shipping.labels": "fragile" } },
+        ),
+      ).toStrictEqual({ matchedCount: 1, modifiedCount: 1 })
+      expect(updateOneSpy.mock.calls[5][1]).toMatchObject({
+        $addToSet: { "shipping_address.label_list": "fragile" },
+      })
+      expect(updateOneSpy.mock.calls[0][2]?.session).toBe(session)
+      expect(updateManySpy).toHaveBeenCalledTimes(1)
+      expect(findOneSpy).not.toHaveBeenCalled()
+      expect(findSpy).not.toHaveBeenCalled()
+      expect(defaultCalls).toBe(0)
+      expect(
+        await nativeReference.updateMany(
+          { status: "paid" },
+          { $addToSet: { tags: "paid" }, $inc: { amount: 1 } },
+        ),
+      ).toMatchObject({ matchedCount: 2, modifiedCount: 2 })
+      expect(await nativeReference.findOne({ _id: referenceIds[0] })).toMatchObject({
+        tags: ["paid", "paid"],
+        amount: 2,
+      })
+      expect(await nativeReference.findOne({ _id: referenceIds[1] })).toMatchObject({
+        tags: ["open", "paid"],
+        amount: 3,
+      })
+      expect(await nativeReference.findOne({ _id: referenceIds[2] })).toMatchObject({
+        tags: ["open"],
+        amount: 3,
+      })
+      findOneSpy.mockClear()
+      findSpy.mockClear()
+      expect(await native.findOne({ _id: ids[0] })).toMatchObject({
+        tags: ["paid", "paid", "expedite"],
+        amount: 2,
+        shipping_address: { label_list: ["fragile"] },
+      })
+      expect(await native.findOne({ _id: ids[1] })).toMatchObject({
+        tags: ["open", "paid", null],
+        dates: [date],
+        refs: [ref],
+      })
+      expect(await native.findOne({ _id: ids[2] })).toMatchObject({ tags: ["open"], amount: 3 })
+      const legacyId = new api.ObjectId()
+      await native.insertOne({
+        _id: legacyId,
+        status: "open",
+        amount: 4,
+        tags: "open",
+        dates: [],
+        refs: [],
+      })
+      await expect(
+        bound.updateOne({ id: legacyId }, { $addToSet: { tags: "paid" } }),
+      ).rejects.toBeInstanceOf(Error)
+      const missingArrayId = new api.ObjectId()
+      await native.insertOne({
+        _id: missingArrayId,
+        status: "open",
+        amount: 5,
+        dates: [],
+        refs: [],
+      })
+      expect(
+        await bound.updateOne({ id: missingArrayId }, { $addToSet: { tags: "paid" } }),
+      ).toStrictEqual({ matchedCount: 1, modifiedCount: 1 })
+      expect(await native.findOne({ _id: missingArrayId })).toMatchObject({ tags: ["paid"] })
+      const nullArrayId = new api.ObjectId()
+      await native.insertOne({
+        _id: nullArrayId,
+        status: "open",
+        amount: 6,
+        tags: null,
+        dates: [],
+        refs: [],
+      })
+      await expect(
+        bound.updateOne({ id: nullArrayId }, { $addToSet: { tags: "paid" } }),
+      ).rejects.toBeInstanceOf(Error)
+      const disjointId = new api.ObjectId()
+      await native.insertOne({
+        _id: disjointId,
+        status: "open",
+        amount: 0,
+        tags: [],
+        dates: [],
+        refs: [],
+      })
+      for (const update of [
+        { $push: { tags: "paid" }, $addToSet: { tags: "paid" } },
+        { $set: { tags: ["paid"] }, $addToSet: { tags: "paid" } },
+        { $unset: { tags: 1 }, $addToSet: { tags: "paid" } },
+        { $inc: { amount: 1 }, $addToSet: { amount: 1 } },
+      ])
+        await expect(bound.updateOne({ id: disjointId }, update)).rejects.toBeInstanceOf(
+          api.MongoShapeValidationError,
+        )
+      const partialResult = { modifiedCount: 1 }
+      const updateError = Object.assign(
+        new api.MongoServerError({ message: "controlled add-to-set failure", code: 91 }),
+        { result: partialResult },
+      )
+      updateManySpy.mockClear()
+      updateManySpy.mockRejectedValueOnce(updateError)
+      await expect(bound.updateMany({}, { $addToSet: { tags: "paid" } })).rejects.toBe(updateError)
+      expect(updateError.result).toBe(partialResult)
+      expect(updateManySpy).toHaveBeenCalledTimes(1)
+      expect(defaultCalls).toBe(0)
+    } finally {
+      await session.endSession()
+    }
+  })
+
   it("increments required numeric fields with the matching numeric value type", async () => {
     const { bound, ids, native } = await makePartialUpdateFixture("partial_update_numeric_types")
     const updateOneSpy = vi.spyOn(api.Collection.prototype, "updateOne")
@@ -5559,6 +5969,7 @@ describe("installed application on a replica set", () => {
       byStatus.status = "open"
       grouping.total.$sum = "$status"
       const qualifying = totals.match({ total: { $gte: 100 } })
+      expect(aggregate).not.toHaveBeenCalled()
 
       await expect(qualifying.toArray()).resolves.toStrictEqual([{ _id: "c1", total: 110 }])
       await expect(
@@ -5619,6 +6030,60 @@ describe("installed application on a replica set", () => {
           .group({ _id: null, sum: { $sum: "$total" }, customers: { $count: {} } })
           .toArray(),
       ).resolves.toStrictEqual([])
+
+      aggregate.mockClear()
+      const savedMatch = { status: "paid" }
+      const savedGroup = {
+        _id: "$customerId",
+        total: { $sum: "$amount" },
+        count: { $count: {} },
+      }
+      const savedPipeline = bound
+        .aggregate()
+        .match(savedMatch)
+        .sort({ amount: -1 })
+        .skip(0)
+        .limit(10)
+        .group(savedGroup)
+        .sort({ _id: 1 })
+        .project({ _id: 0, customerId: "$_id", total: 1, count: 1 })
+      savedMatch.status = "open"
+      savedGroup.total.$sum = "$status"
+      const savedRows = await savedPipeline.toArray()
+      expect(savedRows).toStrictEqual([
+        { customerId: "c1", total: 110, count: 2 },
+        { customerId: "c2", total: 65, count: 1 },
+      ])
+      const factoryPipeline = () =>
+        bound
+          .aggregate()
+          .match({ status: "paid" })
+          .sort({ amount: -1 })
+          .skip(0)
+          .limit(10)
+          .group({
+            _id: "$customerId",
+            total: { $sum: "$amount" },
+            count: { $count: {} },
+          })
+          .sort({ _id: 1 })
+          .project({ _id: 0, customerId: "$_id", total: 1, count: 1 })
+      const factoryRows = []
+      for await (const row of factoryPipeline()) factoryRows.push(row)
+      expect(factoryRows).toStrictEqual(savedRows)
+      const expectedStages = [
+        { $match: { status: "paid" } },
+        { $sort: new Map([["amount", -1]]) },
+        { $skip: 0 },
+        { $limit: 10 },
+        { $group: { _id: "$customer_id", total: { $sum: "$amount" }, count: { $count: {} } } },
+        { $sort: new Map([["_id", 1]]) },
+        { $project: { _id: 0, customerId: "$_id", total: 1, count: 1 } },
+      ]
+      expect(aggregate.mock.calls.map(([stages]) => stages)).toStrictEqual([
+        expectedStages,
+        expectedStages,
+      ])
 
       const malformedNative = first.collection("paid_order_aggregate_legacy")
       await malformedNative.insertMany([
@@ -6474,6 +6939,240 @@ describe("installed application on a replica set", () => {
     }
   })
 
+  it("groups by mapped named scalar components", async () => {
+    const name = `named_group_keys_${new api.ObjectId().toHexString()}`
+    const definition = api.collection(name, {
+      id: api.objectId("_id"),
+      customerId: api.string("customer_id"),
+      amount: api.number(),
+      status: api.oneOf(["open", "paid"]),
+      placedAt: api.date("placed_at"),
+    })
+    const native = first.collection(name)
+    const orders = [
+      {
+        _id: new api.ObjectId(),
+        customer_id: "c1",
+        amount: 65,
+        status: "paid",
+        placed_at: new Date("2026-01-01T00:00:00.000Z"),
+      },
+      {
+        _id: new api.ObjectId(),
+        customer_id: "c1",
+        amount: 45,
+        status: "paid",
+        placed_at: new Date("2026-01-02T00:00:00.000Z"),
+      },
+      {
+        _id: new api.ObjectId(),
+        customer_id: "c1",
+        amount: 10,
+        status: "open",
+        placed_at: new Date("2026-01-03T00:00:00.000Z"),
+      },
+      {
+        _id: new api.ObjectId(),
+        customer_id: "c2",
+        amount: 65,
+        status: "paid",
+        placed_at: new Date("2026-01-04T00:00:00.000Z"),
+      },
+    ]
+    await native.insertMany(orders)
+    const bound = api.mongoshape(first, { schema: { orders: definition } }).orders
+    try {
+      const grouped = bound.aggregate().group({
+        _id: { customer: "$customerId", state: "$status" },
+        total: { $sum: "$amount" },
+        orders: { $count: {} },
+      })
+      const rows = (await grouped.toArray()).sort((a, b) =>
+        `${a._id.customer}:${a._id.state}`.localeCompare(`${b._id.customer}:${b._id.state}`),
+      )
+      expect(rows).toStrictEqual([
+        { _id: { customer: "c1", state: "open" }, total: 10, orders: 1 },
+        { _id: { customer: "c1", state: "paid" }, total: 110, orders: 2 },
+        { _id: { customer: "c2", state: "paid" }, total: 65, orders: 1 },
+      ])
+      expect(
+        await native
+          .aggregate([
+            {
+              $group: {
+                _id: { customer: "$customer_id", state: "$status" },
+                total: { $sum: "$amount" },
+                orders: { $sum: 1 },
+              },
+            },
+            { $sort: { "_id.customer": 1, "_id.state": 1 } },
+          ])
+          .toArray(),
+      ).toStrictEqual([
+        { _id: { customer: "c1", state: "open" }, total: 10, orders: 1 },
+        { _id: { customer: "c1", state: "paid" }, total: 110, orders: 2 },
+        { _id: { customer: "c2", state: "paid" }, total: 65, orders: 1 },
+      ])
+      const projectedPaid = grouped
+        .match({ "_id.state": "paid" })
+        .sort({ "_id.customer": 1 })
+        .project({ _id: 0, customerId: "$_id.customer", total: 1 })
+      expect(await projectedPaid.toArray()).toStrictEqual([
+        { customerId: "c1", total: 110 },
+        { customerId: "c2", total: 65 },
+      ])
+      expect(
+        await grouped
+          .project({ _id: 0, key: "$_id" })
+          .match({ "key.state": "paid" })
+          .sort({ "key.customer": 1 })
+          .toArray(),
+      ).toStrictEqual([
+        { key: { customer: "c1", state: "paid" } },
+        { key: { customer: "c2", state: "paid" } },
+      ])
+      expect(
+        await grouped
+          .group({ _id: "$_id.state", total: { $sum: "$total" } })
+          .sort({ _id: 1 })
+          .toArray(),
+      ).toStrictEqual([
+        { _id: "open", total: 10 },
+        { _id: "paid", total: 175 },
+      ])
+      expect(() => grouped.sort({ _id: 1 })).toThrow(api.MongoShapeValidationError)
+      expect(() => grouped.match({ "_id.customer_id": "c1" })).toThrow(
+        api.MongoShapeValidationError,
+      )
+      expect(() => grouped.match({ "_id.state": "pending" })).toThrow(api.MongoShapeValidationError)
+      const iteratedProjected = []
+      for await (const row of projectedPaid) iteratedProjected.push(row)
+      expect(iteratedProjected).toStrictEqual([
+        { customerId: "c1", total: 110 },
+        { customerId: "c2", total: 65 },
+      ])
+      expect(
+        await native
+          .aggregate([
+            {
+              $group: {
+                _id: { customer: "$customer_id", state: "$status" },
+                total: { $sum: "$amount" },
+              },
+            },
+          ])
+          .toArray(),
+      ).toHaveLength(3)
+      const bsonRows = await bound
+        .aggregate()
+        .group({ _id: { key: "$id", when: "$placedAt" }, orders: { $count: {} } })
+        .toArray()
+      expect(bsonRows).toHaveLength(4)
+      for (const order of orders) {
+        expect(bsonRows).toContainEqual({
+          _id: { key: order._id, when: order.placed_at },
+          orders: 1,
+        })
+      }
+      expect(bsonRows.every((row) => row._id.key instanceof api.ObjectId)).toBe(true)
+      expect(bsonRows.every((row) => row._id.when instanceof Date)).toBe(true)
+      expect(
+        (
+          await bound
+            .aggregate()
+            .group({ _id: { customer: "$customerId" }, orders: { $count: {} } })
+            .toArray()
+        ).sort((a, b) => a._id.customer.localeCompare(b._id.customer)),
+      ).toStrictEqual([
+        { _id: { customer: "c1" }, orders: 3 },
+        { _id: { customer: "c2" }, orders: 1 },
+      ])
+      expect(
+        (
+          await bound
+            .aggregate()
+            .group({
+              _id: { customer: "$customerId" },
+              customer: { $sum: "$amount" },
+            })
+            .toArray()
+        ).sort((a, b) => a._id.customer.localeCompare(b._id.customer)),
+      ).toStrictEqual([
+        { _id: { customer: "c1" }, customer: 120 },
+        { _id: { customer: "c2" }, customer: 65 },
+      ])
+      const prototypeRows = await bound
+        .aggregate()
+        .group({ _id: { ["__proto__"]: "$customerId" }, orders: { $count: {} } })
+        .toArray()
+      expect(prototypeRows.every((row) => Object.hasOwn(row._id, "__proto__"))).toBe(true)
+      expect(
+        await bound
+          .aggregate()
+          .match({ amount: { $gt: 1000 } })
+          .group({ _id: { customer: "$customerId", state: "$status" }, orders: { $count: {} } })
+          .toArray(),
+      ).toStrictEqual([])
+      const session = client.startSession()
+      const aggregateBoundary = vi.spyOn(api.Collection.prototype, "aggregate")
+      try {
+        await bound
+          .aggregate({ session })
+          .group({ _id: { customer: "$customerId", state: "$status" }, total: { $sum: "$amount" } })
+          .toArray()
+        expect(aggregateBoundary.mock.calls.at(-1)?.[1]?.session).toBe(session)
+      } finally {
+        await session.endSession()
+      }
+
+      await native.insertOne({
+        _id: new api.ObjectId(),
+        amount: 5,
+        status: "open",
+        placed_at: new Date("2026-01-05T00:00:00.000Z"),
+      })
+      const retainedComponentError = await validationError(
+        bound
+          .aggregate()
+          .group({ _id: { customer: "$customerId", state: "$status" }, total: { $sum: "$amount" } })
+          .toArray(),
+      )
+      expect(retainedComponentError).toMatchObject({
+        operation: "aggregate",
+        phase: "result",
+        path: "_id.customer",
+        reason: "missingField",
+      })
+      const droppedComponentTotals = await bound
+        .aggregate()
+        .group({ _id: { state: "$status" }, total: { $sum: "$amount" } })
+        .sort({ "_id.state": 1 })
+        .toArray()
+      const independentTotals = await native
+        .aggregate([
+          { $group: { _id: { state: "$status" }, total: { $sum: "$amount" } } },
+          { $sort: { "_id.state": 1 } },
+        ])
+        .toArray()
+      expect(droppedComponentTotals).toStrictEqual([
+        { _id: { state: "open" }, total: 15 },
+        { _id: { state: "paid" }, total: 175 },
+      ])
+      expect(droppedComponentTotals).toStrictEqual(independentTotals)
+      await expect(
+        (async () => {
+          for await (const _row of bound
+            .aggregate()
+            .group({ _id: { customer: "$customerId" }, orders: { $count: {} } })) {
+            // consume every row
+          }
+        })(),
+      ).rejects.toMatchObject({ path: "_id.customer", phase: "result" })
+    } finally {
+      await native.drop()
+    }
+  })
+
   it("rejects malformed group keys and accumulators before the driver call", async () => {
     const definition = api.collection("invalid_group_inputs", {
       id: api.objectId("_id"),
@@ -6516,15 +7215,28 @@ describe("installed application on a replica set", () => {
       expect(() =>
         bound.aggregate().group({ _id: { $literal: "c1" }, rows: { $count: {} } }),
       ).toThrow(api.MongoShapeValidationError)
+      expect(() => bound.aggregate().group({ _id: {} })).toThrow(api.MongoShapeValidationError)
       expect(() =>
-        bound
-          .aggregate()
-          .group({ _id: { postalCode: "$shipping.postalCode" }, rows: { $count: {} } }),
-      ).toThrow(
-        expect.objectContaining({
-          reason: "invalidGroupKey",
-          expected: "scalar field reference or null",
+        bound.aggregate().group({ _id: { customer: { $toLower: "$customerId" } } }),
+      ).toThrow(api.MongoShapeValidationError)
+      expect(() => bound.aggregate().group({ _id: { customer: "$missing" } })).toThrow(
+        api.MongoShapeValidationError,
+      )
+      expect(() => bound.aggregate().group({ _id: { _id: "$customerId" } })).toThrow(
+        api.MongoShapeValidationError,
+      )
+      expect(() =>
+        bound.aggregate().group({
+          _id: Object.defineProperty({}, "customer", {
+            get() {
+              throw new Error("must not run")
+            },
+          }),
         }),
+      ).toThrow(api.MongoShapeValidationError)
+      const symbolKey = { customer: "$customerId", [Symbol("hidden")]: "$status" }
+      expect(() => bound.aggregate().group({ _id: symbolKey })).toThrow(
+        api.MongoShapeValidationError,
       )
       expect(() =>
         bound.aggregate().group({ _id: "$customerId", rows: { $count: { extra: true } } }),
@@ -6537,7 +7249,10 @@ describe("installed application on a replica set", () => {
       expect(() =>
         bound.aggregate().group({ _id: "$customerId", rows: { $average: "$amount" } }),
       ).toThrow(
-        expect.objectContaining({ reason: "invalidAccumulator", expected: "$sum or $count" }),
+        expect.objectContaining({
+          reason: "invalidAccumulator",
+          expected: "$min, $max, $avg, $sum or $count",
+        }),
       )
       for (const count of [null, [], 5, "count", { extra: true }]) {
         expect(() =>
@@ -6553,9 +7268,427 @@ describe("installed application on a replica set", () => {
         bound.aggregate().group({ _id: "$customerId", rows: { $sum: "$status" } }),
       ).toThrow(api.MongoShapeValidationError)
       expect(aggregateBoundary).toHaveBeenCalledTimes(callsBeforeInvalid)
+
+      const componentKey = { customer: "$customerId" }
+      const captured = bound.aggregate().group({ _id: componentKey })
+      componentKey.customer = "$status"
+      aggregateBoundary.mockImplementationOnce(() => ({
+        async next() {
+          return null
+        },
+        async close() {},
+      }))
+      await expect(captured.toArray()).resolves.toStrictEqual([])
+      expect(aggregateBoundary.mock.calls.at(-1)?.[0]).toStrictEqual([
+        { $group: { _id: { customer: "$customer_id" } } },
+      ])
     } finally {
       aggregateBoundary.mockRestore()
       await native.drop().catch(() => undefined)
+    }
+  })
+
+  it("computes typed minimum and maximum values like native aggregation", async () => {
+    const definition = api.collection("group_extrema_orders", {
+      id: api.objectId("_id"),
+      customerId: api.string("customer_id"),
+      status: api.string(),
+      amount: api.number("total_amount"),
+      decimalAmount: api.decimal128("decimal_amount"),
+      placedAt: api.date("placed_at"),
+      optionalAmount: api.number("optional_amount").optional(),
+      nullableAmount: api.number("nullable_amount").nullable(),
+      details: api.object({ amount: api.number() }).nullable().optional(),
+    })
+    const native = first.collection("group_extrema_orders")
+    const firstPaidDate = new Date("2026-01-02T00:00:00.000Z")
+    const laterPaidDate = new Date("2026-01-03T00:00:00.000Z")
+    await native.insertMany([
+      {
+        _id: new api.ObjectId(),
+        customer_id: "c1",
+        status: "paid",
+        total_amount: 65,
+        decimal_amount: api.Decimal128.fromString("65.00"),
+        placed_at: firstPaidDate,
+        nullable_amount: null,
+      },
+      {
+        _id: new api.ObjectId(),
+        customer_id: "c1",
+        status: "paid",
+        total_amount: 45,
+        decimal_amount: api.Decimal128.fromString("45.00"),
+        placed_at: laterPaidDate,
+        optional_amount: 45,
+        nullable_amount: 45,
+        details: { amount: 45 },
+      },
+      {
+        _id: new api.ObjectId(),
+        customer_id: "c1",
+        status: "open",
+        total_amount: 90,
+        decimal_amount: api.Decimal128.fromString("90.00"),
+        placed_at: new Date("2026-01-04T00:00:00.000Z"),
+        nullable_amount: null,
+        details: null,
+      },
+    ])
+    const bound = api.mongoshape(first, { schema: { orders: definition } }).orders
+    try {
+      const query = bound
+        .aggregate()
+        .match({ status: "paid" })
+        .group({
+          _id: "$customerId",
+          low: { $min: "$amount" },
+          high: { $max: "$amount" },
+          latest: { $max: "$placedAt" },
+          lowDecimal: { $min: "$decimalAmount" },
+          optional: { $min: "$optionalAmount" },
+          nullable: { $max: "$nullableAmount" },
+          nested: { $max: "$details.amount" },
+        })
+      const rows = await query.toArray()
+      const nativeRows = await native
+        .aggregate([
+          { $match: { status: "paid" } },
+          {
+            $group: {
+              _id: "$customer_id",
+              low: { $min: "$total_amount" },
+              high: { $max: "$total_amount" },
+              latest: { $max: "$placed_at" },
+              lowDecimal: { $min: "$decimal_amount" },
+              optional: { $min: "$optional_amount" },
+              nullable: { $max: "$nullable_amount" },
+              nested: { $max: "$details.amount" },
+            },
+          },
+        ])
+        .toArray()
+      expect(rows).toStrictEqual(nativeRows)
+      expect(rows[0]).toMatchObject({
+        _id: "c1",
+        low: 45,
+        high: 65,
+        latest: laterPaidDate,
+        lowDecimal: api.Decimal128.fromString("45.00"),
+        optional: 45,
+        nullable: 45,
+        nested: 45,
+      })
+      expect(rows[0].latest).toBeInstanceOf(Date)
+      expect(rows[0].lowDecimal).toBeInstanceOf(api.Decimal128)
+      expect(await query.toArray()).toStrictEqual(rows)
+      expect(
+        await bound
+          .aggregate()
+          .match({ status: "paid" })
+          .group({ _id: "$customerId", low: { $min: "$amount" } })
+          .toArray(),
+      ).toStrictEqual([{ _id: "c1", low: 45 }])
+      expect(
+        await bound
+          .aggregate()
+          .match({ status: "open" })
+          .group({
+            _id: "$customerId",
+            optional: { $min: "$optionalAmount" },
+            nested: { $max: "$details.amount" },
+          })
+          .toArray(),
+      ).toStrictEqual([{ _id: "c1", optional: null, nested: null }])
+      expect(
+        await bound
+          .aggregate()
+          .match({ status: "missing" })
+          .group({ _id: null, low: { $min: "$amount" } })
+          .toArray(),
+      ).toStrictEqual([])
+      expect(
+        await bound
+          .aggregate()
+          .match({ status: "paid" })
+          .group({ _id: "$customerId", high: { $max: "$amount" } })
+          .match({ high: { $gte: 45 } })
+          .project({ _id: 0, range: "$high" })
+          .group({ _id: null, high: { $max: "$range" } })
+          .toArray(),
+      ).toStrictEqual([{ _id: null, high: 65 }])
+      expect(() =>
+        bound.aggregate().group({ _id: "$customerId", low: { $min: "$missing" } }),
+      ).toThrow(api.MongoShapeValidationError)
+      expect(() => bound.aggregate().group({ _id: "$customerId", low: { $min: 42 } })).toThrow(
+        api.MongoShapeValidationError,
+      )
+      expect(() =>
+        bound.aggregate().group({ _id: "$customerId", low: { $min: "$amount", extra: true } }),
+      ).toThrow(api.MongoShapeValidationError)
+      expect(() =>
+        bound.aggregate().group({ _id: "$customerId", low: { $min: "$amount", $max: "$amount" } }),
+      ).toThrow(api.MongoShapeValidationError)
+      expect(() =>
+        bound.aggregate().group({ _id: "$customerId", low: { $min: "$status" } }),
+      ).toThrow(api.MongoShapeValidationError)
+      expect(() =>
+        bound.aggregate().group({ _id: "$customerId", low: { $max: "$details" } }),
+      ).toThrow(api.MongoShapeValidationError)
+      expect(() =>
+        bound.aggregate().group({ _id: "$customerId", low: { $maximum: "$amount" } }),
+      ).toThrow(expect.objectContaining({ expected: "$min, $max, $avg, $sum or $count" }))
+      const cursorFor = (row) => {
+        let returned = false
+        return {
+          async next() {
+            if (returned) return null
+            returned = true
+            return row
+          },
+          async close() {},
+        }
+      }
+      const aggregateBoundary = vi.spyOn(api.Collection.prototype, "aggregate")
+      try {
+        aggregateBoundary.mockImplementationOnce(() => cursorFor({ _id: "c1", low: "45" }))
+        await expect(
+          bound
+            .aggregate()
+            .group({ _id: "$customerId", low: { $min: "$amount" } })
+            .toArray(),
+        ).rejects.toMatchObject({
+          phase: "result",
+          path: "low",
+          rowIndex: 0,
+          expected: "number",
+          actual: "string",
+        })
+        aggregateBoundary.mockImplementationOnce(() => cursorFor({ _id: "c1", low: null }))
+        await expect(
+          bound
+            .aggregate()
+            .group({ _id: "$customerId", low: { $max: "$amount" } })
+            .toArray(),
+        ).rejects.toMatchObject({
+          phase: "result",
+          path: "low",
+          rowIndex: 0,
+          expected: "number",
+          actual: "null",
+        })
+        aggregateBoundary.mockImplementationOnce(() =>
+          cursorFor({ high: 65, low: "ignored after projection" }),
+        )
+        await expect(
+          bound
+            .aggregate()
+            .group({ _id: null, low: { $min: "$amount" }, high: { $max: "$amount" } })
+            .project({ _id: 0, high: 1 })
+            .toArray(),
+        ).resolves.toStrictEqual([{ high: 65 }])
+      } finally {
+        aggregateBoundary.mockRestore()
+      }
+    } finally {
+      await native.drop()
+    }
+  })
+
+  it("computes numeric averages without changing counts and validates their result kinds", async () => {
+    const definition = api.collection("group_average_orders", {
+      id: api.objectId("_id"),
+      customerId: api.string("customer_id"),
+      amount: api.number("total_amount"),
+      decimalAmount: api.decimal128("decimal_amount"),
+      optionalDecimal: api.decimal128("optional_decimal").optional(),
+      nullableAmount: api.number("nullable_amount").nullable(),
+      details: api.object({ amount: api.number() }).nullable().optional(),
+      placedAt: api.date("placed_at"),
+    })
+    const native = first.collection("group_average_orders")
+    await native.insertMany([
+      {
+        _id: new api.ObjectId(),
+        customer_id: "paid",
+        total_amount: 65,
+        decimal_amount: api.Decimal128.fromString("1.25"),
+        nullable_amount: null,
+        placed_at: new Date("2026-01-02T00:00:00.000Z"),
+      },
+      {
+        _id: new api.ObjectId(),
+        customer_id: "paid",
+        total_amount: "45",
+        decimal_amount: api.Decimal128.fromString("2.75"),
+        optional_decimal: api.Decimal128.fromString("5.00"),
+        nullable_amount: null,
+        details: null,
+        placed_at: new Date("2026-01-03T00:00:00.000Z"),
+      },
+      {
+        _id: new api.ObjectId(),
+        customer_id: "empty-values",
+        total_amount: null,
+        decimal_amount: null,
+        nullable_amount: null,
+        placed_at: new Date("2026-01-04T00:00:00.000Z"),
+      },
+      {
+        _id: new api.ObjectId(),
+        customer_id: "string-only",
+        total_amount: "not numeric",
+        decimal_amount: null,
+        nullable_amount: null,
+        placed_at: new Date("2026-01-05T00:00:00.000Z"),
+      },
+    ])
+    const bound = api.mongoshape(first, { schema: { orders: definition } }).orders
+    try {
+      const paidQuery = bound
+        .aggregate()
+        .match({ customerId: "paid" })
+        .group({
+          _id: "$customerId",
+          mean: { $avg: "$amount" },
+          decimalMean: { $avg: "$decimalAmount" },
+          optionalMean: { $avg: "$optionalDecimal" },
+          rows: { $count: {} },
+        })
+      const rows = await paidQuery.toArray()
+      const nativeRows = await native
+        .aggregate([
+          { $match: { customer_id: "paid" } },
+          {
+            $group: {
+              _id: "$customer_id",
+              mean: { $avg: "$total_amount" },
+              decimalMean: { $avg: "$decimal_amount" },
+              optionalMean: { $avg: "$optional_decimal" },
+              rows: { $count: {} },
+            },
+          },
+        ])
+        .toArray()
+      expect(rows).toStrictEqual(nativeRows)
+      expect(rows.find((row) => row._id === "paid")).toMatchObject({
+        mean: 65,
+        rows: 2,
+      })
+      expect(rows).toHaveLength(1)
+      expect(rows.find((row) => row._id === "paid").decimalMean.toString()).toBe("2.00")
+      expect(rows.find((row) => row._id === "paid").optionalMean.toString()).toBe("5.00")
+      expect(rows.find((row) => row._id === "paid").decimalMean).toBeInstanceOf(api.Decimal128)
+      expect(await paidQuery.toArray()).toStrictEqual(rows)
+      expect(
+        await bound
+          .aggregate()
+          .match({ customerId: "empty-values" })
+          .group({
+            _id: "$customerId",
+            nullableMean: { $avg: "$nullableAmount" },
+            optionalMean: { $avg: "$optionalDecimal" },
+            rows: { $count: {} },
+          })
+          .toArray(),
+      ).toStrictEqual([{ _id: "empty-values", nullableMean: null, optionalMean: null, rows: 1 }])
+      await expect(
+        bound
+          .aggregate()
+          .match({ customerId: "string-only" })
+          .group({ _id: "$customerId", mean: { $avg: "$amount" } })
+          .toArray(),
+      ).rejects.toMatchObject({
+        phase: "result",
+        path: "mean",
+        rowIndex: 0,
+        expected: "number",
+        actual: "null",
+      })
+      expect(
+        await bound
+          .aggregate()
+          .group({ _id: "$customerId", mean: { $avg: "$amount" } })
+          .match({ mean: { $gte: 60 } })
+          .group({ _id: null, mean: { $avg: "$mean" }, rows: { $count: {} } })
+          .toArray(),
+      ).toStrictEqual([{ _id: null, mean: 65, rows: 1 }])
+      expect(
+        await bound
+          .aggregate()
+          .match({ customerId: "absent" })
+          .group({ _id: null, mean: { $avg: "$amount" } })
+          .toArray(),
+      ).toStrictEqual([])
+      expect(() => bound.aggregate().group({ _id: null, mean: { $avg: "$placedAt" } })).toThrow(
+        api.MongoShapeValidationError,
+      )
+      for (const accumulator of [
+        { $avg: "$amount", extra: true },
+        { $avg: "$amount", $sum: "$amount" },
+        { $average: "$amount" },
+      ])
+        expect(() => bound.aggregate().group({ _id: null, mean: accumulator })).toThrow(
+          api.MongoShapeValidationError,
+        )
+
+      const cursorFor = (row) => {
+        let returned = false
+        return {
+          async next() {
+            if (returned) return null
+            returned = true
+            return row
+          },
+          async close() {},
+        }
+      }
+      const aggregateBoundary = vi.spyOn(api.Collection.prototype, "aggregate")
+      try {
+        aggregateBoundary.mockImplementationOnce(() => cursorFor({ _id: "paid", mean: null }))
+        await expect(
+          bound
+            .aggregate()
+            .group({ _id: "$customerId", mean: { $avg: "$amount" } })
+            .toArray(),
+        ).rejects.toMatchObject({
+          phase: "result",
+          path: "mean",
+          rowIndex: 0,
+          expected: "number",
+          actual: "null",
+        })
+        aggregateBoundary.mockImplementationOnce(() => cursorFor({ _id: null, decimalMean: 0 }))
+        await expect(
+          bound
+            .aggregate()
+            .group({ _id: null, decimalMean: { $avg: "$decimalAmount" } })
+            .toArray(),
+        ).rejects.toMatchObject({
+          phase: "result",
+          path: "decimalMean",
+          expected: "decimal128",
+          actual: "number",
+        })
+        aggregateBoundary.mockImplementationOnce(() =>
+          cursorFor({ _id: null, mean: api.Long.fromString("65") }),
+        )
+        await expect(
+          bound
+            .aggregate()
+            .group({ _id: null, mean: { $avg: "$amount" } })
+            .toArray(),
+        ).rejects.toMatchObject({
+          phase: "result",
+          path: "mean",
+          expected: "number",
+          actual: "Long",
+        })
+      } finally {
+        aggregateBoundary.mockRestore()
+      }
+    } finally {
+      await native.drop()
     }
   })
 
@@ -6658,6 +7791,868 @@ describe("installed application on a replica set", () => {
   })
 })
 
+describe("unwind aggregate rows", () => {
+  let client, database
+  beforeAll(async () => {
+    client = new api.MongoClient(process.env.MONGODB_URI)
+    await client.connect()
+    database = client.db(`mongoshape_unwind_${new api.ObjectId().toHexString()}`)
+  }, 30_000)
+  afterAll(async () => {
+    try {
+      await database?.dropDatabase()
+    } finally {
+      await client?.close()
+    }
+  })
+
+  it("maps the array field and validates each emitted element row", async () => {
+    const definition = api.collection("unwind_orders", {
+      id: api.objectId("_id"),
+      status: api.oneOf(["open", "paid"]),
+      tags: api
+        .array(api.oneOf(["sale", "vip"]).nullable())
+        .nullable()
+        .optional(),
+      addresses: api
+        .array("address_list", api.object({ postalCode: api.string("postal_code") }))
+        .optional(),
+      groups: api.array(api.array(api.string())).optional(),
+    })
+    const native = database.collection("unwind_orders")
+    const capturedPipelines = []
+    const nativeAggregate = api.Collection.prototype.aggregate
+    const aggregateSpy = vi
+      .spyOn(api.Collection.prototype, "aggregate")
+      .mockImplementation(function (pipeline, ...args) {
+        capturedPipelines.push(pipeline)
+        return nativeAggregate.call(this, pipeline, ...args)
+      })
+    const bound = api.mongoshape(database, { schema: { orders: definition } }).orders
+    const ids = Array.from({ length: 6 }, () => new api.ObjectId())
+    await native.insertMany([
+      { _id: ids[0], status: "paid", tags: ["sale", "sale"] },
+      { _id: ids[1], status: "paid", tags: ["vip"] },
+      { _id: ids[2], status: "paid", tags: [null] },
+      { _id: ids[3], status: "paid", tags: [] },
+      { _id: ids[4], status: "paid" },
+      { _id: ids[5], status: "open", tags: ["sale"] },
+      { _id: new api.ObjectId(), status: "paid", tags: null },
+    ])
+
+    const base = bound.aggregate().match({ status: "paid" })
+    expect(() => bound.aggregate().unwind("$status")).toThrow(api.MongoShapeValidationError)
+    expect(() => bound.aggregate().unwind("$tags.0")).toThrow(api.MongoShapeValidationError)
+    expect(() => bound.aggregate().unwind("$groups")).toThrow(api.MongoShapeValidationError)
+    expect(aggregateSpy).not.toHaveBeenCalled()
+    const occurrences = base.unwind("$tags")
+    const rows = await occurrences.toArray()
+    expect(rows).toHaveLength(4)
+    expect(rows.map((row) => row.tags).sort()).toStrictEqual([null, "sale", "sale", "vip"])
+    const nativeRows = await native
+      .aggregate([{ $match: { status: "paid" } }, { $unwind: "$tags" }])
+      .toArray()
+    expect(rows).toStrictEqual(nativeRows.map(({ _id, ...row }) => ({ id: _id, ...row })))
+    const preserved = base.unwind("$tags", { preserveNullAndEmptyArrays: true })
+    const preservedRows = await preserved.toArray()
+    expect(
+      await base.unwind("$tags", { preserveNullAndEmptyArrays: false }).toArray(),
+    ).toStrictEqual(rows)
+    const makePreserveFlag = () => true
+    expect(
+      await base.unwind("$tags", { preserveNullAndEmptyArrays: makePreserveFlag() }).toArray(),
+    ).toStrictEqual(preservedRows)
+    expect(preservedRows).toHaveLength(7)
+    expect(preservedRows.filter((row) => row.tags === null)).toHaveLength(2)
+    expect(preservedRows.filter((row) => !Object.hasOwn(row, "tags"))).toHaveLength(2)
+    const nativePreserved = await native
+      .aggregate([
+        { $match: { status: "paid" } },
+        { $unwind: { path: "$tags", preserveNullAndEmptyArrays: true } },
+      ])
+      .toArray()
+    expect(preservedRows).toStrictEqual(
+      nativePreserved.map(({ _id, ...row }) => ({ id: _id, ...row })),
+    )
+    expect(
+      await preserved
+        .project({ id: 1, tags: 1 })
+        .match({ tags: null })
+        .group({ _id: "$tags", rows: { $count: {} } })
+        .toArray(),
+    ).toStrictEqual([{ _id: null, rows: 4 }])
+    const noPreservedInput = await bound
+      .aggregate()
+      .match({ id: new api.ObjectId() })
+      .unwind("$tags", { preserveNullAndEmptyArrays: true })
+      .toArray()
+    expect(noPreservedInput).toStrictEqual([])
+    const mutableOptions = { preserveNullAndEmptyArrays: true }
+    const capturedPreservation = base.unwind("$tags", mutableOptions)
+    mutableOptions.preserveNullAndEmptyArrays = false
+    expect(await capturedPreservation.toArray()).toStrictEqual(preservedRows)
+    expect(() => base.unwind("$tags", { preserveNullAndEmptyArrays: undefined })).toThrow(
+      api.MongoShapeValidationError,
+    )
+    expect(() => base.unwind("$tags", { preserveNullAndEmptyArrays: 1 })).toThrow(
+      api.MongoShapeValidationError,
+    )
+    expect(() => base.unwind("$tags", { preserveNullAndEmptyArrays: true, extra: true })).toThrow(
+      api.MongoShapeValidationError,
+    )
+    const hiddenExtraOptions = { preserveNullAndEmptyArrays: true }
+    Object.defineProperty(hiddenExtraOptions, "extra", { value: true })
+    expect(() => base.unwind("$tags", hiddenExtraOptions)).toThrow(api.MongoShapeValidationError)
+    const accessorOptions = {}
+    Object.defineProperty(accessorOptions, "preserveNullAndEmptyArrays", {
+      get() {
+        throw new Error("must not invoke option getters")
+      },
+    })
+    expect(() => base.unwind("$tags", accessorOptions)).toThrow(api.MongoShapeValidationError)
+    const emptyJoinDefinition = api.collection("unwind_empty_join_orders", {
+      id: api.objectId("_id"),
+      matches: api.array(api.object({ label: api.string() })),
+    })
+    const emptyJoinNative = database.collection("unwind_empty_join_orders")
+    const emptyJoinId = new api.ObjectId()
+    await emptyJoinNative.insertOne({ _id: emptyJoinId, matches: [] })
+    const emptyJoinBound = api.mongoshape(database, {
+      schema: { orders: emptyJoinDefinition },
+    }).orders
+    expect(
+      await emptyJoinBound
+        .aggregate()
+        .unwind("$matches", { preserveNullAndEmptyArrays: true })
+        .toArray(),
+    ).toStrictEqual(
+      await emptyJoinNative
+        .aggregate([{ $unwind: { path: "$matches", preserveNullAndEmptyArrays: true } }])
+        .map(({ _id, ...row }) => ({ id: _id, ...row }))
+        .toArray(),
+    )
+    expect(
+      await emptyJoinBound
+        .aggregate()
+        .unwind("$matches", { preserveNullAndEmptyArrays: true })
+        .toArray(),
+    ).toStrictEqual([{ id: emptyJoinId }])
+    expect(await occurrences.toArray()).toStrictEqual(rows)
+    const iterated = []
+    for await (const row of occurrences) iterated.push(row)
+    expect(iterated).toStrictEqual(rows)
+    expect(await base.toArray()).toHaveLength(6)
+    expect((await base.toArray()).find((row) => row.id.equals(ids[0])).tags).toStrictEqual([
+      "sale",
+      "sale",
+    ])
+    const groupedOccurrences = await base
+      .unwind("$tags")
+      .group({ _id: "$tags", rows: { $count: {} } })
+      .toArray()
+    expect(groupedOccurrences).toEqual(
+      expect.arrayContaining([
+        { _id: null, rows: 1 },
+        { _id: "sale", rows: 2 },
+        { _id: "vip", rows: 1 },
+      ]),
+    )
+    const session = client.startSession()
+    try {
+      await expect(
+        bound.aggregate({ session }).unwind("$tags").limit(1).toArray(),
+      ).resolves.toHaveLength(1)
+    } finally {
+      await session.endSession()
+    }
+    let earlyRows = 0
+    for await (const _row of occurrences) {
+      earlyRows += 1
+      break
+    }
+    expect(earlyRows).toBe(1)
+
+    const addressRows = await bound
+      .aggregate()
+      .unwind("$addresses")
+      .match({ "addresses.postalCode": "10558" })
+      .toArray()
+    expect(addressRows).toStrictEqual([])
+    expect(capturedPipelines).toContainEqual([
+      { $unwind: "$address_list" },
+      { $match: { "address_list.postal_code": "10558" } },
+    ])
+
+    await native.insertOne({
+      _id: new api.ObjectId(),
+      status: "paid",
+      address_list: [{ postal_code: "10558" }],
+    })
+    const mappedAddresses = await bound.aggregate().unwind("$addresses").toArray()
+    expect(mappedAddresses.at(-1)).toMatchObject({ addresses: { postalCode: "10558" } })
+    const copiedAddresses = await bound
+      .aggregate()
+      .project({ id: 0, destinations: "$addresses" })
+      .unwind("$destinations")
+      .match({ "destinations.postalCode": "10558" })
+      .toArray()
+    expect(copiedAddresses).toContainEqual({ destinations: { postalCode: "10558" } })
+    expect(capturedPipelines.at(-1)).toStrictEqual([
+      { $project: { _id: 0, destinations: "$address_list" } },
+      { $unwind: "$destinations" },
+      { $match: { "destinations.postal_code": "10558" } },
+    ])
+    await native.insertOne({ _id: new api.ObjectId(), status: "paid", tags: "legacy" })
+    await expect(bound.aggregate().unwind("$tags").toArray()).rejects.toMatchObject({
+      operation: "aggregate",
+      phase: "result",
+      path: "tags",
+    })
+    await native.insertOne({
+      _id: new api.ObjectId(),
+      status: "paid",
+      address_list: [{ postal_code: 10558 }],
+    })
+    await expect(bound.aggregate().unwind("$addresses").toArray()).rejects.toMatchObject({
+      phase: "result",
+      path: "addresses.postalCode",
+      storedPath: "address_list.postal_code",
+    })
+    aggregateSpy.mockRestore()
+  })
+
+  it("keeps filters, both unwind modes, combined accumulators and guarded writes consistent", async () => {
+    const definition = api.collection("combined_contract_orders", {
+      id: api.objectId("_id"),
+      customerId: api.string("customer_id"),
+      status: api.oneOf(["open", "paid"]),
+      amount: api.number(),
+      labels: api.array(api.string().nullable()).nullable().optional(),
+      requiredLabels: api.array("required_labels", api.string()),
+      shipping: api
+        .object("shipping_address", {
+          postalCode: api.string("postal_code"),
+          flags: api.array("flags", api.string()),
+          addresses: api
+            .array("address_list", api.object({ postalCode: api.string("postal_code") }))
+            .optional(),
+        })
+        .optional(),
+    })
+    const native = database.collection("combined_contract_orders")
+    const bound = api.mongoshape(database, { schema: { orders: definition } }).orders
+    const ids = Array.from({ length: 5 }, () => new api.ObjectId())
+    await native.insertMany([
+      {
+        _id: ids[0],
+        customer_id: "c1",
+        status: "paid",
+        amount: 65,
+        required_labels: [],
+        shipping_address: { postal_code: "10558", flags: [] },
+      },
+      {
+        _id: ids[1],
+        customer_id: "c1",
+        status: "paid",
+        amount: 45,
+        required_labels: ["paid", "paid"],
+        shipping_address: {
+          postal_code: "11527",
+          flags: ["safe"],
+          address_list: [{ postal_code: "10558" }],
+        },
+      },
+      {
+        _id: ids[2],
+        customer_id: "c2",
+        status: "open",
+        amount: 10,
+        required_labels: [],
+        shipping_address: { postal_code: "10001", flags: [] },
+        labels: null,
+      },
+      {
+        _id: ids[3],
+        customer_id: "c2",
+        status: "open",
+        amount: 20,
+        required_labels: [],
+        shipping_address: { postal_code: "10431", flags: [] },
+        labels: [],
+      },
+      {
+        _id: ids[4],
+        customer_id: "c2",
+        status: "open",
+        amount: 30,
+        required_labels: [],
+        shipping_address: { postal_code: "10671", flags: [] },
+        labels: [null, "sale", "sale"],
+      },
+      {
+        _id: new api.ObjectId(),
+        customer_id: "c2",
+        status: "open",
+        amount: 40,
+        required_labels: [],
+        shipping_address: { postal_code: "10777", flags: [] },
+      },
+    ])
+
+    const nullableElement = await bound.find({ labels: { $contains: null } }).toArray()
+    expect(nullableElement.map(({ id }) => id)).toStrictEqual([ids[4]])
+    const labels = await bound.aggregate().unwind("$labels").toArray()
+    expect(labels.map(({ id, labels: label }) => [id, label])).toStrictEqual([
+      [ids[4], null],
+      [ids[4], "sale"],
+      [ids[4], "sale"],
+    ])
+    const preserved = await bound
+      .aggregate()
+      .unwind("$labels", { preserveNullAndEmptyArrays: true })
+      .toArray()
+    expect(
+      preserved.filter(({ id }) => ids.slice(0, 4).some((candidate) => candidate.equals(id))),
+    ).toHaveLength(4)
+    expect(preserved.find(({ id }) => id.equals(ids[2]))).toMatchObject({
+      id: ids[2],
+      labels: null,
+    })
+    expect(preserved.find(({ id }) => id.equals(ids[3]))).toStrictEqual({
+      id: ids[3],
+      customerId: "c2",
+      status: "open",
+      amount: 20,
+      requiredLabels: [],
+      shipping: { postalCode: "10431", flags: [] },
+    })
+
+    const grouped = await bound
+      .aggregate()
+      .group({
+        _id: { customer: "$customerId", state: "$status" },
+        low: { $min: "$amount" },
+        high: { $max: "$amount" },
+        mean: { $avg: "$amount" },
+        total: { $sum: "$amount" },
+        orders: { $count: {} },
+      })
+      .toArray()
+    expect(
+      grouped.toSorted((left, right) => left._id.customer.localeCompare(right._id.customer)),
+    ).toStrictEqual([
+      {
+        _id: { customer: "c1", state: "paid" },
+        low: 45,
+        high: 65,
+        mean: 55,
+        total: 110,
+        orders: 2,
+      },
+      {
+        _id: { customer: "c2", state: "open" },
+        low: 10,
+        high: 40,
+        mean: 25,
+        total: 100,
+        orders: 4,
+      },
+    ])
+    const regrouped = await bound
+      .aggregate()
+      .group({
+        _id: { customer: "$customerId", state: "$status" },
+        low: { $min: "$amount" },
+        high: { $max: "$amount" },
+        mean: { $avg: "$amount" },
+        total: { $sum: "$amount" },
+        orders: { $count: {} },
+      })
+      .project({ _id: 0, state: "$_id.state", total: 1, orders: 1 })
+      .match({ state: "paid" })
+      .group({ _id: "$state", total: { $sum: "$total" }, orders: { $sum: "$orders" } })
+      .toArray()
+    expect(regrouped).toStrictEqual([{ _id: "paid", total: 110, orders: 2 }])
+
+    await expect(
+      bound.updateOne({ id: ids[1] }, { $push: { requiredLabels: "paid" } }),
+    ).resolves.toMatchObject({ matchedCount: 1, modifiedCount: 1 })
+    await expect(
+      bound.updateOne({ id: ids[1] }, { $addToSet: { requiredLabels: "paid" } }),
+    ).resolves.toMatchObject({ matchedCount: 1, modifiedCount: 0 })
+    await expect(
+      bound.updateOne({ id: ids[1] }, { $addToSet: { requiredLabels: "expedite" } }),
+    ).resolves.toMatchObject({ matchedCount: 1, modifiedCount: 1 })
+    expect((await native.findOne({ _id: ids[1] })).required_labels.toSorted()).toStrictEqual([
+      "expedite",
+      "paid",
+      "paid",
+      "paid",
+    ])
+    expect(
+      (await bound.find({ requiredLabels: { $contains: "expedite" } }).toArray()).map(
+        ({ requiredLabels }) => requiredLabels.toSorted(),
+      ),
+    ).toStrictEqual([["expedite", "paid", "paid", "paid"]])
+    expect(
+      (await bound.aggregate().unwind("$requiredLabels").toArray())
+        .filter(({ id }) => id.equals(ids[1]))
+        .map(({ requiredLabels }) => requiredLabels)
+        .toSorted(),
+    ).toStrictEqual(["expedite", "paid", "paid", "paid"])
+    expect(
+      (
+        await bound
+          .aggregate()
+          .unwind("$requiredLabels", { preserveNullAndEmptyArrays: true })
+          .toArray()
+      )
+        .filter(({ id }) => id.equals(ids[1]))
+        .map(({ requiredLabels }) => requiredLabels)
+        .toSorted(),
+    ).toStrictEqual(["expedite", "paid", "paid", "paid"])
+    await expect(
+      bound.updateOne({ id: ids[1] }, { $push: { labels: "x" } }),
+    ).rejects.toBeInstanceOf(api.MongoShapeValidationError)
+
+    const savedElementCondition = {
+      "shipping.addresses": { $elemMatch: { postalCode: "10558" } },
+    }
+    const driverWrites = []
+    const nativeUpdateOne = api.Collection.prototype.updateOne
+    const updateSpy = vi.spyOn(api.Collection.prototype, "updateOne").mockImplementation(function (
+      ...args
+    ) {
+      driverWrites.push(args)
+      return nativeUpdateOne.apply(this, args)
+    })
+    await expect(
+      bound.updateOne(savedElementCondition, { $addToSet: { "shipping.flags": "urgent" } }),
+    ).rejects.toMatchObject({ path: "shipping.flags", reason: "unsafeNestedUpdate" })
+    await expect(
+      bound.updateOne(
+        { $or: [{ shipping: { $hasValue: true } }, { status: "paid" }], ...savedElementCondition },
+        { $addToSet: { "shipping.flags": "urgent" } },
+      ),
+    ).rejects.toMatchObject({ path: "shipping.flags", reason: "unsafeNestedUpdate" })
+    expect(driverWrites).toHaveLength(0)
+    expect((await native.findOne({ _id: ids[1] })).shipping_address.flags).toStrictEqual(["safe"])
+    await bound.updateOne(
+      { $and: [{ shipping: { $hasValue: true } }, savedElementCondition] },
+      { $addToSet: { "shipping.flags": "urgent" } },
+    )
+    expect(driverWrites).toHaveLength(1)
+    expect(driverWrites[0][0]).toStrictEqual({
+      $and: [
+        { $and: [{}, { shipping_address: { $exists: true, $ne: null } }] },
+        { "shipping_address.address_list": { $elemMatch: { postal_code: "10558" } } },
+      ],
+    })
+    expect(driverWrites[0][1].$addToSet["shipping_address.flags"]).toBe("urgent")
+    expect((await native.findOne({ _id: ids[1] })).shipping_address.flags).toStrictEqual([
+      "safe",
+      "urgent",
+    ])
+    updateSpy.mockRestore()
+
+    await native.deleteMany({})
+  })
+
+  it("joins mapped collections on the originating binding and preserves every parent", async () => {
+    const orders = api.collection("lookup_orders", {
+      id: api.objectId("_id"),
+      customerId: api.string("customer_id"),
+    })
+    const customers = api.collection("lookup_customers", {
+      id: api.objectId("_id"),
+      code: api.string("customer_code"),
+      managerId: api.objectId("manager_id"),
+      name: api.string("display_name"),
+    })
+    const schema = { shopOrders: orders, shopCustomers: customers }
+    const bound = api.mongoshape(database, { schema })
+    const secondDatabase = client.db(`mongoshape_lookup_${new api.ObjectId().toHexString()}`)
+    schema.shopCustomers = api.collection("mutated_customers", {
+      id: api.objectId("_id"),
+      code: api.string("wrong_code"),
+      name: api.string(),
+    })
+    const orderIds = Array.from({ length: 3 }, () => new api.ObjectId())
+    const customerIds = Array.from({ length: 3 }, () => new api.ObjectId())
+    await database.collection("lookup_orders").insertMany([
+      { _id: orderIds[0], customer_id: "none" },
+      { _id: orderIds[1], customer_id: "one" },
+      { _id: orderIds[2], customer_id: "many" },
+    ])
+    await database.collection("lookup_customers").insertMany([
+      {
+        _id: customerIds[0],
+        customer_code: "one",
+        manager_id: customerIds[0],
+        display_name: "Ada",
+      },
+      {
+        _id: customerIds[1],
+        customer_code: "many",
+        manager_id: customerIds[0],
+        display_name: "Lin",
+      },
+      {
+        _id: customerIds[2],
+        customer_code: "many",
+        manager_id: customerIds[0],
+        display_name: "Grace",
+      },
+    ])
+    const pipelines = []
+    const nativeAggregate = api.Collection.prototype.aggregate
+    const aggregateSpy = vi
+      .spyOn(api.Collection.prototype, "aggregate")
+      .mockImplementation(function (pipeline, ...args) {
+        pipelines.push({ collection: this.collectionName, pipeline, options: args[0] })
+        return nativeAggregate.call(this, pipeline, ...args)
+      })
+    const session = client.startSession()
+    try {
+      const saved = {
+        from: "shopCustomers",
+        localField: "customerId",
+        foreignField: "code",
+        as: "matches",
+      }
+      const parent = bound.shopOrders.aggregate({ session })
+      const joined = parent.lookup(saved)
+      saved.from = "mutated"
+      saved.localField = "bad"
+      const rows = await joined.toArray()
+      const nativeRows = await nativeAggregate
+        .call(database.collection("lookup_orders"), [
+          {
+            $lookup: {
+              from: "lookup_customers",
+              localField: "customer_id",
+              foreignField: "customer_code",
+              as: "matches",
+            },
+          },
+        ])
+        .toArray()
+      expect(rows).toStrictEqual(
+        nativeRows.map(({ _id, customer_id, matches }) => ({
+          id: _id,
+          customerId: customer_id,
+          matches: matches.map(
+            ({
+              _id: customerId,
+              customer_code: code,
+              manager_id: managerId,
+              display_name: name,
+            }) => ({
+              id: customerId,
+              code,
+              managerId,
+              name,
+            }),
+          ),
+        })),
+      )
+      expect(rows.map(({ matches }) => matches.length)).toStrictEqual([0, 1, 2])
+      expect(rows.map(({ id }) => id)).toStrictEqual(orderIds)
+      expect(rows[1].matches[0].id).toStrictEqual(customerIds[0])
+      expect(pipelines[0]).toStrictEqual({
+        collection: "lookup_orders",
+        pipeline: [
+          {
+            $lookup: {
+              from: "lookup_customers",
+              localField: "customer_id",
+              foreignField: "customer_code",
+              as: "matches",
+            },
+          },
+        ],
+        options: expect.objectContaining({ session }),
+      })
+      expect(pipelines).toHaveLength(1)
+      expect(await parent.toArray()).toHaveLength(3)
+      expect(pipelines).toHaveLength(2)
+      const self = await bound.shopCustomers
+        .aggregate()
+        .lookup({
+          from: "shopCustomers",
+          localField: "id",
+          foreignField: "managerId",
+          as: "reports",
+        })
+        .toArray()
+      expect(self).toHaveLength(3)
+      expect(self.every(({ reports }) => Array.isArray(reports))).toBe(true)
+      await secondDatabase.collection("lookup_orders").insertOne({
+        _id: new api.ObjectId(),
+        customer_id: "one",
+      })
+      await secondDatabase.collection("lookup_customers").insertOne({
+        _id: new api.ObjectId(),
+        customer_code: "one",
+        manager_id: customerIds[0],
+        display_name: "Other database",
+      })
+      const secondBinding = api.mongoshape(secondDatabase, {
+        schema: { shopOrders: orders, shopCustomers: customers },
+      })
+      expect(
+        (
+          await secondBinding.shopOrders
+            .aggregate()
+            .lookup({
+              from: "shopCustomers",
+              localField: "customerId",
+              foreignField: "code",
+              as: "matches",
+            })
+            .toArray()
+        )[0].matches.map(({ name }) => name),
+      ).toStrictEqual(["Other database"])
+      expect(() =>
+        bound.shopOrders.aggregate().lookup({
+          from: "shopCustomers",
+          localField: "customer_id",
+          foreignField: "code",
+          as: "matches",
+        }),
+      ).toThrow(api.MongoShapeValidationError)
+      expect(() =>
+        bound.shopOrders.aggregate().lookup({
+          from: "lookup_customers",
+          localField: "customerId",
+          foreignField: "code",
+          as: "matches",
+        }),
+      ).toThrow(api.MongoShapeValidationError)
+      expect(() =>
+        bound.shopOrders.aggregate().lookup({
+          from: "shopCustomers",
+          localField: "customerId",
+          foreignField: "customer_code",
+          as: "matches",
+        }),
+      ).toThrow(api.MongoShapeValidationError)
+      expect(() =>
+        bound.shopOrders.aggregate().lookup({
+          from: "shopCustomers",
+          localField: "customerId",
+          foreignField: "code",
+          as: "matches",
+          extra: true,
+        }),
+      ).toThrow(api.MongoShapeValidationError)
+      const symbolOption = {
+        from: "shopCustomers",
+        localField: "customerId",
+        foreignField: "code",
+        as: "matches",
+      }
+      Object.defineProperty(symbolOption, Symbol("extra"), { value: true })
+      expect(() => bound.shopOrders.aggregate().lookup(symbolOption)).toThrow(
+        api.MongoShapeValidationError,
+      )
+      expect(() =>
+        bound.shopOrders.aggregate().lookup({
+          from: "shopCustomers",
+          localField: "customerId",
+          foreignField: "code",
+          as: "customer_id",
+        }),
+      ).toThrow(api.MongoShapeValidationError)
+    } finally {
+      aggregateSpy.mockRestore()
+      await session.endSession()
+      await database.collection("lookup_orders").deleteMany({})
+      await database.collection("lookup_customers").deleteMany({})
+      await secondDatabase.dropDatabase()
+    }
+  })
+
+  it("joins reshaped rows, filters match elements and validates retained matches", async () => {
+    const orders = api.collection("reshaped_lookup_orders", {
+      id: api.objectId("_id"),
+      customerId: api.string("customer_id"),
+      quantity: api.number(),
+    })
+    const customers = api.collection("reshaped_lookup_customers", {
+      id: api.objectId("_id"),
+      code: api.string("customer_code"),
+      displayName: api.string("display_name"),
+    })
+    const bound = api.mongoshape(database, { schema: { orders, customers } })
+    const nativeOrders = database.collection("reshaped_lookup_orders")
+    const nativeCustomers = database.collection("reshaped_lookup_customers")
+    const ids = Array.from({ length: 3 }, () => new api.ObjectId())
+    try {
+      await nativeOrders.insertMany([
+        { _id: ids[0], customer_id: "none", quantity: 3 },
+        { _id: ids[1], customer_id: "one", quantity: 5 },
+        { _id: ids[2], customer_id: "many", quantity: 7 },
+      ])
+      await nativeCustomers.insertMany([
+        { _id: new api.ObjectId(), customer_code: "one", display_name: "Ada" },
+        { _id: new api.ObjectId(), customer_code: "many", display_name: "Lin" },
+        { _id: new api.ObjectId(), customer_code: "many", display_name: "Grace" },
+      ])
+      const projected = bound.orders
+        .aggregate()
+        .project({ buyer: "$customerId", quantity: 1 })
+        .lookup({ from: "customers", localField: "buyer", foreignField: "code", as: "matches" })
+      const filtered = await projected
+        .match({ matches: { $elemMatch: { displayName: "Ada" } } })
+        .toArray()
+      expect(filtered).toHaveLength(1)
+      expect(filtered[0]).toMatchObject({
+        buyer: "one",
+        quantity: 5,
+        matches: [{ displayName: "Ada" }],
+      })
+      const unwound = await projected.unwind("$matches").toArray()
+      expect(unwound.map(({ buyer, matches }) => [buyer, matches.displayName])).toStrictEqual([
+        ["one", "Ada"],
+        ["many", "Lin"],
+        ["many", "Grace"],
+      ])
+      const preserved = await projected
+        .unwind("$matches", { preserveNullAndEmptyArrays: true })
+        .toArray()
+      expect(preserved).toHaveLength(4)
+      expect(preserved.find(({ buyer }) => buyer === "none")).toMatchObject({ buyer: "none" })
+      expect(
+        Object.hasOwn(
+          preserved.find(({ buyer }) => buyer === "none"),
+          "matches",
+        ),
+      ).toBe(false)
+
+      const grouped = bound.orders
+        .aggregate()
+        .group({ _id: "$customerId", quantity: { $sum: "$quantity" } })
+        .lookup({ from: "customers", localField: "_id", foreignField: "code", as: "matches" })
+      const nativeGrouped = await nativeOrders
+        .aggregate([
+          { $group: { _id: "$customer_id", quantity: { $sum: "$quantity" } } },
+          { $sort: { _id: 1 } },
+          {
+            $lookup: {
+              from: "reshaped_lookup_customers",
+              localField: "_id",
+              foreignField: "customer_code",
+              as: "matches",
+            },
+          },
+        ])
+        .toArray()
+      expect(await grouped.sort({ _id: 1 }).toArray()).toStrictEqual(
+        nativeGrouped.map(({ _id, quantity, matches }) => ({
+          _id,
+          quantity,
+          matches: matches.map(({ _id: id, customer_code: code, display_name: displayName }) => ({
+            id,
+            code,
+            displayName,
+          })),
+        })),
+      )
+
+      await nativeCustomers.insertOne({
+        _id: new api.ObjectId(),
+        customer_code: "broken",
+        display_name: 17,
+      })
+      await nativeCustomers.insertOne({ _id: new api.ObjectId(), customer_code: "missing" })
+      await nativeOrders.insertOne({ _id: new api.ObjectId(), customer_id: "broken", quantity: 1 })
+      await nativeOrders.insertOne({ _id: new api.ObjectId(), customer_id: "missing", quantity: 1 })
+      const malformed = bound.orders.aggregate().lookup({
+        from: "customers",
+        localField: "customerId",
+        foreignField: "code",
+        as: "matches",
+      })
+      const malformedNative = await nativeOrders
+        .aggregate([
+          {
+            $lookup: {
+              from: "reshaped_lookup_customers",
+              localField: "customer_id",
+              foreignField: "customer_code",
+              as: "matches",
+            },
+          },
+        ])
+        .toArray()
+      expect(
+        malformedNative.some(({ matches }) =>
+          matches.some(({ display_name }) => display_name === 17),
+        ),
+      ).toBe(true)
+      expect(
+        malformedNative.some(({ matches }) =>
+          matches.some(
+            (customer) => customer.customer_code === "missing" && !("display_name" in customer),
+          ),
+        ),
+      ).toBe(true)
+      const firstError = await malformed.toArray().catch((error) => error)
+      expect(firstError).toMatchObject({
+        operation: "aggregate",
+        phase: "result",
+        path: "matches.0.displayName",
+        storedPath: "matches.0.display_name",
+        rowIndex: 3,
+        reason: "typeMismatch",
+        expected: "string",
+        actual: "number",
+      })
+      const secondError = await malformed.toArray().catch((error) => error)
+      expect(secondError).toMatchObject({ path: "matches.0.displayName", rowIndex: 3 })
+      await expect(
+        (async () => {
+          for await (const _row of malformed) void _row
+        })(),
+      ).rejects.toMatchObject({ path: "matches.0.displayName", rowIndex: 3 })
+      const missingKeyError = await bound.orders
+        .aggregate()
+        .match({ customerId: "missing" })
+        .lookup({
+          from: "customers",
+          localField: "customerId",
+          foreignField: "code",
+          as: "matches",
+        })
+        .toArray()
+        .catch((error) => error)
+      expect(missingKeyError).toMatchObject({
+        path: "matches.0.displayName",
+        storedPath: "matches.0.display_name",
+        rowIndex: 0,
+        reason: "missingField",
+      })
+      await expect(
+        bound.orders
+          .aggregate()
+          .lookup({
+            from: "customers",
+            localField: "customerId",
+            foreignField: "code",
+            as: "matches",
+          })
+          .project({ id: 1, customerId: 1, quantity: 1 })
+          .toArray(),
+      ).resolves.toHaveLength(5)
+    } finally {
+      await nativeOrders.deleteMany({})
+      await nativeCustomers.deleteMany({})
+    }
+  })
+})
+
 const createShopBindings = (database) => {
   const address = api.object("shipping_address", {
     postalCode: api.string("postal_code"),
@@ -6687,6 +8682,7 @@ describe("existing shop adoption", () => {
     database,
     native,
     orderFindCommands,
+    orderAggregateCommands,
     ids,
     optionalOrders,
     requiredOrders,
@@ -6699,9 +8695,12 @@ describe("existing shop adoption", () => {
     database = shopClient.db(shopDatabaseName)
     native = database.collection("orders")
     orderFindCommands = []
+    orderAggregateCommands = []
     shopClient.on("commandStarted", (event) => {
       if (event.commandName === "find" && event.command.find === "orders")
         orderFindCommands.push(event)
+      if (event.commandName === "aggregate" && event.command.aggregate === "numeric_orders")
+        orderAggregateCommands.push(event)
     })
     ids = ["11", "12", "13", "14"].map((id) => new api.ObjectId(`0000000000000000000000${id}`))
     ;({ optional: optionalOrders, required: requiredOrders } = createShopBindings(database))
@@ -6847,7 +8846,13 @@ describe("existing shop adoption", () => {
 
     const numericNative = database.collection("numeric_orders")
     await numericNative.insertMany([
-      { _id: new api.ObjectId(), customer_id: "c1", status: "paid", amount: 65 },
+      {
+        _id: new api.ObjectId(),
+        customer_id: "c1",
+        status: "paid",
+        amount: 65,
+        shipping_address: { postal_code: "10558" },
+      },
       { _id: new api.ObjectId(), customer_id: "c1", status: "paid", amount: 45 },
     ])
     const numericDefinition = api.collection("numeric_orders", {
@@ -6875,4 +8880,784 @@ describe("existing shop adoption", () => {
       .toArray()
     expect(numericDirect).toStrictEqual([{ _id: "c1", total: 110, count: 2 }])
   })
+
+  it("composes lookup and unwind inside a facet without multiplying the summary", async () => {
+    const orders = database.collection("facet_join_orders")
+    const customers = database.collection("facet_join_customers")
+    const ids = {
+      first: new api.ObjectId(),
+      second: new api.ObjectId(),
+      third: new api.ObjectId(),
+      c1a: new api.ObjectId(),
+      c1b: new api.ObjectId(),
+      malformed: new api.ObjectId(),
+    }
+    await orders.insertMany([
+      { _id: ids.first, customer_id: "c1", status: "paid", amount: 65 },
+      { _id: ids.second, customer_id: "c1", status: "paid", amount: 45 },
+      { _id: ids.third, customer_id: "c2", status: "paid", amount: 65 },
+      { _id: new api.ObjectId(), customer_id: "c2", status: "open", amount: 45 },
+    ])
+    await customers.insertMany([
+      {
+        _id: ids.c1a,
+        customer_code: "c1",
+        display_name: "A customer",
+        profile_doc: { full_label: "A profile" },
+      },
+      {
+        _id: ids.c1b,
+        customer_code: "c1",
+        display_name: "B customer",
+        profile_doc: { full_label: "B profile" },
+      },
+      {
+        _id: ids.malformed,
+        customer_code: "bad",
+        display_name: "Malformed customer",
+        profile_doc: { full_label: 17 },
+      },
+    ])
+    const customerDefinition = api.collection("facet_join_customers", {
+      id: api.objectId("_id"),
+      code: api.string("customer_code"),
+      displayName: api.string("display_name"),
+      profile: api.object("profile_doc", { label: api.string("full_label") }).optional(),
+    })
+    const orderDefinition = api.collection("facet_join_orders", {
+      id: api.objectId("_id"),
+      customerId: api.string("customer_id"),
+      status: api.oneOf(["open", "paid"]),
+      amount: api.number(),
+    })
+    const bound = api.mongoshape(database, {
+      schema: { orders: orderDefinition, customers: customerDefinition },
+    }).orders
+    const session = shopClient.startSession()
+    const aggregateStarts = []
+    const onCommand = (event) => {
+      if (event.commandName === "aggregate" && event.command.aggregate === "facet_join_orders")
+        aggregateStarts.push(event)
+    }
+    shopClient.on("commandStarted", onCommand)
+    const prefix = [
+      { $match: { status: "paid" } },
+      { $group: { _id: "$customer_id", total: { $sum: "$amount" } } },
+    ]
+    const summary = {
+      $group: { _id: null, customers: { $count: {} }, revenue: { $sum: "$total" } },
+    }
+    const makeReport = (unwindMode) =>
+      bound
+        .aggregate({ session })
+        .match({ status: "paid" })
+        .group({
+          _id: "$customerId",
+          total: { $sum: "$amount" },
+        })
+        .facet({
+          leaders: (branch) => {
+            const joined = branch
+              .sort({ total: -1, _id: 1 })
+              .lookup({ from: "customers", localField: "_id", foreignField: "code", as: "matches" })
+            if (unwindMode === "default") return joined.unwind("$matches")
+            if (unwindMode === "preserve")
+              return joined.unwind("$matches", { preserveNullAndEmptyArrays: true })
+            return joined
+          },
+          summary: (branch) =>
+            branch.group({
+              _id: null,
+              customers: { $count: {} },
+              revenue: { $sum: "$total" },
+            }),
+        })
+    const nativeReport = async (unwindMode, leaderLimit) => {
+      const details = [{ $sort: { total: -1, _id: 1 } }]
+      if (leaderLimit !== undefined) details.push({ $limit: leaderLimit })
+      details.push({
+        $lookup: {
+          from: "facet_join_customers",
+          localField: "_id",
+          foreignField: "customer_code",
+          as: "matches",
+        },
+      })
+      if (unwindMode === "default") details.push({ $unwind: "$matches" })
+      if (unwindMode === "preserve")
+        details.push({ $unwind: { path: "$matches", preserveNullAndEmptyArrays: true } })
+      const rows = await orders
+        .aggregate([...prefix, { $facet: { leaders: details, summary: [summary] } }])
+        .toArray()
+      return rows.map(({ leaders, ...rest }) => ({
+        ...rest,
+        leaders: leaders.map(({ matches, ...row }) => ({
+          ...row,
+          ...(matches
+            ? {
+                matches:
+                  unwindMode === "join"
+                    ? matches.map(({ _id, customer_code, display_name, profile_doc }) => ({
+                        id: _id,
+                        code: customer_code,
+                        displayName: display_name,
+                        profile: { label: profile_doc.full_label },
+                      }))
+                    : (() => {
+                        const customer = Array.isArray(matches) ? matches[0] : matches
+                        return {
+                          id: customer._id,
+                          code: customer.customer_code,
+                          displayName: customer.display_name,
+                          profile: { label: customer.profile_doc.full_label },
+                        }
+                      })(),
+              }
+            : {}),
+        })),
+      }))
+    }
+    try {
+      for (const [mode, expectedLeaderCount] of [
+        ["join", 2],
+        ["default", 2],
+        ["preserve", 3],
+      ]) {
+        const report = makeReport(mode)
+        const result = await report.toArray()
+        const appLeaders = result[0].leaders
+        expect(appLeaders).toHaveLength(expectedLeaderCount)
+        expect(result[0].summary).toStrictEqual([{ _id: null, customers: 2, revenue: 175 }])
+        expect(appLeaders.filter((row) => row._id === "c1")).toHaveLength(mode === "join" ? 1 : 2)
+        if (mode === "join") {
+          expect(appLeaders.find((row) => row._id === "c1").matches).toHaveLength(2)
+          expect(appLeaders.find((row) => row._id === "c2").matches).toStrictEqual([])
+        } else {
+          const c1Rows = appLeaders.filter((row) => row._id === "c1")
+          expect(c1Rows.map((row) => row.total)).toStrictEqual([110, 110])
+          expect(c1Rows.map((row) => row.matches.id).sort()).toStrictEqual(
+            [ids.c1a, ids.c1b].sort(),
+          )
+          expect(c1Rows.map((row) => row.matches.profile.label).sort()).toStrictEqual([
+            "A profile",
+            "B profile",
+          ])
+          if (mode === "preserve")
+            expect(appLeaders.find((row) => row._id === "c2")).toStrictEqual({
+              _id: "c2",
+              total: 65,
+            })
+        }
+        const command = aggregateStarts.at(-1).command
+        expect(command.pipeline).toStrictEqual([
+          ...prefix,
+          {
+            $facet: {
+              leaders: [
+                {
+                  $sort: new Map([
+                    ["total", -1],
+                    ["_id", 1],
+                  ]),
+                },
+                {
+                  $lookup: {
+                    from: "facet_join_customers",
+                    localField: "_id",
+                    foreignField: "customer_code",
+                    as: "matches",
+                  },
+                },
+                ...(mode === "default"
+                  ? [{ $unwind: "$matches" }]
+                  : mode === "preserve"
+                    ? [{ $unwind: { path: "$matches", preserveNullAndEmptyArrays: true } }]
+                    : []),
+              ],
+              summary: [summary],
+            },
+          },
+        ])
+        expect(command.lsid).toStrictEqual(session.id)
+        expect(await nativeReport(mode)).toStrictEqual(result)
+      }
+      const limited = await bound
+        .aggregate({ session })
+        .match({ status: "paid" })
+        .group({ _id: "$customerId", total: { $sum: "$amount" } })
+        .facet({
+          leaders: (branch) =>
+            branch
+              .sort({ total: -1, _id: 1 })
+              .limit(1)
+              .lookup({ from: "customers", localField: "_id", foreignField: "code", as: "matches" })
+              .unwind("$matches", { preserveNullAndEmptyArrays: true }),
+          summary: (branch) =>
+            branch.group({ _id: null, customers: { $count: {} }, revenue: { $sum: "$total" } }),
+        })
+        .toArray()
+      expect(limited[0].leaders).toHaveLength(2)
+      expect(limited[0].summary).toStrictEqual([{ _id: null, customers: 2, revenue: 175 }])
+      expect(limited).toStrictEqual(await nativeReport("preserve", 1))
+      const empty = await bound
+        .aggregate({ session })
+        .match({ status: "paid", amount: { $gt: 500 } })
+        .facet({
+          leaders: (branch) =>
+            branch
+              .lookup({
+                from: "customers",
+                localField: "customerId",
+                foreignField: "code",
+                as: "matches",
+              })
+              .unwind("$matches", { preserveNullAndEmptyArrays: true }),
+          summary: (branch) => branch.group({ _id: null, customers: { $count: {} } }),
+        })
+        .toArray()
+      expect(empty).toStrictEqual([{ leaders: [], summary: [] }])
+      const nativeEmpty = await orders
+        .aggregate([
+          { $match: { status: "paid", amount: { $gt: 500 } } },
+          {
+            $facet: {
+              leaders: [
+                {
+                  $lookup: {
+                    from: "facet_join_customers",
+                    localField: "customer_id",
+                    foreignField: "customer_code",
+                    as: "matches",
+                  },
+                },
+                { $unwind: { path: "$matches", preserveNullAndEmptyArrays: true } },
+              ],
+              summary: [{ $group: { _id: null, customers: { $count: {} } } }],
+            },
+          },
+        ])
+        .toArray()
+      expect(empty).toStrictEqual(nativeEmpty)
+      for (const withUnwind of [false, true])
+        expect(() =>
+          bound
+            .aggregate()
+            .group({ _id: "$customerId", total: { $sum: "$amount" } })
+            .facet({
+              leaders: (branch) => {
+                const joined = branch.lookup({
+                  from: "customers",
+                  localField: "_id",
+                  foreignField: "code",
+                  as: "matches",
+                })
+                const staged = withUnwind ? joined.unwind("$matches") : joined
+                return staged.lookup({
+                  from: "outsideBinding",
+                  localField: "_id",
+                  foreignField: "code",
+                  as: "otherMatches",
+                })
+              },
+            }),
+        ).toThrow(api.MongoShapeValidationError)
+      await customers.insertOne({
+        _id: new api.ObjectId(),
+        customer_code: "c1",
+        display_name: "Bad customer",
+        profile_doc: { full_label: 17 },
+      })
+      await expect(
+        bound
+          .aggregate()
+          .match({ status: "paid" })
+          .group({ _id: "$customerId", total: { $sum: "$amount" } })
+          .facet({
+            leaders: (branch) =>
+              branch
+                .match({ _id: "c1" })
+                .lookup({
+                  from: "customers",
+                  localField: "_id",
+                  foreignField: "code",
+                  as: "matches",
+                })
+                .unwind("$matches"),
+          })
+          .toArray(),
+      ).rejects.toMatchObject({
+        operation: "aggregate",
+        phase: "result",
+        path: "leaders.2.matches.profile.label",
+        storedPath: "leaders.2.matches.profile_doc.full_label",
+        rowIndex: 0,
+      })
+    } finally {
+      shopClient.off("commandStarted", onCommand)
+      await session.endSession()
+      await orders.drop().catch(() => {})
+      await customers.drop().catch(() => {})
+    }
+  })
+
+  it("executes independent mapped facet branches in one parent aggregate", async () => {
+    const numericNative = database.collection("numeric_orders")
+    await numericNative.insertMany([
+      {
+        _id: new api.ObjectId(),
+        customer_id: "c1",
+        status: "paid",
+        amount: 65,
+        shipping_address: { postal_code: "10558" },
+      },
+      { _id: new api.ObjectId(), customer_id: "c1", status: "paid", amount: 45 },
+      { _id: new api.ObjectId(), customer_id: "c2", status: "paid", amount: 65 },
+      { _id: new api.ObjectId(), customer_id: "c2", status: "open", amount: 45 },
+    ])
+    const definition = api.collection("numeric_orders", {
+      id: api.objectId("_id"),
+      customerId: api.string("customer_id"),
+      status: api.oneOf(["open", "paid"]),
+      amount: api.number(),
+      shipping: api
+        .object("shipping_address", { postalCode: api.string("postal_code") })
+        .optional(),
+    })
+    const bound = api.mongoshape(database, { schema: { orders: definition } }).orders
+    const session = shopClient.startSession()
+    let callbackCalls = 0
+    const source = bound
+      .aggregate({ session })
+      .match({ status: "paid" })
+      .group({ _id: "$customerId", total: { $sum: "$amount" } })
+    const report = source.facet({
+      leaders: (branch) => {
+        callbackCalls += 1
+        return branch
+          .sort({ total: -1, _id: 1 })
+          .limit(1)
+          .project({ _id: 0, customerId: "$_id", total: 1 })
+      },
+      summary: (branch) => {
+        callbackCalls += 1
+        return branch.group({
+          _id: null,
+          customers: { $count: {} },
+          revenue: { $sum: "$total" },
+        })
+      },
+    })
+    expect(callbackCalls).toBe(2)
+    expect(orderAggregateCommands).toHaveLength(0)
+    const result = await report.toArray()
+    expect(result).toStrictEqual([
+      {
+        leaders: [{ customerId: "c1", total: 110 }],
+        summary: [{ _id: null, customers: 2, revenue: 175 }],
+      },
+    ])
+    expect(orderAggregateCommands).toHaveLength(1)
+    expect(orderAggregateCommands[0].command.pipeline).toStrictEqual([
+      { $match: { status: "paid" } },
+      { $group: { _id: "$customer_id", total: { $sum: "$amount" } } },
+      {
+        $facet: {
+          leaders: [
+            {
+              $sort: new Map([
+                ["total", -1],
+                ["_id", 1],
+              ]),
+            },
+            { $limit: 1 },
+            { $project: { _id: 0, customerId: "$_id", total: 1 } },
+          ],
+          summary: [
+            { $group: { _id: null, customers: { $count: {} }, revenue: { $sum: "$total" } } },
+          ],
+        },
+      },
+    ])
+    expect(orderAggregateCommands[0].command.lsid).toStrictEqual(session.id)
+    expect(callbackCalls).toBe(2)
+    expect(await source.toArray()).toHaveLength(2)
+    expect(orderAggregateCommands).toHaveLength(2)
+    expect(await report.toArray()).toStrictEqual(result)
+    expect(orderAggregateCommands).toHaveLength(3)
+    expect(callbackCalls).toBe(2)
+    const nativeFacet = await numericNative
+      .aggregate([
+        { $match: { status: "paid" } },
+        { $group: { _id: "$customer_id", total: { $sum: "$amount" } } },
+        {
+          $facet: {
+            leaders: [
+              { $sort: { total: -1, _id: 1 } },
+              { $limit: 1 },
+              { $project: { _id: 0, customerId: "$_id", total: 1 } },
+            ],
+            summary: [
+              { $group: { _id: null, customers: { $count: {} }, revenue: { $sum: "$total" } } },
+            ],
+          },
+        },
+      ])
+      .toArray()
+    const leaders = await numericNative
+      .aggregate([
+        { $match: { status: "paid" } },
+        { $group: { _id: "$customer_id", total: { $sum: "$amount" } } },
+        { $sort: { total: -1, _id: 1 } },
+        { $limit: 1 },
+        { $project: { _id: 0, customerId: "$_id", total: 1 } },
+      ])
+      .toArray()
+    const summary = await numericNative
+      .aggregate([
+        { $match: { status: "paid" } },
+        { $group: { _id: "$customer_id", total: { $sum: "$amount" } } },
+        { $group: { _id: null, customers: { $count: {} }, revenue: { $sum: "$total" } } },
+      ])
+      .toArray()
+    expect(nativeFacet).toStrictEqual(result)
+    expect(leaders).toStrictEqual(result[0].leaders)
+    expect(summary).toStrictEqual(result[0].summary)
+    const aggregateSpy = vi.spyOn(api.Collection.prototype, "aggregate")
+    try {
+      const iterator = report[Symbol.asyncIterator]()
+      expect((await iterator.next()).done).toBe(false)
+      const cursor = aggregateSpy.mock.results.at(-1).value
+      const closeSpy = vi.spyOn(cursor, "close")
+      await iterator.return()
+      expect(closeSpy).toHaveBeenCalledOnce()
+    } finally {
+      aggregateSpy.mockRestore()
+    }
+    const mappedBranch = await bound
+      .aggregate({ session })
+      .facet({ rows: (branch) => branch.project({ id: 0, customerId: 1, amount: 1 }) })
+      .project({ rows: 1 })
+      .toArray()
+    const nativeMappedBranch = await numericNative
+      .aggregate([
+        { $facet: { rows: [{ $project: { _id: 0, customer_id: 1, amount: 1 } }] } },
+        { $project: { rows: 1 } },
+      ])
+      .toArray()
+    expect(mappedBranch).toStrictEqual(
+      nativeMappedBranch.map(({ rows }) => ({
+        rows: rows.map(({ customer_id, ...row }) => ({ ...row, customerId: customer_id })),
+      })),
+    )
+    expect(mappedBranch[0].rows).toHaveLength(4)
+    const nestedMapped = await bound
+      .aggregate()
+      .facet({
+        matches: (branch) =>
+          branch.match({ "shipping.postalCode": "10558" }).project({ id: 0, shipping: 1 }),
+      })
+      .toArray()
+    expect(nestedMapped).toStrictEqual([{ matches: [{ shipping: { postalCode: "10558" } }] }])
+    const nestedCommand = orderAggregateCommands.at(-1).command.pipeline
+    expect(nestedCommand).toContainEqual({
+      $facet: {
+        matches: [
+          { $match: { "shipping_address.postal_code": "10558" } },
+          { $project: { _id: 0, shipping_address: 1 } },
+        ],
+      },
+    })
+    const emptyLeaderReport = await source
+      .facet({
+        leaders: (branch) => branch.match({ _id: "missing" }).limit(1),
+        summary: (branch) =>
+          branch.group({ _id: null, customers: { $count: {} }, revenue: { $sum: "$total" } }),
+      })
+      .toArray()
+    expect(emptyLeaderReport).toStrictEqual([
+      {
+        leaders: [],
+        summary: [{ _id: null, customers: 2, revenue: 175 }],
+      },
+    ])
+    const noInputReport = await bound
+      .aggregate({ session })
+      .match({ status: "open", amount: { $gt: 1000 } })
+      .facet({
+        leaders: (branch) => branch.limit(1),
+        summary: (branch) => branch.group({ _id: null, customers: { $count: {} } }),
+      })
+      .toArray()
+    expect(noInputReport).toStrictEqual([{ leaders: [], summary: [] }])
+    await session.endSession()
+  })
+
+  it("rejects invalid facet records and stale callback builders before driver work", async () => {
+    const bound = api.mongoshape(database, {
+      schema: {
+        orders: api.collection("numeric_orders", {
+          id: api.objectId("_id"),
+          customerId: api.string("customer_id"),
+          status: api.oneOf(["open", "paid"]),
+          amount: api.number(),
+          shipping: api
+            .object("shipping_address", { postalCode: api.string("postal_code") })
+            .optional(),
+        }),
+      },
+    }).orders
+    for (const name of ["", "_id", "$bad", "bad.name", "bad\0name"])
+      expect(() => bound.aggregate().facet({ [name]: (branch) => branch.limit(1) })).toThrow()
+    expect(() => bound.aggregate().facet({})).toThrow()
+    expect(() => bound.aggregate().facet({ visible: (branch) => branch.limit(1) }, {})).toThrow()
+    const hidden = { visible: (branch) => branch.limit(1) }
+    Object.defineProperty(hidden, "hidden", { value: (branch) => branch.limit(1) })
+    expect(() => bound.aggregate().facet(hidden)).toThrow()
+    const thrown = new Error("callback failure")
+    expect(() =>
+      bound.aggregate().facet({
+        broken: () => {
+          throw thrown
+        },
+      }),
+    ).toThrow(thrown)
+    let stale
+    expect(() =>
+      bound.aggregate().facet({
+        first: (branch) => (stale = branch.match({ status: "paid" })),
+        second: () => stale,
+      }),
+    ).toThrow(TypeError)
+    expect(() => bound.aggregate().facet({ first: (branch) => branch })).toThrow(TypeError)
+    expect(() => bound.aggregate().facet({ first: () => Promise.resolve({}) })).toThrow(TypeError)
+    const prior = bound.aggregate().match({ status: "paid" })
+    expect(() => bound.aggregate().facet({ first: () => prior })).toThrow(TypeError)
+    let mutationCalls = 0
+    const callbacks = {
+      first: (branch) => {
+        mutationCalls += 1
+        callbacks.second = () => {
+          throw new Error("mutated callback ran")
+        }
+        return branch.limit(1)
+      },
+      second: (branch) => {
+        mutationCalls += 1
+        return branch.limit(1)
+      },
+    }
+    bound.aggregate().facet(callbacks)
+    expect(mutationCalls).toBe(2)
+    await database.collection("numeric_orders").insertOne({
+      _id: new api.ObjectId(),
+      customer_id: "bad",
+      status: "open",
+      amount: "invalid",
+    })
+    await expect(
+      bound
+        .aggregate()
+        .match({ status: "open" })
+        .facet({
+          leaders: (branch) => branch.project({ id: 0, customerId: 1, total: "$amount" }),
+        })
+        .toArray(),
+    ).rejects.toMatchObject({
+      operation: "aggregate",
+      phase: "result",
+      path: "leaders.0.total",
+      rowIndex: 0,
+    })
+  })
 })
+
+it("offers current pipeline fields and stage-only methods inside facet callbacks", () => {
+  const consumerRequire = createRequire(join(shopApp.consumerDirectory, "package.json"))
+  const ts = consumerRequire("typescript")
+  const fileName = join(shopApp.consumerDirectory, "facet-completion-probe.ts")
+  const source = [
+    'import { collection, object, objectId, string, number, mongoshape } from "mongoshape"',
+    'import type { Db } from "mongodb"',
+    'const definition = collection("orders", { id: objectId("_id"), customerId: string("customer_id"), amount: number(), status: string() })',
+    'const customer = collection("customers", { id: objectId("_id"), code: string("customer_code"), displayName: string("display_name"), profile: object("profile_doc", { label: string("full_label") }) })',
+    "declare const native: Db",
+    "const bound = mongoshape(native, { schema: { orders: definition, customers: customer } }).orders",
+    'bound.aggregate().group({ _id: "$customerId", total: { $sum: "$amount" } }).facet({ leaders: (branch) => branch.sort({  }) })',
+    "bound.aggregate().facet({ leaders: (branch) => branch. })",
+    'bound.aggregate().group({ _id: "$customerId", total: { $sum: "$amount" } }).facet({ leaders: (branch) => branch.match({ total: 1 }).sort({  }) })',
+    "bound.aggregate().facet({ leaders: (branch) => branch.limit(1). })",
+    'bound.aggregate().group({ _id: "$customerId", total: { $sum: "$amount" } }).facet({ leaders: (branch) => branch.lookup({ from: "orders", localField: "_id", foreignField: "customerId", as: "matches" }). })',
+    'bound.aggregate().group({ _id: "$customerId", total: { $sum: "$amount" } }).facet({ leaders: (branch) => branch.lookup({ from: "customers", localField: "_id", foreignField: "code", as: "matches" }).unwind("$matches").sort({  }) })',
+  ].join("\n")
+  const options = ts.getParsedCommandLineOfConfigFile(
+    join(shopApp.consumerDirectory, "tsconfig.json"),
+    {},
+    {
+      ...ts.sys,
+      onUnRecoverableConfigFileDiagnostic: (diagnostic) => {
+        throw new Error(ts.flattenDiagnosticMessageText(diagnostic.messageText, "\n"))
+      },
+    },
+  ).options
+  const probe = createCompletionProbe(
+    ts,
+    { [fileName]: source },
+    options,
+    shopApp.consumerDirectory,
+  )
+  const fieldEntries = probe.entriesAt(fileName, source.indexOf("sort({  })") + "sort({ ".length)
+  expect(fieldEntries).toEqual(expect.arrayContaining(["_id", "total"]))
+  expect(fieldEntries).not.toContain("status")
+  const methodEntries = probe.entriesAt(fileName, source.indexOf("branch. }") + "branch.".length)
+  expect(methodEntries).toEqual(
+    expect.arrayContaining([
+      "match",
+      "group",
+      "sort",
+      "skip",
+      "limit",
+      "project",
+      "lookup",
+      "unwind",
+    ]),
+  )
+  for (const forbidden of ["toArray", "facet"]) expect(methodEntries).not.toContain(forbidden)
+  const chainedFieldEntries = probe.entriesAt(
+    fileName,
+    source.indexOf("branch.match({ total: 1 }).sort({  })") +
+      "branch.match({ total: 1 }).sort({ ".length,
+  )
+  expect(chainedFieldEntries).toEqual(expect.arrayContaining(["_id", "total"]))
+  expect(chainedFieldEntries).not.toContain("amount")
+  const chainedMethodEntries = probe.entriesAt(
+    fileName,
+    source.indexOf("branch.limit(1). }") + "branch.limit(1).".length,
+  )
+  expect(chainedMethodEntries).toEqual(
+    expect.arrayContaining([
+      "match",
+      "group",
+      "sort",
+      "skip",
+      "limit",
+      "project",
+      "lookup",
+      "unwind",
+    ]),
+  )
+  for (const forbidden of ["toArray", "facet"])
+    expect(chainedMethodEntries).not.toContain(forbidden)
+  const afterLookupMethods = probe.entriesAt(
+    fileName,
+    source.indexOf('as: "matches" }). }') + 'as: "matches" }).'.length,
+  )
+  expect(afterLookupMethods).toEqual(expect.arrayContaining(["unwind", "lookup", "match", "group"]))
+  expect(afterLookupMethods).not.toContain("toArray")
+  const childEntries = probe.entriesAt(
+    fileName,
+    source.lastIndexOf("sort({  })") + "sort({ ".length,
+  )
+  expect(childEntries).toEqual(
+    expect.arrayContaining([
+      '"matches.id"',
+      '"matches.code"',
+      '"matches.displayName"',
+      '"matches.profile.label"',
+    ]),
+  )
+}, 120_000)
+
+it("keeps lookup top-level and facet restrictions intact through property descriptors", async () => {
+  const local = api.collection("lookup_top_level_local", {
+    id: api.objectId("_id"),
+    details: api.object({ code: api.string() }),
+  })
+  const foreign = api.collection("lookup_top_level_foreign", {
+    id: api.objectId("_id"),
+    details: api.object({ code: api.string() }),
+  })
+  const client = new api.MongoClient("mongodb://127.0.0.1:27017")
+  const bound = api.mongoshape(client.db(), { schema: { local, foreign } }).local
+  expect(() =>
+    bound.aggregate().lookup({
+      from: "foreign",
+      localField: "details.code",
+      foreignField: "details.code",
+      as: "matches",
+    }),
+  ).toThrow(api.MongoShapeValidationError)
+  expect(() =>
+    bound.aggregate().lookup({
+      from: "foreign",
+      localField: "_id.component",
+      foreignField: "details.code",
+      as: "matches",
+    }),
+  ).toThrow(api.MongoShapeValidationError)
+  expect(() =>
+    bound.aggregate().lookup({
+      from: "foreign",
+      localField: "id",
+      foreignField: "details.code",
+      as: "matches",
+    }),
+  ).toThrow(api.MongoShapeValidationError)
+
+  const report = bound.aggregate().facet({
+    rows: (branch) => {
+      expect(Object.getOwnPropertyDescriptor(branch, "facet")).toBeUndefined()
+      expect(Object.getOwnPropertyDescriptor(branch, "toArray")).toBeUndefined()
+      expect(Reflect.ownKeys(branch)).not.toContain("facet")
+      expect(Object.getOwnPropertyDescriptors(branch)).not.toHaveProperty("facet")
+      const limit = Object.getOwnPropertyDescriptor(branch, "limit")?.value
+      expect(typeof limit).toBe("function")
+      return limit(1)
+    },
+  })
+  expect(report).toBeDefined()
+  await client.close()
+})
+
+it("offers only application field names for read options and distinct paths", () => {
+  const consumerRequire = createRequire(join(shopApp.consumerDirectory, "package.json"))
+  const ts = consumerRequire("typescript")
+  const fileName = join(shopApp.consumerDirectory, "read-completion-probe.ts")
+  const source = [
+    'import { collection, objectId, string, number, mongoshape } from "mongoshape"',
+    'import type { Db } from "mongodb"',
+    'const definition = collection("orders", { orderId: objectId("_id"), _id: string("legacy_id"), customerId: string("customer_id"), amount: number() })',
+    "declare const native: Db",
+    "const bound = mongoshape(native, { schema: { orders: definition } }).orders",
+    "bound.find({  })",
+    "bound.find({}, { projection: {  } })",
+    "bound.find({}, { sort: {  } })",
+    'bound.distinct("", {})',
+  ].join("\n")
+  const options = ts.getParsedCommandLineOfConfigFile(
+    join(shopApp.consumerDirectory, "tsconfig.json"),
+    {},
+    {
+      ...ts.sys,
+      onUnRecoverableConfigFileDiagnostic: (diagnostic) => {
+        throw new Error(ts.flattenDiagnosticMessageText(diagnostic.messageText, "\n"))
+      },
+    },
+  ).options
+  const probe = createCompletionProbe(
+    ts,
+    { [fileName]: source },
+    options,
+    shopApp.consumerDirectory,
+  )
+  const completions = (needle, offset = 0) =>
+    probe.entriesAt(fileName, source.indexOf(needle) + offset)
+  for (const entries of [
+    completions("bound.find({  })", "bound.find({ ".length),
+    completions("projection: {  }", "projection: { ".length),
+    completions("sort: {  }", "sort: { ".length),
+    completions('bound.distinct("", {})', 'bound.distinct("'.length),
+  ]) {
+    expect(entries).toEqual(expect.arrayContaining(["orderId", "_id", "customerId", "amount"]))
+    expect(entries).not.toContain("customer_id")
+  }
+}, 120_000)

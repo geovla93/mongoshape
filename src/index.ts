@@ -20,6 +20,10 @@ export type InferCollectionSelect<C> =
   C extends CollectionDefinition<string, infer F> ? DocumentOf<F> : never
 export type InferCollectionInput<C> =
   C extends CollectionDefinition<string, infer F> ? InsertDocument<F> : never
+type QuerySurface = AsyncIterable<unknown> & {
+  toArray(): Promise<unknown[]>
+}
+export type InferQueryRow<Q extends QuerySurface> = Q extends AsyncIterable<infer Row> ? Row : never
 type ObjectDocument<S extends Shape> = DocumentOf<S>
 type BadName<N> = N extends string
   ? N extends "" | `${string}.${string}` | `$${string}` | `${string}\0${string}`
@@ -226,29 +230,43 @@ type CollectionSchema<S extends Readonly<Record<string, object>>> =
   DuplicateCollections<S> extends never
     ? { [K in keyof S]: S[K] extends CollectionDefinition<string, Shape> ? S[K] : never }
     : never
+type SchemaFields<S extends Readonly<Record<string, object>>> = {
+  readonly [K in keyof S]: S[K] extends CollectionDefinition<string, infer F> ? F : never
+}
 export function mongoshape<const S extends Readonly<Record<string, object>>>(
   nativeDb: Db,
   options: { readonly schema: S & CollectionSchema<S> },
 ): {
   readonly [K in keyof S]: S[K] extends CollectionDefinition<string, infer F>
-    ? Collection<F>
+    ? Collection<F, SchemaFields<S>>
     : never
 } {
   const names = new Set<string>()
-  const result: Record<string, Collection<Shape>> = Object.create(null) as Record<
-    string,
-    Collection<Shape>
-  >
-  for (const [key, def] of Object.entries(options.schema)) {
+  const definitions = Object.entries(options.schema)
+  for (const [key, def] of definitions) {
     if (!(def instanceof CollectionDefinition))
       throw new TypeError(`Invalid collection definition: ${key}`)
     if (names.has(def.name)) throw new TypeError(`Duplicate stored collection: ${def.name}`)
     names.add(def.name)
-    result[key] = createCollection(def.fields, nativeDb.collection(def.name))
+  }
+  const registry = Object.fromEntries(
+    definitions.map(([key, def]) => [key, { name: def.name, fields: def.fields }]),
+  ) as {
+    readonly [K in keyof SchemaFields<S>]: {
+      readonly name: string
+      readonly fields: SchemaFields<S>[K]
+    }
+  }
+  const result: Record<string, Collection<Shape>> = Object.create(null) as Record<
+    string,
+    Collection<Shape>
+  >
+  for (const [key, def] of definitions) {
+    result[key] = createCollection(def.fields, nativeDb.collection(def.name), registry)
   }
   return Object.freeze(result) as {
     readonly [K in keyof S]: S[K] extends CollectionDefinition<string, infer F>
-      ? Collection<F>
+      ? Collection<F, SchemaFields<S>>
       : never
   }
 }

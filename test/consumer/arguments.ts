@@ -2,6 +2,7 @@ import { MongoClient, ObjectId } from "mongodb"
 import {
   array,
   collection,
+  date,
   decimal128,
   mongoshape,
   object,
@@ -10,9 +11,14 @@ import {
   number,
   oneOf,
 } from "mongoshape"
+import type { InferCollectionSelect, InferQueryRow } from "mongoshape"
 
 const client = new MongoClient("mongodb://127.0.0.1:27017")
-const orders = collection("orders", { id: objectId("_id"), customerId: string(), amount: number() })
+const orders = collection("orders", {
+  id: objectId("_id"),
+  customerId: string("customer_id"),
+  amount: number(),
+})
 const bound = mongoshape(client.db(), { schema: { orders } }).orders
 const id = new ObjectId()
 void bound.deleteOne({ customerId: "c1" }, { session: client.startSession() })
@@ -36,6 +42,278 @@ const invalidSavedDeleteFilter = { customerId: "c1", typo: true }
 void bound.deleteOne(invalidSavedDeleteFilter)
 // @ts-expect-error Saved delete filters reject hidden invalid keys.
 void bound.deleteMany(invalidSavedDeleteFilter)
+const lookupCustomers = collection("customers", {
+  id: objectId("_id"),
+  code: string("customer_code"),
+  managerId: objectId("manager_id"),
+  displayName: string("display_name"),
+  optionalDetails: object({ code: string() }).optional(),
+})
+const topLevelOnly = collection("top_level_only", {
+  id: objectId("_id"),
+  details: object({ code: string() }),
+})
+const lookupBound = mongoshape(client.db(), {
+  schema: { shopOrders: orders, shopCustomers: lookupCustomers, topLevelOnly },
+})
+const customerJoin = lookupBound.shopOrders.aggregate().lookup({
+  from: "shopCustomers",
+  localField: "customerId",
+  foreignField: "code",
+  as: "matches",
+})
+const reshapedJoin = lookupBound.shopOrders
+  .aggregate()
+  .project({ lookupKey: "$customerId" })
+  .lookup({
+    from: "shopCustomers",
+    localField: "lookupKey",
+    foreignField: "code",
+    as: "matches",
+  })
+type ReshapedJoinRow = InferQueryRow<typeof reshapedJoin>
+const reshapedCustomerKey: string = null as unknown as ReshapedJoinRow["lookupKey"]
+void reshapedCustomerKey
+const projectedBuyerJoin = lookupBound.shopOrders
+  .aggregate()
+  .project({ buyer: "$customerId", amount: 1 })
+  .lookup({
+    from: "shopCustomers",
+    localField: "buyer",
+    foreignField: "code",
+    as: "matches",
+  })
+type ProjectedBuyerJoinRow = InferQueryRow<typeof projectedBuyerJoin>
+type ExpectedProjectedBuyerJoin = { id: ObjectId; buyer: string; amount: number } & {
+  matches: InferCollectionSelect<typeof lookupCustomers>[]
+}
+const expectedProjectedBuyerJoin: ExpectedProjectedBuyerJoin =
+  null as unknown as ProjectedBuyerJoinRow
+const actualProjectedBuyerJoin: ProjectedBuyerJoinRow =
+  null as unknown as ExpectedProjectedBuyerJoin
+void expectedProjectedBuyerJoin
+void actualProjectedBuyerJoin
+// @ts-expect-error The source key is no longer present after projection.
+projectedBuyerJoin.match({ customerId: "c1" })
+// @ts-expect-error Dotted paths cannot be used to traverse the joined array.
+projectedBuyerJoin.match({ "matches.displayName": "Ada" })
+const groupedBuyerJoin = lookupBound.shopOrders
+  .aggregate()
+  .group({ _id: "$customerId", amount: { $sum: "$amount" } })
+  .lookup({
+    from: "shopCustomers",
+    localField: "_id",
+    foreignField: "code",
+    as: "matches",
+  })
+type GroupedBuyerJoinRow = InferQueryRow<typeof groupedBuyerJoin>
+type ExpectedGroupedBuyerJoin = { _id: string; amount: number } & {
+  matches: InferCollectionSelect<typeof lookupCustomers>[]
+}
+const expectedGroupedBuyerJoin: ExpectedGroupedBuyerJoin = null as unknown as GroupedBuyerJoinRow
+const actualGroupedBuyerJoin: GroupedBuyerJoinRow = null as unknown as ExpectedGroupedBuyerJoin
+void expectedGroupedBuyerJoin
+void actualGroupedBuyerJoin
+const branchWithDiscardedBuyer =
+  Math.random() > 0.5
+    ? lookupBound.shopOrders.aggregate().project({ buyer: "$customerId" })
+    : lookupBound.shopOrders.aggregate().project({ amount: 1 })
+// @ts-expect-error The current join key must exist on every possible row alternative.
+branchWithDiscardedBuyer.lookup({
+  from: "shopCustomers",
+  localField: "buyer",
+  foreignField: "code",
+  as: "matches",
+})
+// @ts-expect-error A foreign field is resolved only against its selected collection definition.
+projectedBuyerJoin.lookup({
+  from: "shopCustomers",
+  localField: "buyer",
+  foreignField: "matches.displayName",
+  as: "otherMatches",
+})
+type ExpectedCustomerJoin = InferCollectionSelect<typeof orders> & {
+  matches: InferCollectionSelect<typeof lookupCustomers>[]
+}
+const expectedCustomerJoin: ExpectedCustomerJoin = null as unknown as InferQueryRow<
+  typeof customerJoin
+>
+const actualCustomerJoin: InferQueryRow<typeof customerJoin> =
+  null as unknown as ExpectedCustomerJoin
+void expectedCustomerJoin
+void actualCustomerJoin
+const savedJoinAlternatives =
+  Math.random() > 0.5
+    ? ({
+        from: "shopCustomers",
+        localField: "customerId",
+        foreignField: "code",
+        as: "matches",
+      } as const)
+    : ({
+        from: "shopCustomers",
+        localField: "id",
+        foreignField: "id",
+        as: "byId",
+      } as const)
+const correlatedJoin = lookupBound.shopOrders.aggregate().lookup(savedJoinAlternatives)
+type CorrelatedJoinExpected =
+  | (InferCollectionSelect<typeof orders> & {
+      matches: InferCollectionSelect<typeof lookupCustomers>[]
+    })
+  | (InferCollectionSelect<typeof orders> & {
+      byId: InferCollectionSelect<typeof lookupCustomers>[]
+    })
+const correlatedJoinExpected: CorrelatedJoinExpected = null as unknown as InferQueryRow<
+  typeof correlatedJoin
+>
+const correlatedJoinActual: InferQueryRow<typeof correlatedJoin> =
+  null as unknown as CorrelatedJoinExpected
+void correlatedJoinExpected
+void correlatedJoinActual
+lookupBound.shopCustomers.aggregate().lookup({
+  from: "shopCustomers",
+  localField: "managerId",
+  foreignField: "id",
+  as: "reports",
+})
+const schemaKeyQuery = lookupBound.shopOrders.aggregate()
+// @ts-expect-error Joins accept schema keys from the originating binding.
+schemaKeyQuery.lookup({
+  from: "customers",
+  localField: "customerId",
+  foreignField: "code",
+  as: "matches",
+})
+const storedNameQuery = lookupBound.shopOrders.aggregate()
+// @ts-expect-error Stored-only names are not application field names.
+storedNameQuery.lookup({
+  from: "shopCustomers",
+  localField: "customer_id",
+  foreignField: "code",
+  as: "matches",
+})
+const storedForeignNameQuery = lookupBound.shopOrders.aggregate()
+// @ts-expect-error Foreign fields also use application names.
+storedForeignNameQuery.lookup({
+  from: "shopCustomers",
+  localField: "customerId",
+  foreignField: "customer_code",
+  as: "matches",
+})
+// @ts-expect-error A widened alias cannot establish a fresh field.
+lookupBound.shopOrders.aggregate().lookup({
+  from: "shopCustomers",
+  localField: "customerId",
+  foreignField: "code",
+  as: "matches" as string,
+})
+// @ts-expect-error Aliases cannot collide with retained application fields.
+lookupBound.shopOrders.aggregate().lookup({
+  from: "shopCustomers",
+  localField: "customerId",
+  foreignField: "code",
+  as: "customerId",
+})
+const mismatchedKindQuery = lookupBound.shopOrders.aggregate()
+// @ts-expect-error String and ObjectId join keys must have the same kind.
+mismatchedKindQuery.lookup({
+  from: "shopCustomers",
+  localField: "id",
+  foreignField: "code",
+  as: "matches",
+})
+const storedAliasQuery = lookupBound.shopOrders.aggregate()
+// @ts-expect-error Aliases cannot collide with retained stored field names.
+storedAliasQuery.lookup({
+  from: "shopCustomers",
+  localField: "customerId",
+  foreignField: "code",
+  as: "customer_id",
+})
+// @ts-expect-error Lookup operands are top-level fields on the current row.
+lookupBound.topLevelOnly.aggregate().lookup({
+  from: "shopCustomers",
+  localField: "details.code",
+  foreignField: "code",
+  as: "matches",
+})
+// @ts-expect-error Stored `_id.component` is not an application field path for lookup.
+lookupBound.topLevelOnly.aggregate().lookup({
+  from: "shopCustomers",
+  localField: "_id.component",
+  foreignField: "code",
+  as: "matches",
+})
+// @ts-expect-error Lookup operands are top-level fields on the selected definition.
+lookupBound.shopOrders.aggregate().lookup({
+  from: "shopCustomers",
+  localField: "customerId",
+  foreignField: "optionalDetails.code",
+  as: "matches",
+})
+const dottedForeignDefinition = collection("dotted_foreign", {
+  id: objectId("_id"),
+  details: object({ code: string() }),
+})
+const dottedForeignBound = mongoshape(client.db(), {
+  schema: { orders, dottedForeignDefinition },
+})
+// @ts-expect-error Lookup operands are top-level fields on the selected definition.
+dottedForeignBound.orders.aggregate().lookup({
+  from: "dottedForeignDefinition",
+  localField: "customerId",
+  foreignField: "details.code",
+  as: "matches",
+})
+const joinAliasUnion =
+  Math.random() > 0.5
+    ? lookupBound.shopOrders.aggregate().project({ customerId: 1, amount: 1 })
+    : lookupBound.shopOrders.aggregate().project({ customerId: 1, buyer: "$amount" })
+// @ts-expect-error An output alias must be free on every row alternative.
+joinAliasUnion.lookup({
+  from: "shopCustomers",
+  localField: "customerId",
+  foreignField: "code",
+  as: "amount",
+})
+const incompatibleLookupAlternatives =
+  Math.random() > 0.5
+    ? lookupBound.shopOrders.aggregate().project({ joinKey: "$customerId" })
+    : lookupBound.shopOrders.aggregate().project({ joinKey: "$id" })
+// @ts-expect-error Every current-row alternative must agree on the selected lookup key kind.
+incompatibleLookupAlternatives.lookup({
+  from: "shopCustomers",
+  localField: "joinKey",
+  foreignField: "code",
+  as: "matches",
+})
+// @ts-expect-error Nested keys under an optional parent are not valid join operands.
+lookupBound.shopOrders.aggregate().lookup({
+  from: "shopCustomers",
+  localField: "customerId",
+  foreignField: "optionalDetails.code",
+  as: "matches",
+})
+// @ts-expect-error A lookup specification rejects additional own keys.
+lookupBound.shopOrders.aggregate().lookup({
+  from: "shopCustomers",
+  localField: "customerId",
+  foreignField: "code",
+  as: "matches",
+  extra: true,
+})
+const invalidJoinAlternatives =
+  Math.random() > 0.5
+    ? ({
+        from: "shopCustomers",
+        localField: "customerId",
+        foreignField: "code",
+        as: "matches",
+      } as const)
+    : ({ from: "shopCustomers", localField: "id", foreignField: "code", as: "wrong" } as const)
+// @ts-expect-error Each complete alternative must have a compatible pair.
+lookupBound.shopOrders.aggregate().lookup(invalidJoinAlternatives)
 void bound.findOne({ id, amount: 1 }, { session: client.startSession() })
 void bound.findOne({})
 // @ts-expect-error unknown filter key
@@ -230,8 +508,72 @@ postalGroupBound.aggregate().group({ _id: null, "a.b": { $count: {} } })
 postalGroupBound.aggregate().group({ _id: "$shipping", rows: { $count: {} } })
 // @ts-expect-error An array cannot be used as a group key.
 postalGroupBound.aggregate().group({ _id: "$tags", rows: { $count: {} } })
-// @ts-expect-error Compound keys are not supported.
+const requiredPostalBound = mongoshape(client.db(), {
+  schema: {
+    orders: collection("required_postal_group_orders", {
+      id: objectId("_id"),
+      postalCode: string("postal_code"),
+    }),
+  },
+}).orders
+const namedPostalKey = requiredPostalBound.aggregate().group({
+  _id: { postalCode: "$postalCode" },
+  rows: { $count: {} },
+})
+type NamedPostalRow = InferQueryRow<typeof namedPostalKey>
+const namedPostalRowExact: GroupEqual<
+  NamedPostalRow,
+  { _id: { postalCode: string }; rows: number }
+> = true
+void [namedPostalKey, namedPostalRowExact]
+const namedKeyAlternatives =
+  Math.random() > 0.5
+    ? ({ _id: { customer: "$customerId" } } as const)
+    : ({ _id: { state: "$status" } } as const)
+const namedKeyBranches = reportBound.aggregate().group(namedKeyAlternatives)
+type NamedKeyBranchesRow = InferQueryRow<typeof namedKeyBranches>
+const namedKeyBranchesExact: GroupEqual<
+  NamedKeyBranchesRow,
+  { _id: { customer: string } } | { _id: { state: "open" | "paid" } }
+> = true
+void namedKeyBranchesExact
+const bsonKeyBound = mongoshape(client.db(), {
+  schema: {
+    events: collection("named_bson_group_events", {
+      id: objectId("_id"),
+      happenedAt: date("happened_at"),
+    }),
+  },
+}).events
+const bsonNamedGroups = bsonKeyBound.aggregate().group({
+  _id: { record: "$id", happened: "$happenedAt" },
+})
+type BsonNamedGroupRow = InferQueryRow<typeof bsonNamedGroups>
+const bsonNamedGroupExact: GroupEqual<
+  BsonNamedGroupRow,
+  { _id: { record: ObjectId; happened: Date } }
+> = true
+void bsonNamedGroupExact
+const widenedNamedKey = { _id: { customer: "$customerId" as string } }
+// @ts-expect-error A widened component reference is not a checked field path.
+reportBound.aggregate().group(widenedNamedKey)
+// @ts-expect-error Named group keys cannot include an optional path.
 postalGroupBound.aggregate().group({ _id: { postalCode: "$shipping.postalCode" } })
+// @ts-expect-error Named group key aliases cannot contain dots.
+reportBound.aggregate().group({ _id: { "bad.name": "$customerId" } })
+// @ts-expect-error Named group key aliases cannot be empty.
+reportBound.aggregate().group({ _id: { "": "$customerId" } })
+// @ts-expect-error Named group key aliases cannot start with a dollar sign.
+reportBound.aggregate().group({ _id: { $bad: "$customerId" } })
+// @ts-expect-error Named group key aliases cannot contain NUL.
+reportBound.aggregate().group({ _id: { ["bad\0name"]: "$customerId" } })
+const symbolGroupKey = Symbol("customer")
+// @ts-expect-error Named group key aliases must be strings.
+reportBound.aggregate().group({ _id: { [symbolGroupKey]: "$customerId" } })
+declare const broadGroupKeyRecord: Record<string, "$customerId">
+// @ts-expect-error Named group keys cannot use a broad string index signature.
+reportBound.aggregate().group({ _id: broadGroupKeyRecord })
+reportBound.aggregate().group({ _id: { ["__proto__"]: "$customerId" } })
 // @ts-expect-error Computed keys are not supported.
 postalGroupBound.aggregate().group({ _id: { $literal: "10558" } })
 const decimalBound = mongoshape(client.db(), {

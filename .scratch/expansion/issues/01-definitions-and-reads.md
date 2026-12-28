@@ -1,6 +1,6 @@
 # Check reusable definitions, filters and read results
 
-Status: open
+Status: resolved
 Type: task
 Blocked by:
 
@@ -16,3 +16,21 @@ Exercise the same mapped order definition from declaration through every existin
 - [ ] Confirm full and projected rows, a null findOne, zero count and no distinct results. Compare mapped native commands, session, nullable leaf behavior and invalid-result errors. Preserve existing skip and limit behavior and sorted key order.
 
 ## Comments
+
+- 2026-12-28: Added installed consumer type assertions for shared collection definitions, defaults, optional nullable-element arrays, nullable parents, the alternate root ID, and a distinct application `_id`; added editor completion checks and runtime coverage across database bindings.
+
+## Answer
+
+The public definitions and read APIs met the ticket contract in the reviewed baseline; no implementation discrepancy required a source change. Added regression coverage for cases that were not explicit in the existing fixtures:
+
+- `test/consumer/release-types.ts` checks that the same definition binds in two databases, that insert defaults and optional/nullability survive type inference, and that projection of the application field `_id` retains the separate root `orderId`.
+- `test/lookup.test.mjs` verifies application-name completions for filters, projections, sorts and distinct paths. Its replica-set case checks the actual mapped projection and sort command, find/findOne results, count and distinct when the root ID uses `orderId` and another field is named `_id`.
+- `test/input-snapshots.test.mjs` verifies separate read results and mapped arguments for two bindings made from the same definition.
+- Existing runtime tests continue to cover duplicate stored names, definition snapshots, invalid inputs before driver work, BSON decoding, nullable leaves, full and projected reads, null `findOne`, zero counts, empty distinct results and offset paging.
+
+Verification on 2026-12-28 with the pinned pnpm toolchain and isolated replica set:
+
+- `pnpm check` — passed (lint, formatting, package and both consumer module-resolution checks).
+- `pnpm test` — passed, 2 test files and 211 tests; test prepack built the package and ran installed consumer checks.
+
+The pnpm wrapper printed a dependency-install warning because this worktree reuses the checkout's `node_modules` symlink. It continued with the pinned installed tools, and each requested check and test command exited successfully.

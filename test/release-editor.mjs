@@ -185,10 +185,23 @@ export async function verifyEditor(consumerDirectory) {
       ["inline", ["id", "customerId", "amount", "shipping"]],
       ["inlinePipeline", ["_id", "total"]],
       ["returnedPipeline", ["_id", "total"]],
+      ["groupedSort", ["total"]],
       ["grouped", ["_id", "total"]],
+      ["namedKeyChild", ['"_id.customer"', '"_id.state"']],
+      ["projected", ["customerId", "total"]],
       ["renamed", ["customerId", "total"]],
+      ["inferredQueryRow", ["_id", "total"]],
       ["copied", ["destination", '"destination.city"', '"destination.postalCode"']],
       ["arrayField", ["tags"]],
+      ["updateOperator", ["$unset", "$inc", "$push", "$addToSet"]],
+      ["updateOperatorSecond", ["$set", "$inc", "$push", "$addToSet"]],
+      ["setPath", ["status"]],
+      ["unsetPath", ["note"]],
+      ["incPath", ["amount"]],
+      ["pushPath", ["tags"]],
+      ["addToSetPath", ["tags"]],
+      ["addToSetValue", ["hot"]],
+      ["insertChoice", ["open"]],
       ["arrayOperators", ["$all", "$size", "$exists"]],
       ["arrayChoice", ["sale", "vip"]],
       ["elementOperator", ["$elemMatch"]],
@@ -196,6 +209,21 @@ export async function verifyEditor(consumerDirectory) {
       ["elementFieldWithContainers", ["country", "priority"]],
       ["elementCondition", ["$ne", "$gt"]],
       ["elementChoice", ["GR", "US"]],
+      ["extremaDatePath", ["$placedAt"]],
+      ["extremaAmountPath", ["$amount"]],
+      ["unwoundElementField", ['"addresses.country"', '"addresses.priority"']],
+      ["pushValue", ["sale"]],
+      ["deleteOneFilter", ["id", "customerId", "shipping", "tags"]],
+      ["deleteManyFilter", ["id", "customerId", "status", "shipping", "tags"]],
+      ["lookupSchema", ["shopCustomers"]],
+      ["lookupLocal", ["customerId"]],
+      ["lookupForeign", ["code"]],
+      ["reshapedLookupSchema", ["shopCustomers"]],
+      ["reshapedLookupLocal", ["buyer"]],
+      ["reshapedLookupForeign", ["code"]],
+      ["reshapedLookupRow", ["buyer", "matches"]],
+      ["reshapedLookupElement", ["displayName"]],
+      ["reshapedLookupUnwound", ['"matches.displayName"', "id"]],
     ]
     const completions = []
     for (const [label, expected] of completionCases) {
@@ -213,13 +241,67 @@ export async function verifyEditor(consumerDirectory) {
               ? ["postal_code", "$in", "$isNull"]
               : label === "elementFieldWithContainers"
                 ? ["nested", "aliases", "$in", "$isNull"]
-                : label === "elementCondition"
-                  ? ["$exists", "$isNull", "$in", "$nin"]
-                  : label === "grouped"
-                    ? ["status", "customerId", "amount"]
-                    : label === "renamed"
-                      ? ["_id", "status"]
-                      : []
+                : label === "unwoundElementField"
+                  ? ["addresses", '"addresses.postal_code"']
+                  : label === "pushValue"
+                    ? ["open", "paid", "id"]
+                    : label === "deleteOneFilter" || label === "deleteManyFilter"
+                      ? ["customer_id", "postal_code", "insertOne"]
+                      : label === "elementCondition"
+                        ? ["$exists", "$isNull", "$in", "$nin"]
+                        : label === "namedKeyChild"
+                          ? ['"_id.customer_id"', "customerId", "status"]
+                          : label === "grouped" || label === "groupedSort"
+                            ? ["status", "customerId", "amount"]
+                            : label === "renamed"
+                              ? ["_id", "status"]
+                              : label === "projected"
+                                ? ["_id", "status", "amount"]
+                                : label === "inferredQueryRow"
+                                  ? ["amount", "status"]
+                                  : label === "lookupSchema"
+                                    ? ["orders", "customers"]
+                                    : label === "lookupLocal"
+                                      ? [
+                                          "id",
+                                          "code",
+                                          "displayName",
+                                          '"profile.label"',
+                                          "customer_id",
+                                        ]
+                                      : label === "lookupForeign"
+                                        ? [
+                                            "id",
+                                            "customerId",
+                                            "customer_id",
+                                            "displayName",
+                                            '"profile.label"',
+                                          ]
+                                        : label === "reshapedLookupSchema"
+                                          ? ["orders", "customers"]
+                                          : label === "reshapedLookupLocal"
+                                            ? [
+                                                "id",
+                                                "code",
+                                                "displayName",
+                                                "customerId",
+                                                "customer_id",
+                                              ]
+                                            : label === "reshapedLookupForeign"
+                                              ? [
+                                                  "id",
+                                                  "customerId",
+                                                  "customer_id",
+                                                  "displayName",
+                                                  '"profile.label"',
+                                                ]
+                                              : label === "reshapedLookupRow"
+                                                ? ["customerId", "status", "displayName"]
+                                                : label === "reshapedLookupElement"
+                                                  ? ["customer_code", "customerId"]
+                                                  : label === "reshapedLookupUnwound"
+                                                    ? ["matches", '"matches.customer_code"']
+                                                    : []
       for (const name of forbidden)
         assert.ok(
           !names.includes(name),
@@ -247,9 +329,12 @@ export async function verifyEditor(consumerDirectory) {
           "inline / saved / function-returned filters",
           "inline / saved / function-returned pipeline completions",
           "grouping and renamed key",
+          "row fields from InferQueryRow",
           "copied address fields",
           "widened filter and group inputs",
           "missing parent condition",
+          "$push value and delete filter suggestions",
+          "binding scoped lookup schema and field suggestions",
         ],
         reviewRecord: ".scratch/mongodb-odm/release-37-editor-review.md",
       },

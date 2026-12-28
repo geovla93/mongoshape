@@ -7,6 +7,7 @@ import {
   string,
   type InferCollectionSelect,
   type InferCollectionInput,
+  type InferQueryRow,
   boolean,
   array,
   date,
@@ -48,6 +49,15 @@ const reportDefinition = collection("paid-order-reports", {
 const reportOrdersBound = mongoshape(nativeDb, {
   schema: { reportOrders: reportDefinition },
 }).reportOrders
+const facetJoinCustomerDefinition = collection("facet-join-customers", {
+  id: objectId("_id"),
+  code: string("customer_code"),
+  displayName: string("display_name"),
+  profile: object("profile_doc", { label: string("full_label") }).optional(),
+})
+const facetJoinBound = mongoshape(nativeDb, {
+  schema: { reportOrders: reportDefinition, shopCustomers: facetJoinCustomerDefinition },
+})
 const wideSortDefinition = collection("wide-sort-orders", {
   id: objectId("_id"),
   field00: number(),
@@ -143,6 +153,273 @@ const paidTotals = reportOrdersBound
     _id: "$customerId",
     total: { $sum: "$amount" },
   })
+const paidReport = paidTotals.facet({
+  leaders: (branch) =>
+    branch.sort({ total: -1, _id: 1 }).limit(1).project({ _id: 0, customerId: "$_id", total: 1 }),
+  summary: (branch) =>
+    branch.group({
+      _id: null,
+      customers: { $count: {} },
+      revenue: { $sum: "$total" },
+    }),
+})
+declare const broadFacetName: string
+// @ts-expect-error A computed broad string cannot define a checked facet alias.
+void paidTotals.facet({ [broadFacetName]: (branch) => branch.limit(1) })
+const savedFacetCallback = (_branch: unknown): never => {
+  throw new Error("type-only facet callback")
+}
+const broadSavedFacetMap = { [broadFacetName]: savedFacetCallback }
+// @ts-expect-error A saved broad string alias map cannot define checked facet rows.
+void paidTotals.facet(broadSavedFacetMap)
+const lookupAliasChoice: "buyers" | "matches" = Math.random() > 0.5 ? "buyers" : "matches"
+const lookupAliasAlternatives = facetJoinBound.reportOrders.aggregate().lookup({
+  from: "shopCustomers",
+  localField: "customerId",
+  foreignField: "code",
+  as: lookupAliasChoice,
+})
+type LookupAliasAlternativeRow = InferQueryRow<typeof lookupAliasAlternatives>
+type LookupAliasAlternativeExpected =
+  | {
+      id: ObjectId
+      customerId: string
+      amount: number
+      status: "open" | "paid"
+      buyers: { id: ObjectId; code: string; displayName: string; profile?: { label: string } }[]
+    }
+  | {
+      id: ObjectId
+      customerId: string
+      amount: number
+      status: "open" | "paid"
+      matches: { id: ObjectId; code: string; displayName: string; profile?: { label: string } }[]
+    }
+const lookupAliasAlternativesExact: Equal<
+  LookupAliasAlternativeRow,
+  LookupAliasAlternativeExpected
+> = true
+void lookupAliasAlternativesExact
+const facetLookupAliasAlternatives = facetJoinBound.reportOrders.aggregate().facet({
+  detail: (branch) =>
+    branch.lookup({
+      from: "shopCustomers",
+      localField: "customerId",
+      foreignField: "code",
+      as: lookupAliasChoice,
+    }),
+})
+type FacetLookupAliasAlternativeRow = InferQueryRow<typeof facetLookupAliasAlternatives>
+const facetLookupAliasAlternativesExact: Equal<
+  FacetLookupAliasAlternativeRow,
+  { detail: LookupAliasAlternativeExpected[] }
+> = true
+void facetLookupAliasAlternativesExact
+const paidReportRows = paidReport.toArray()
+const paidReportRowsExact: Equal<
+  Awaited<typeof paidReportRows>,
+  {
+    leaders: { customerId: string; total: number }[]
+    summary: { _id: null; customers: number; revenue: number }[]
+  }[]
+> = true
+void paidReportRowsExact
+type PaidReportQueryRow = InferQueryRow<typeof paidReport>
+const paidReportQueryRowExact: Equal<
+  PaidReportQueryRow,
+  {
+    leaders: { customerId: string; total: number }[]
+    summary: { _id: null; customers: number; revenue: number }[]
+  }
+> = true
+void paidReportQueryRowExact
+const composedFacet = facetJoinBound.reportOrders
+  .aggregate()
+  .group({ _id: "$customerId", total: { $sum: "$amount" } })
+  .facet({
+    leaders: (branch) =>
+      branch
+        .sort({ total: -1, _id: 1 })
+        .limit(1)
+        .lookup({ from: "shopCustomers", localField: "_id", foreignField: "code", as: "matches" })
+        .unwind("$matches"),
+    summary: (branch) =>
+      branch.group({ _id: null, customers: { $count: {} }, revenue: { $sum: "$total" } }),
+  })
+const joinedArrayFacet = facetJoinBound.reportOrders.aggregate().facet({
+  leaders: (branch) =>
+    branch
+      .group({ _id: "$customerId", total: { $sum: "$amount" } })
+      .lookup({ from: "shopCustomers", localField: "_id", foreignField: "code", as: "matches" }),
+})
+type JoinedArrayFacetRow = InferQueryRow<typeof joinedArrayFacet>
+const joinedArrayFacetExact: Equal<
+  JoinedArrayFacetRow,
+  {
+    leaders: {
+      _id: string
+      total: number
+      matches: { id: ObjectId; code: string; displayName: string; profile?: { label: string } }[]
+    }[]
+  }
+> = true
+void joinedArrayFacetExact
+type ComposedFacetQueryRow = InferQueryRow<typeof composedFacet>
+type ExpectedComposedFacetQueryRow = {
+  leaders: {
+    _id: string
+    total: number
+    matches: { id: ObjectId; code: string; displayName: string; profile?: { label: string } }
+  }[]
+  summary: { _id: null; customers: number; revenue: number }[]
+}
+const composedFacetRowExact: Equal<ComposedFacetQueryRow, ExpectedComposedFacetQueryRow> = true
+void composedFacetRowExact
+const preservingComposedFacet = facetJoinBound.reportOrders.aggregate().facet({
+  leaders: (branch) =>
+    branch
+      .group({ _id: "$customerId", total: { $sum: "$amount" } })
+      .lookup({ from: "shopCustomers", localField: "_id", foreignField: "code", as: "matches" })
+      .unwind("$matches", { preserveNullAndEmptyArrays: true }),
+})
+type PreservingComposedFacetRow = InferQueryRow<typeof preservingComposedFacet>
+const preservingComposedFacetExact: Equal<
+  PreservingComposedFacetRow,
+  {
+    leaders: {
+      _id: string
+      total: number
+      matches?: { id: ObjectId; code: string; displayName: string; profile?: { label: string } }
+    }[]
+  }
+> = true
+void preservingComposedFacetExact
+void facetJoinBound.reportOrders.aggregate().facet({
+  rows: (branch) =>
+    branch
+      .group({ _id: "$customerId", total: { $sum: "$amount" } })
+      .lookup({ from: "shopCustomers", localField: "_id", foreignField: "code", as: "matches" })
+      // @ts-expect-error A facet lookup cannot leave its originating database binding.
+      .lookup({
+        from: "outsideBinding",
+        localField: "_id",
+        foreignField: "code",
+        as: "otherMatches",
+      }),
+})
+void facetJoinBound.reportOrders.aggregate().facet({
+  rows: (branch) =>
+    branch
+      .group({ _id: "$customerId", total: { $sum: "$amount" } })
+      .lookup({ from: "shopCustomers", localField: "_id", foreignField: "code", as: "matches" })
+      .unwind("$matches")
+      // @ts-expect-error Unwinding a joined row does not widen its originating binding.
+      .lookup({
+        from: "outsideBinding",
+        localField: "_id",
+        foreignField: "code",
+        as: "otherMatches",
+      }),
+})
+const mappedFacetRows = reportOrdersBound.aggregate().facet({
+  rows: (branch) => branch.project({ id: 0, customerId: 1, amount: 1 }),
+})
+const mappedFacetRowsExact: Equal<
+  InferQueryRow<typeof mappedFacetRows>,
+  { rows: { customerId: string; amount: number }[] }
+> = true
+void mappedFacetRowsExact
+const conditionalFacet = paidTotals.facet({
+  rows: (branch) =>
+    Math.random() > 0.5
+      ? branch.project({ _id: 0, customerId: "$_id" })
+      : branch.project({ _id: 0, total: 1 }),
+})
+const conditionalFacetExact: Equal<
+  InferQueryRow<typeof conditionalFacet>,
+  { rows: ({ customerId: string } | { total: number })[] }
+> = true
+void conditionalFacetExact
+// @ts-expect-error Facet callbacks must return a staged branch, not the identity branch.
+void paidTotals.facet({ rows: (branch) => branch })
+// @ts-expect-error An executable parent query is not a staged descendant of the facet callback.
+void paidTotals.facet({ rows: () => paidTotals })
+// @ts-expect-error Facet callbacks must return a synchronous staged branch.
+void paidTotals.facet({ rows: (branch) => Promise.resolve(branch.limit(1)) })
+// @ts-expect-error Facet callbacks must return a staged branch, not a scalar.
+void paidTotals.facet({ rows: () => 1 })
+// @ts-expect-error Every possible facet callback result must be a staged branch.
+void paidTotals.facet({ rows: (branch) => (Math.random() > 0.5 ? branch.limit(1) : 1) })
+declare const broadFacetMap: Record<string, (...args: never[]) => unknown>
+// @ts-expect-error A broad alias map cannot prove nonempty literal facet aliases and branch rows.
+void paidTotals.facet(broadFacetMap)
+const projectedFacet = paidReport.project({ leaders: 1 })
+const projectedFacetExact: Equal<
+  InferQueryRow<typeof projectedFacet>,
+  { leaders: { customerId: string; total: number }[] }
+> = true
+void projectedFacetExact
+// @ts-expect-error facet callbacks cannot consume their branch.
+void paidTotals.facet({ leaders: (branch) => branch.toArray() })
+void paidTotals.facet({
+  leaders: (branch) => {
+    // @ts-expect-error facet callback branches cannot nest another facet.
+    return branch.facet({ nested: (nested) => nested.limit(1) })
+  },
+})
+const combinedContracts = reportOrdersBound.aggregate().group({
+  _id: { customer: "$customerId", state: "$status" },
+  low: { $min: "$amount" },
+  high: { $max: "$amount" },
+  mean: { $avg: "$amount" },
+  total: { $sum: "$amount" },
+  orders: { $count: {} },
+})
+type ExpectedCombinedContractRow = {
+  _id: { customer: string; state: "open" | "paid" }
+  low: number
+  high: number
+  mean: number
+  total: number
+  orders: number
+}
+const combinedContractRowExact: Equal<
+  InferQueryRow<typeof combinedContracts>,
+  ExpectedCombinedContractRow
+> = true
+const combinedRegroup = combinedContracts
+  .project({ _id: 0, state: "$_id.state", total: 1, orders: 1 })
+  .match({ state: "paid" })
+  .group({ _id: "$state", total: { $sum: "$total" }, orders: { $sum: "$orders" } })
+const combinedRegroupRowExact: Equal<
+  InferQueryRow<typeof combinedRegroup>,
+  { _id: "open" | "paid"; total: number; orders: number }
+> = true
+void combinedContractRowExact
+void combinedRegroupRowExact
+const savedPaidStages = <T>(pipeline: T) => pipeline
+const factoryPaidTotals = () =>
+  reportOrdersBound
+    .aggregate()
+    .match({ status: "paid" })
+    .group({
+      _id: "$customerId",
+      total: { $sum: "$amount" },
+      count: { $count: {} },
+    })
+const factoryPaidRows = savedPaidStages(factoryPaidTotals())
+  .sort({ total: -1 })
+  .skip(1)
+  .limit(10)
+  .project({ _id: 0, customerId: "$_id", total: 1, count: 1 })
+  .toArray()
+const factoryPaidRowsExact: Equal<
+  Awaited<typeof factoryPaidRows>,
+  { customerId: string; total: number; count: number }[]
+> = true
+void factoryPaidRowsExact
+// @ts-expect-error a grouped pipeline cannot refer to a field removed by grouping.
+void reportOrdersBound.aggregate().group({ _id: "$customerId" }).match({ amount: 1 })
 const qualifyingPaidTotals = paidTotals.match({ total: { $gte: 100 } })
 const rankedPaidTotals = paidTotals
   .sort({ total: -1, _id: 1 })
@@ -274,6 +551,7 @@ const partialUpdateShape = collection("partial-update-shape", {
   optionalBox: object({ label: string() }).optional(),
   shipping: object({
     postalCode: string(),
+    labels: array("label_list", string()),
     details: object({ label: string() }).optional(),
   })
     .nullable()
@@ -285,7 +563,7 @@ const partialUpdateShape = collection("partial-update-shape", {
   })
     .nullable()
     .optional(),
-  tags: array(string()),
+  tags: array(oneOf(["sale", "paid"])),
   addresses: array(object({ postalCode: string("postal_code") })),
   nullableNote: string().nullable(),
 })
@@ -414,6 +692,58 @@ void partialUpdateBound.updateMany(
     $inc: { amount: 2 },
   },
 )
+void partialUpdateBound.updateOne({ amount: 1 }, { $push: { tags: "sale" } })
+const conditionalPushUpdate: { $push: { tags: "sale" } } | { $set: { amount: 2 } } =
+  Math.random() > 0.5 ? { $push: { tags: "sale" } } : { $set: { amount: 2 } }
+void partialUpdateBound.updateOne({ amount: 1 }, conditionalPushUpdate)
+void partialUpdateBound.updateOne(
+  { shipping: { $hasValue: true } },
+  { $push: { "shipping.labels": "fragile" } },
+)
+void partialUpdateBound.updateOne({ amount: 1 }, { $addToSet: { tags: "sale" } })
+const conditionalAddToSetUpdate: { $addToSet: { tags: "sale" } } | { $set: { amount: 2 } } =
+  Math.random() > 0.5 ? { $addToSet: { tags: "sale" } } : { $set: { amount: 2 } }
+void partialUpdateBound.updateMany({ amount: 1 }, conditionalAddToSetUpdate)
+void partialUpdateBound.updateOne(
+  { shipping: { $hasValue: true } },
+  { $addToSet: { "shipping.labels": "fragile" } },
+)
+// @ts-expect-error Add-to-set values must match the array element type.
+void partialUpdateBound.updateOne({ amount: 1 }, { $addToSet: { tags: 1 } })
+// @ts-expect-error Add-to-set values must preserve array element choices.
+void partialUpdateBound.updateOne({ amount: 1 }, { $addToSet: { tags: "other" } })
+// @ts-expect-error Array fields cannot be add-to-set scalar targets.
+void partialUpdateBound.updateOne({ amount: 1 }, { $addToSet: { amount: 1 } })
+void partialUpdateBound.updateOne(
+  { amount: 1 },
+  // @ts-expect-error A path cannot be pushed and add-to-set in one update.
+  { $push: { tags: "sale" }, $addToSet: { tags: "sale" } },
+)
+void partialUpdateBound.updateOne(
+  { amount: 1 },
+  // @ts-expect-error A path cannot be set and add-to-set in one update.
+  { $set: { tags: ["sale"] }, $addToSet: { tags: "sale" } },
+)
+void partialUpdateBound.updateOne(
+  { shipping: { $hasValue: true } },
+  // @ts-expect-error A parent and its child cannot be updated together.
+  { $set: { shipping: { postalCode: "x", labels: [] } }, $addToSet: { "shipping.labels": "x" } },
+)
+// @ts-expect-error Dotted add-to-set targets require an unconditional parent guard.
+void partialUpdateBound.updateOne({ amount: 1 }, { $addToSet: { "shipping.labels": "x" } })
+// @ts-expect-error Push values must match the array element type.
+void partialUpdateBound.updateOne({ amount: 1 }, { $push: { tags: 1 } })
+// @ts-expect-error Push values must preserve array element choices.
+void partialUpdateBound.updateOne({ amount: 1 }, { $push: { tags: "other" } })
+// @ts-expect-error Array fields cannot be pushed as a scalar target.
+void partialUpdateBound.updateOne({ amount: 1 }, { $push: { amount: 1 } })
+void partialUpdateBound.updateOne(
+  { amount: 1 },
+  // @ts-expect-error A path cannot be pushed and set in the same update.
+  { $push: { tags: "sale" }, $set: { tags: ["sale"] } },
+)
+// @ts-expect-error Dotted push targets require an unconditional parent guard.
+void partialUpdateBound.updateOne({ amount: 1 }, { $push: { "shipping.labels": "fragile" } })
 void partialUpdateBound.updateOne(
   { amount: 1 },
   { $unset: { "box.optionalLabel": 1 }, $inc: { "box.count": 1 } },
@@ -1068,6 +1398,8 @@ elementFilterBound
     // @ts-expect-error A projected-row union is rejected if one alternative omits the array.
     destinations: { $elemMatch: { country: "GR" } },
   })
+// @ts-expect-error One projected-row alternative does not contain this array.
+void elementFilterBound.aggregate().project(projectedElementUnion).unwind("$destinations")
 const unchangedElementRows = elementFilterBound.find({
   addresses: { $elemMatch: { country: "GR", postalCode: "10558" } },
 })
@@ -1084,6 +1416,169 @@ const unchangedElementRowExact: Equal<
   Awaited<ReturnType<typeof unchangedElementRows.toArray>>[number],
   ExpectedElementReadRow
 > = true
+const unwoundTags = membershipFilterBound.aggregate().unwind("$tags")
+const unwoundTagRowExact: Equal<
+  Awaited<ReturnType<typeof unwoundTags.toArray>>[number],
+  { id: ObjectId; tags: "sale" | "vip" | null }
+> = true
+const unwoundTagHelperRowExact: Equal<
+  InferQueryRow<typeof unwoundTags>,
+  { id: ObjectId; tags: "sale" | "vip" | null }
+> = true
+const unwoundProjectionAlternatives =
+  Math.random() > 0.5 ? ({ id: 1, tags: 1 } as const) : ({ other: "$id", tags: 1 } as const)
+const unwoundRowAlternativesResult = membershipFilterBound
+  .aggregate()
+  .project(unwoundProjectionAlternatives)
+  .unwind("$tags")
+const unwoundRowAlternativesExact: Equal<
+  InferQueryRow<typeof unwoundRowAlternativesResult>,
+  | { id: ObjectId; tags: "sale" | "vip" | null }
+  | { id: ObjectId; other: ObjectId; tags: "sale" | "vip" | null }
+> = true
+const unwoundAlternativesExpected: InferQueryRow<typeof unwoundRowAlternativesResult> =
+  null as unknown as
+    | { id: ObjectId; tags: "sale" | "vip" | null }
+    | { id: ObjectId; other: ObjectId; tags: "sale" | "vip" | null }
+void unwoundAlternativesExpected
+void unwoundRowAlternativesExact
+void unwoundTagRowExact
+void unwoundTagHelperRowExact
+const preservedTags = membershipFilterBound.aggregate().unwind("$tags", {
+  preserveNullAndEmptyArrays: true,
+})
+type ExpectedPreservedTagRow = { id: ObjectId; tags?: "sale" | "vip" | null }
+const preservedTagRowExact: Equal<
+  InferQueryRow<typeof preservedTags>,
+  ExpectedPreservedTagRow
+> = true
+const defaultTagsWithFalse = membershipFilterBound
+  .aggregate()
+  .unwind("$tags", { preserveNullAndEmptyArrays: false })
+type ExpectedDefaultTagRow = { id: ObjectId; tags: "sale" | "vip" | null }
+const defaultTagRowExact: Equal<
+  InferQueryRow<typeof defaultTagsWithFalse>,
+  ExpectedDefaultTagRow
+> = true
+declare const preserveAtRuntime: boolean
+const maybePreservedTags = membershipFilterBound
+  .aggregate()
+  .unwind("$tags", { preserveNullAndEmptyArrays: preserveAtRuntime })
+const maybePreservedTagRowExact: Equal<
+  InferQueryRow<typeof maybePreservedTags>,
+  ExpectedPreservedTagRow
+> = true
+// @ts-expect-error Preservation must be a boolean.
+void membershipFilterBound.aggregate().unwind("$tags", { preserveNullAndEmptyArrays: "yes" })
+// @ts-expect-error Explicit undefined is not a valid preservation flag.
+void membershipFilterBound.aggregate().unwind("$tags", { preserveNullAndEmptyArrays: undefined })
+const invalidUnwindOptions = membershipFilterBound
+  .aggregate()
+  // @ts-expect-error Unwind options reject extra keys.
+  .unwind("$tags", { preserveNullAndEmptyArrays: true, extra: true })
+declare const invalidUnwindOptionAlternative:
+  | { readonly preserveNullAndEmptyArrays: true }
+  | { readonly preserveNullAndEmptyArrays: false; readonly extra: true }
+// @ts-expect-error Every alternative in a saved options union must be exact.
+void membershipFilterBound.aggregate().unwind("$tags", invalidUnwindOptionAlternative)
+void preservedTagRowExact
+void defaultTagRowExact
+void maybePreservedTagRowExact
+void invalidUnwindOptions
+void preservedTags.match({ tags: null })
+void preservedTags.project({ id: 1, tags: 1 })
+void preservedTags.group({ _id: "$tags", count: { $count: {} } })
+const independentUnwindBound = mongoshape(nativeDb, {
+  schema: {
+    orders: collection("independent-unwind-orders", {
+      id: objectId("_id"),
+      required: array(string()),
+      nullableContainer: array(string()).nullable(),
+      nullableElement: array(string().nullable()),
+    }),
+  },
+}).orders
+const independentlyPreserved = independentUnwindBound
+  .aggregate()
+  .unwind("$required", { preserveNullAndEmptyArrays: true })
+type ExpectedRequiredPreservedRow = {
+  id: ObjectId
+  required?: string
+  nullableContainer: string[] | null
+  nullableElement: (string | null)[]
+}
+const requiredPreservedExact: Equal<
+  InferQueryRow<typeof independentlyPreserved>,
+  ExpectedRequiredPreservedRow
+> = true
+const independentlyPreservedNullable = independentUnwindBound
+  .aggregate()
+  .unwind("$nullableContainer", { preserveNullAndEmptyArrays: true })
+type ExpectedNullableContainerRow = {
+  id: ObjectId
+  required: string[]
+  nullableContainer?: string | null
+  nullableElement: (string | null)[]
+}
+const nullableContainerPreservedExact: Equal<
+  InferQueryRow<typeof independentlyPreservedNullable>,
+  ExpectedNullableContainerRow
+> = true
+const independentlyPreservedElement = independentUnwindBound
+  .aggregate()
+  .unwind("$nullableElement", { preserveNullAndEmptyArrays: true })
+type ExpectedNullableElementRow = {
+  id: ObjectId
+  required: string[]
+  nullableContainer: string[] | null
+  nullableElement?: string | null
+}
+const nullableElementPreservedExact: Equal<
+  InferQueryRow<typeof independentlyPreservedElement>,
+  ExpectedNullableElementRow
+> = true
+void requiredPreservedExact
+void nullableContainerPreservedExact
+void nullableElementPreservedExact
+const nestedArrayDefinition = collection("nested-array-orders", {
+  id: objectId("_id"),
+  groups: array(array(string())),
+})
+const nestedArrayBound = mongoshape(nativeDb, {
+  schema: { orders: nestedArrayDefinition },
+}).orders
+// @ts-expect-error Unwind does not flatten arrays of arrays.
+void nestedArrayBound.aggregate().unwind("$groups")
+const unwindChoiceDefinition = collection("unwind-choice-orders", {
+  id: objectId("_id"),
+  tags: array(string()),
+  aliases: array(oneOf(["primary", "secondary"])),
+})
+const unwindChoiceBound = mongoshape(nativeDb, {
+  schema: { orders: unwindChoiceDefinition },
+}).orders
+declare const chosenArrayPath: "$tags" | "$aliases"
+const chosenArrayRows = unwindChoiceBound.aggregate().unwind(chosenArrayPath).toArray()
+type ExpectedChosenArrayRow =
+  | { id: ObjectId; tags: string; aliases: ("primary" | "secondary")[] }
+  | { id: ObjectId; tags: string[]; aliases: "primary" | "secondary" }
+const chosenArrayRowExact: Equal<Awaited<typeof chosenArrayRows>[number], ExpectedChosenArrayRow> =
+  true
+void chosenArrayRowExact
+void unwoundTags.group({ _id: "$tags", count: { $count: {} } })
+// @ts-expect-error Unwind replaces the array with its element and removes array operators.
+void unwoundTags.match({ tags: { $contains: "sale" } })
+void membershipFilterBound.aggregate().match({ tags: { $contains: "sale" } })
+void elementFilterBound.aggregate().unwind("$addresses").match({ "addresses.postalCode": "10558" })
+// @ts-expect-error Dotted operands are not top-level arrays.
+void elementFilterBound.aggregate().unwind("$addresses.postalCode")
+// @ts-expect-error Unwind accepts a top-level array reference only.
+void membershipFilterBound.aggregate().unwind("$tags.0")
+// @ts-expect-error Unwind rejects an already scalar field.
+void membershipFilterBound.aggregate().unwind("$id")
+const broadUnwindReference: string = "$tags"
+// @ts-expect-error Broad references cannot prove a legal array field.
+void membershipFilterBound.aggregate().unwind(broadUnwindReference)
 void unchangedElementRowExact
 const alternativeWithoutAddresses =
   Math.random() > 0.5
@@ -2326,6 +2821,52 @@ const keysTotal = (await summedKeys.toArray())[0]!.total
 const keysExact: Equal<typeof keysTotal, number | Decimal128> = true
 // @ts-expect-error Decimal128 has no toFixed.
 keysTotal.toFixed(2)
+const componentKey = reportOrdersBound.aggregate().group({
+  _id: { customer: "$customerId", state: "$status" },
+  total: { $sum: "$amount" },
+})
+const paidComponentKey = componentKey.match({ "_id.state": "paid" }).sort({ "_id.customer": 1 })
+const componentProjection = paidComponentKey.project({
+  _id: 0,
+  customerId: "$_id.customer",
+  total: 1,
+})
+const componentRegroup = componentKey.group({ _id: "$_id.state", total: { $sum: "$total" } })
+const copiedComponentKey = componentKey
+  .project({ _id: 0, key: "$_id" })
+  .match({ "key.state": "paid" })
+const copiedComponentRows = await copiedComponentKey.toArray()
+const copiedComponentRow = copiedComponentRows[0]!
+const copiedComponentKeyExact: Equal<
+  typeof copiedComponentRow.key,
+  { customer: string; state: "open" | "paid" }
+> = true
+const componentKeyRows = await componentKey.toArray()
+const componentKeyRowsExact: Equal<
+  typeof componentKeyRows,
+  { _id: { customer: string; state: "open" | "paid" }; total: number }[]
+> = true
+const componentProjectionRows = await componentProjection.toArray()
+const componentProjectionRowsExact: Equal<
+  typeof componentProjectionRows,
+  { customerId: string; total: number }[]
+> = true
+void [
+  componentKeyRowsExact,
+  componentProjectionRowsExact,
+  copiedComponentKeyExact,
+  componentRegroup,
+]
+// @ts-expect-error A whole embedded key cannot be sorted.
+componentKey.sort({ _id: 1 })
+// @ts-expect-error Key component names are literal and complete.
+componentKey.match({ "_id.customer_id": "c1" })
+// @ts-expect-error The source field is not carried through grouping.
+componentKey.match({ customerId: "c1" })
+// @ts-expect-error Component choices stay constrained after grouping.
+componentKey.match({ "_id.state": "pending" })
+// @ts-expect-error Missing component names are rejected.
+componentKey.match({ "_id.unknown": "x" })
 const mixedSource = conditionalSums
   .aggregate()
   .project({ id: 0, v: choosePrice ? "$maybePrice" : "$amount" })
@@ -2432,6 +2973,106 @@ const copiedAmountsExact: Equal<
   { _id: null; total: number | Decimal128; price: Decimal128; rows: number }[]
 > = true
 void [mixedKeyExact, copiedAmountsExact]
+const extremaDefinition = collection("extrema-orders", {
+  id: objectId("_id"),
+  amount: number(),
+  decimalAmount: decimal128(),
+  optionalDecimalAmount: decimal128().optional(),
+  placedAt: date(),
+  tags: array(string()),
+  maybeAmount: number().nullable().optional(),
+  detail: object({ value: number() }).nullable().optional(),
+})
+const extremaOrders = mongoshape(nativeDb, {
+  schema: { extremaOrders: extremaDefinition },
+}).extremaOrders
+const extremaRows = extremaOrders
+  .aggregate()
+  .group({
+    _id: null,
+    low: { $min: "$amount" },
+    high: { $max: "$amount" },
+    latest: { $max: "$placedAt" },
+    lowDecimal: { $min: "$decimalAmount" },
+    maybe: { $min: "$maybeAmount" },
+    nested: { $max: "$detail.value" },
+  })
+  .toArray()
+declare const extremaRow: Awaited<typeof extremaRows>[number]
+const extremaFieldProbes: [number, number, Date, Decimal128, number | null, number | null] = [
+  extremaRow.low,
+  extremaRow.high,
+  extremaRow.latest,
+  extremaRow.lowDecimal,
+  extremaRow.maybe,
+  extremaRow.nested,
+]
+void extremaFieldProbes
+void extremaRows
+const averageReport = extremaOrders.aggregate().group({
+  _id: null,
+  mean: { $avg: "$amount" },
+  decimalMean: { $avg: "$decimalAmount" },
+  optionalDecimalMean: { $avg: "$optionalDecimalAmount" },
+  maybeDecimalMean: { $avg: "$maybeAmount" },
+  chosenMean: { $avg: choosePrice ? "$amount" : "$decimalAmount" },
+  rows: { $count: {} },
+})
+type AverageReportRow = InferQueryRow<typeof averageReport>
+const averageReportExact: Equal<
+  AverageReportRow,
+  {
+    _id: null
+    mean: number
+    decimalMean: Decimal128
+    optionalDecimalMean: Decimal128 | null
+    maybeDecimalMean: number | null
+    chosenMean: number | Decimal128
+    rows: number
+  }
+> = true
+void averageReportExact
+// @ts-expect-error Dates are not average operands.
+extremaOrders.aggregate().group({ _id: null, mean: { $avg: "$placedAt" } })
+// @ts-expect-error Average accumulator operands must be numeric references.
+extremaOrders.aggregate().group({ _id: null, mean: { $avg: "$tags" } })
+// @ts-expect-error Average accumulator expressions cannot mix operators.
+extremaOrders.aggregate().group({ _id: null, mean: { $avg: "$amount", $sum: "$amount" } })
+declare const malformedAverageChoice: { $avg: "$amount" } | { $avg: "$amount"; extra: true }
+// @ts-expect-error Every possible average accumulator alternative must be exact.
+extremaOrders.aggregate().group({ _id: null, mean: malformedAverageChoice })
+// @ts-expect-error Average rejects unrecognized accumulator operators.
+extremaOrders.aggregate().group({ _id: null, mean: { $average: "$amount" } })
+const extremaFiltered = extremaOrders
+  .aggregate()
+  .group({ _id: null, low: { $min: "$amount" } })
+  .match({ low: { $gte: 0 } })
+const extremaProjected = extremaFiltered.project({ low: 1 })
+const extremaRegrouped = extremaProjected.group({ _id: null, high: { $max: "$low" } })
+void extremaRegrouped
+declare const extremaChoice: "$amount" | "$decimalAmount"
+const extremaAlternative = extremaOrders
+  .aggregate()
+  .group({ _id: null, high: { $max: extremaChoice } })
+declare const extremaAlternativeRow: Awaited<ReturnType<typeof extremaAlternative.toArray>>[number]
+const extremaAlternativeValue: number | Decimal128 = extremaAlternativeRow.high
+void extremaAlternativeValue
+declare const invalidExtremaChoice: "$amount" | "$status"
+// @ts-expect-error Every possible extrema reference must have a supported scalar kind.
+extremaOrders.aggregate().group({ _id: null, high: { $max: invalidExtremaChoice } })
+declare const broadExtremaReference: string
+// @ts-expect-error Extrema reject broad string references.
+extremaOrders.aggregate().group({ _id: null, high: { $max: broadExtremaReference } })
+// @ts-expect-error Extrema reject string paths.
+extremaOrders.aggregate().group({ _id: null, low: { $min: "$id" } })
+// @ts-expect-error Extrema reject array paths.
+extremaOrders.aggregate().group({ _id: null, low: { $max: "$tags" } })
+// @ts-expect-error Date is not an average operand.
+extremaOrders.aggregate().group({ _id: null, latest: { $avg: "$placedAt" } })
+// @ts-expect-error Accumulators must have exactly one operator.
+extremaOrders.aggregate().group({ _id: null, low: { $min: "$amount", extra: 1 } })
+// @ts-expect-error An extrema accumulator cannot define both operators.
+extremaOrders.aggregate().group({ _id: null, low: { $min: "$amount", $max: "$amount" } })
 declare const extraSumKey: { $sum: "$amount" } | { $sum: "$amount"; extra: 1 }
 // @ts-expect-error An accumulator expression must have exactly one operator.
 conditionalSums.aggregate().group({ _id: null, total: extraSumKey })

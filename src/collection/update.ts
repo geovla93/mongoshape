@@ -70,8 +70,25 @@ type UpdateDescendantPaths<
         : never)
 }[keyof S & string]
 type NonEmpty<T> = AtLeastOne<T>
+type UpdatePushPath<S extends FieldShape> = {
+  [P in UpdateSetPath<S>]: FieldAtPath<S, P> extends {
+    readonly kind: "array"
+    readonly element?: infer E
+    readonly isOptional: false
+    readonly isNullable: false
+  }
+    ? E extends { readonly kind: "object" | "array" }
+      ? never
+      : P
+    : never
+}[UpdateSetPath<S>]
+type UpdatePushValue<F> = F extends { readonly kind: "array"; readonly element?: infer E }
+  ? E extends FieldShape[string]
+    ? FieldValueOf<E> | (E extends { readonly isNullable: true } ? null : never)
+    : never
+  : never
 
-export type UpdateArgument<S extends FieldShape> = NonEmpty<{
+export type UpdateContext<S extends FieldShape> = {
   readonly $set?: NonEmpty<{
     readonly [P in UpdateSetPath<S>]: UpdateValue<FieldAtPath<S, P>>
   }>
@@ -79,7 +96,14 @@ export type UpdateArgument<S extends FieldShape> = NonEmpty<{
   readonly $inc?: NonEmpty<{
     readonly [P in UpdateDescendantPaths<S, "inc">]: FieldValueOf<FieldAtPath<S, P>>
   }>
-}>
+  readonly $push?: NonEmpty<{
+    readonly [P in UpdatePushPath<S>]: UpdatePushValue<FieldAtPath<S, P>>
+  }>
+  readonly $addToSet?: NonEmpty<{
+    readonly [P in UpdatePushPath<S>]: UpdatePushValue<FieldAtPath<S, P>>
+  }>
+}
+export type UpdateArgument<S extends FieldShape> = NonEmpty<UpdateContext<S>>
 
 export type UpdateResult = { matchedCount: number; modifiedCount: number }
 
@@ -114,11 +138,17 @@ function mapUpdate(
     Record<string, unknown>
   >
   for (const [operator, values] of Object.entries(entries)) {
-    if (operator !== "$set" && operator !== "$unset" && operator !== "$inc")
+    if (
+      operator !== "$set" &&
+      operator !== "$unset" &&
+      operator !== "$inc" &&
+      operator !== "$push" &&
+      operator !== "$addToSet"
+    )
       inputError(
         `update.${operator}`,
         "unsupportedOperator",
-        "$set, $unset or $inc",
+        "$set, $unset, $inc, $push or $addToSet",
         "string",
         undefined,
         operation,
@@ -189,6 +219,32 @@ function mapUpdate(
             operation,
           )
         mappedValues[resolved.storedPath] = value
+        continue
+      }
+      if (operator === "$push" || operator === "$addToSet") {
+        if (
+          field.kind !== "array" ||
+          field.isNullable ||
+          field.isOptional ||
+          !field.element ||
+          field.element.kind === "object" ||
+          field.element.kind === "array"
+        )
+          inputError(
+            path,
+            "unsupportedPush",
+            "required non-nullable array of scalars",
+            actualKind(value),
+            fieldStoredPath,
+            operation,
+          )
+        mappedValues[resolved.storedPath] = prepareUpdateFieldValue(
+          field.element!,
+          value,
+          path,
+          resolved.storedPath,
+          operation,
+        )
         continue
       }
       mappedValues[resolved.storedPath] = prepareUpdateFieldValue(
