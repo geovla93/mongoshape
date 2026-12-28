@@ -49,6 +49,15 @@ const reportDefinition = collection("paid-order-reports", {
 const reportOrdersBound = mongoshape(nativeDb, {
   schema: { reportOrders: reportDefinition },
 }).reportOrders
+const facetJoinCustomerDefinition = collection("facet-join-customers", {
+  id: objectId("_id"),
+  code: string("customer_code"),
+  displayName: string("display_name"),
+  profile: object("profile_doc", { label: string("full_label") }).optional(),
+})
+const facetJoinBound = mongoshape(nativeDb, {
+  schema: { reportOrders: reportDefinition, shopCustomers: facetJoinCustomerDefinition },
+})
 const wideSortDefinition = collection("wide-sort-orders", {
   id: objectId("_id"),
   field00: number(),
@@ -172,6 +181,94 @@ const paidReportQueryRowExact: Equal<
   }
 > = true
 void paidReportQueryRowExact
+const composedFacet = facetJoinBound.reportOrders
+  .aggregate()
+  .group({ _id: "$customerId", total: { $sum: "$amount" } })
+  .facet({
+    leaders: (branch) =>
+      branch
+        .sort({ total: -1, _id: 1 })
+        .limit(1)
+        .lookup({ from: "shopCustomers", localField: "_id", foreignField: "code", as: "matches" })
+        .unwind("$matches"),
+    summary: (branch) =>
+      branch.group({ _id: null, customers: { $count: {} }, revenue: { $sum: "$total" } }),
+  })
+const joinedArrayFacet = facetJoinBound.reportOrders.aggregate().facet({
+  leaders: (branch) =>
+    branch
+      .group({ _id: "$customerId", total: { $sum: "$amount" } })
+      .lookup({ from: "shopCustomers", localField: "_id", foreignField: "code", as: "matches" }),
+})
+type JoinedArrayFacetRow = InferQueryRow<typeof joinedArrayFacet>
+const joinedArrayFacetExact: Equal<
+  JoinedArrayFacetRow,
+  {
+    leaders: {
+      _id: string
+      total: number
+      matches: { id: ObjectId; code: string; displayName: string; profile?: { label: string } }[]
+    }[]
+  }
+> = true
+void joinedArrayFacetExact
+type ComposedFacetQueryRow = InferQueryRow<typeof composedFacet>
+type ExpectedComposedFacetQueryRow = {
+  leaders: {
+    _id: string
+    total: number
+    matches: { id: ObjectId; code: string; displayName: string; profile?: { label: string } }
+  }[]
+  summary: { _id: null; customers: number; revenue: number }[]
+}
+const composedFacetRowExact: Equal<ComposedFacetQueryRow, ExpectedComposedFacetQueryRow> = true
+void composedFacetRowExact
+const preservingComposedFacet = facetJoinBound.reportOrders.aggregate().facet({
+  leaders: (branch) =>
+    branch
+      .group({ _id: "$customerId", total: { $sum: "$amount" } })
+      .lookup({ from: "shopCustomers", localField: "_id", foreignField: "code", as: "matches" })
+      .unwind("$matches", { preserveNullAndEmptyArrays: true }),
+})
+type PreservingComposedFacetRow = InferQueryRow<typeof preservingComposedFacet>
+const preservingComposedFacetExact: Equal<
+  PreservingComposedFacetRow,
+  {
+    leaders: {
+      _id: string
+      total: number
+      matches?: { id: ObjectId; code: string; displayName: string; profile?: { label: string } }
+    }[]
+  }
+> = true
+void preservingComposedFacetExact
+void facetJoinBound.reportOrders.aggregate().facet({
+  rows: (branch) =>
+    branch
+      .group({ _id: "$customerId", total: { $sum: "$amount" } })
+      .lookup({ from: "shopCustomers", localField: "_id", foreignField: "code", as: "matches" })
+      // @ts-expect-error A facet lookup cannot leave its originating database binding.
+      .lookup({
+        from: "outsideBinding",
+        localField: "_id",
+        foreignField: "code",
+        as: "otherMatches",
+      }),
+})
+void facetJoinBound.reportOrders.aggregate().facet({
+  rows: (branch) =>
+    branch
+      .group({ _id: "$customerId", total: { $sum: "$amount" } })
+      .lookup({ from: "shopCustomers", localField: "_id", foreignField: "code", as: "matches" })
+      .unwind("$matches")
+      // @ts-expect-error Unwinding a joined row does not widen its originating binding.
+      .lookup({
+        from: "outsideBinding",
+        localField: "_id",
+        foreignField: "code",
+        as: "otherMatches",
+      }),
+})
 const mappedFacetRows = reportOrdersBound.aggregate().facet({
   rows: (branch) => branch.project({ id: 0, customerId: 1, amount: 1 }),
 })
@@ -199,8 +296,12 @@ const projectedFacetExact: Equal<
 void projectedFacetExact
 // @ts-expect-error facet callbacks cannot consume their branch.
 void paidTotals.facet({ leaders: (branch) => branch.toArray() })
-// @ts-expect-error facet callback branches cannot unwind.
-void paidTotals.facet({ leaders: (branch) => branch.unwind("customerId") })
+void paidTotals.facet({
+  leaders: (branch) => {
+    // @ts-expect-error facet callback branches cannot nest another facet.
+    return branch.facet({ nested: (nested) => nested.limit(1) })
+  },
+})
 const combinedContracts = reportOrdersBound.aggregate().group({
   _id: { customer: "$customerId", state: "$status" },
   low: { $min: "$amount" },
