@@ -1,7 +1,7 @@
 {
   "artifact": {
     "name": "mongoshape.tgz",
-    "sha256": "905376317659335bf93c9ba54f1f4a3f768fbb6fcc16a0b37b9431e109211940"
+    "sha256": "6c5708ce12c7f8c05062639ed6a5215396db4c747338b40e711b1d7a12a638e9"
   },
   "matrixSpec": {
     "compilers": [
@@ -41,7 +41,7 @@
   "scope": [
     "--all"
   ],
-  "startedAt": "2026-12-28T17:19:20.737Z",
+  "startedAt": "2026-12-28T18:30:34.054Z",
   "rows": [
     {
       "suite": "consumer",
@@ -61,8 +61,8 @@
       ],
       "execution": [
         " Test Files  1 passed | 1 skipped (2)",
-        "      Tests  1 passed | 224 skipped (225)",
-        "   Duration  14.30s (tests 99%)"
+        "      Tests  1 passed | 225 skipped (226)",
+        "   Duration  14.42s (tests 99%)"
       ],
       "versions": {
         "node": "26.15.1",
@@ -75,96 +75,6 @@
         "freshDriver": "7.10.1",
         "shopDriverBefore": "7.10.1",
         "shopDriverAfter": "7.10.1",
-        "editor": {
-          "elapsedMs": 1260,
-          "diagnostics": 9,
-          "completionContexts": [
-            "inline",
-            "inlinePipeline",
-            "returnedPipeline",
-            "groupedSort",
-            "grouped",
-            "namedKeyChild",
-            "projected",
-            "renamed",
-            "inferredQueryRow",
-            "copied",
-            "arrayField",
-            "updateOperator",
-            "updateOperatorSecond",
-            "setPath",
-            "unsetPath",
-            "incPath",
-            "pushPath",
-            "addToSetPath",
-            "addToSetValue",
-            "insertChoice",
-            "arrayOperators",
-            "arrayChoice",
-            "elementOperator",
-            "elementField",
-            "elementFieldWithContainers",
-            "elementCondition",
-            "elementChoice",
-            "extremaDatePath",
-            "extremaAmountPath",
-            "unwoundElementField",
-            "pushValue",
-            "deleteOneFilter",
-            "deleteManyFilter",
-            "lookupSchema",
-            "lookupLocal",
-            "lookupForeign",
-            "reshapedLookupSchema",
-            "reshapedLookupLocal",
-            "reshapedLookupForeign",
-            "reshapedLookupRow",
-            "reshapedLookupElement",
-            "reshapedLookupUnwound"
-          ],
-          "manualReview": ".scratch/mongodb-odm/release-37-editor-review.md"
-        }
-      },
-      "nodeLine": "26",
-      "attempts": [
-        {
-          "status": "passed",
-          "at": "2026-12-28T17:19:35.433Z"
-        }
-      ]
-    },
-    {
-      "suite": "consumer",
-      "node": "26.15.1",
-      "typescript": "5.9.3",
-      "module": "nodenext",
-      "driver": "8.0.0",
-      "server": "8.0.40",
-      "replicaSet": "mongoshape-expansion-8040",
-      "status": "passed",
-      "command": [
-        "node",
-        "node_modules/vitest/vitest.mjs",
-        "run",
-        "-t",
-        "runs the compiled paid-order example in both installed applications"
-      ],
-      "execution": [
-        " Test Files  1 passed | 1 skipped (2)",
-        "      Tests  1 passed | 224 skipped (225)",
-        "   Duration  14.17s (tests 99%)"
-      ],
-      "versions": {
-        "node": "26.15.1",
-        "typescript": "5.9.3",
-        "nodeTypes": "26.6.12",
-        "module": "nodenext",
-        "packageVersion": "0.1.0",
-        "peerRange": "^7.6.0 || ^8.0.0",
-        "engineRange": "^22.24.0 || ^24.0.0 || ^26.0.0",
-        "freshDriver": "8.0.0",
-        "shopDriverBefore": "8.0.0",
-        "shopDriverAfter": "8.0.0",
         "editor": {
           "elapsedMs": 1242,
           "diagnostics": 9,
@@ -219,7 +129,97 @@
       "attempts": [
         {
           "status": "passed",
-          "at": "2026-12-28T17:19:49.861Z"
+          "at": "2026-12-28T18:30:48.897Z"
+        }
+      ]
+    },
+    {
+      "suite": "consumer",
+      "node": "26.15.1",
+      "typescript": "5.9.3",
+      "module": "nodenext",
+      "driver": "8.0.0",
+      "server": "8.0.40",
+      "replicaSet": "mongoshape-expansion-8040",
+      "status": "passed",
+      "command": [
+        "node",
+        "node_modules/vitest/vitest.mjs",
+        "run",
+        "-t",
+        "runs the compiled paid-order example in both installed applications"
+      ],
+      "execution": [
+        " Test Files  1 passed | 1 skipped (2)",
+        "      Tests  1 passed | 225 skipped (226)",
+        "   Duration  14.10s (tests 99%)"
+      ],
+      "versions": {
+        "node": "26.15.1",
+        "typescript": "5.9.3",
+        "nodeTypes": "26.6.12",
+        "module": "nodenext",
+        "packageVersion": "0.1.0",
+        "peerRange": "^7.6.0 || ^8.0.0",
+        "engineRange": "^22.24.0 || ^24.0.0 || ^26.0.0",
+        "freshDriver": "8.0.0",
+        "shopDriverBefore": "8.0.0",
+        "shopDriverAfter": "8.0.0",
+        "editor": {
+          "elapsedMs": 1262,
+          "diagnostics": 9,
+          "completionContexts": [
+            "inline",
+            "inlinePipeline",
+            "returnedPipeline",
+            "groupedSort",
+            "grouped",
+            "namedKeyChild",
+            "projected",
+            "renamed",
+            "inferredQueryRow",
+            "copied",
+            "arrayField",
+            "updateOperator",
+            "updateOperatorSecond",
+            "setPath",
+            "unsetPath",
+            "incPath",
+            "pushPath",
+            "addToSetPath",
+            "addToSetValue",
+            "insertChoice",
+            "arrayOperators",
+            "arrayChoice",
+            "elementOperator",
+            "elementField",
+            "elementFieldWithContainers",
+            "elementCondition",
+            "elementChoice",
+            "extremaDatePath",
+            "extremaAmountPath",
+            "unwoundElementField",
+            "pushValue",
+            "deleteOneFilter",
+            "deleteManyFilter",
+            "lookupSchema",
+            "lookupLocal",
+            "lookupForeign",
+            "reshapedLookupSchema",
+            "reshapedLookupLocal",
+            "reshapedLookupForeign",
+            "reshapedLookupRow",
+            "reshapedLookupElement",
+            "reshapedLookupUnwound"
+          ],
+          "manualReview": ".scratch/mongodb-odm/release-37-editor-review.md"
+        }
+      },
+      "nodeLine": "26",
+      "attempts": [
+        {
+          "status": "passed",
+          "at": "2026-12-28T18:31:03.277Z"
         }
       ]
     },
@@ -241,8 +241,8 @@
       ],
       "execution": [
         " Test Files  1 passed | 1 skipped (2)",
-        "      Tests  1 passed | 224 skipped (225)",
-        "   Duration  14.90s (tests 99%)"
+        "      Tests  1 passed | 225 skipped (226)",
+        "   Duration  14.82s (tests 99%)"
       ],
       "versions": {
         "node": "26.15.1",
@@ -256,7 +256,7 @@
         "shopDriverBefore": "7.10.1",
         "shopDriverAfter": "7.10.1",
         "editor": {
-          "elapsedMs": 1368,
+          "elapsedMs": 1262,
           "diagnostics": 9,
           "completionContexts": [
             "inline",
@@ -309,7 +309,7 @@
       "attempts": [
         {
           "status": "passed",
-          "at": "2026-12-28T17:20:05.017Z"
+          "at": "2026-12-28T18:31:18.378Z"
         }
       ]
     },
@@ -331,8 +331,8 @@
       ],
       "execution": [
         " Test Files  1 passed | 1 skipped (2)",
-        "      Tests  1 passed | 224 skipped (225)",
-        "   Duration  14.28s (tests 99%)"
+        "      Tests  1 passed | 225 skipped (226)",
+        "   Duration  14.39s (tests 99%)"
       ],
       "versions": {
         "node": "26.15.1",
@@ -346,7 +346,7 @@
         "shopDriverBefore": "8.0.0",
         "shopDriverAfter": "8.0.0",
         "editor": {
-          "elapsedMs": 1255,
+          "elapsedMs": 1262,
           "diagnostics": 9,
           "completionContexts": [
             "inline",
@@ -399,7 +399,7 @@
       "attempts": [
         {
           "status": "passed",
-          "at": "2026-12-28T17:20:19.550Z"
+          "at": "2026-12-28T18:31:33.055Z"
         }
       ]
     },
@@ -421,8 +421,8 @@
       ],
       "execution": [
         " Test Files  1 passed | 1 skipped (2)",
-        "      Tests  1 passed | 224 skipped (225)",
-        "   Duration  14.45s (tests 99%)"
+        "      Tests  1 passed | 225 skipped (226)",
+        "   Duration  14.38s (tests 99%)"
       ],
       "versions": {
         "node": "26.15.1",
@@ -436,7 +436,7 @@
         "shopDriverBefore": "7.10.1",
         "shopDriverAfter": "7.10.1",
         "editor": {
-          "elapsedMs": 1197,
+          "elapsedMs": 1223,
           "diagnostics": 9,
           "completionContexts": [
             "inline",
@@ -489,7 +489,7 @@
       "attempts": [
         {
           "status": "passed",
-          "at": "2026-12-28T17:20:34.242Z"
+          "at": "2026-12-28T18:31:47.721Z"
         }
       ]
     },
@@ -511,8 +511,8 @@
       ],
       "execution": [
         " Test Files  1 passed | 1 skipped (2)",
-        "      Tests  1 passed | 224 skipped (225)",
-        "   Duration  14.97s (tests 99%)"
+        "      Tests  1 passed | 225 skipped (226)",
+        "   Duration  14.38s (tests 99%)"
       ],
       "versions": {
         "node": "26.15.1",
@@ -526,7 +526,7 @@
         "shopDriverBefore": "8.0.0",
         "shopDriverAfter": "8.0.0",
         "editor": {
-          "elapsedMs": 1232,
+          "elapsedMs": 1212,
           "diagnostics": 9,
           "completionContexts": [
             "inline",
@@ -579,7 +579,7 @@
       "attempts": [
         {
           "status": "passed",
-          "at": "2026-12-28T17:20:49.460Z"
+          "at": "2026-12-28T18:32:02.387Z"
         }
       ]
     },
@@ -601,8 +601,8 @@
       ],
       "execution": [
         " Test Files  1 passed | 1 skipped (2)",
-        "      Tests  1 passed | 224 skipped (225)",
-        "   Duration  14.56s (tests 99%)"
+        "      Tests  1 passed | 225 skipped (226)",
+        "   Duration  14.35s (tests 99%)"
       ],
       "versions": {
         "node": "26.15.1",
@@ -616,7 +616,7 @@
         "shopDriverBefore": "7.10.1",
         "shopDriverAfter": "7.10.1",
         "editor": {
-          "elapsedMs": 1232,
+          "elapsedMs": 1221,
           "diagnostics": 9,
           "completionContexts": [
             "inline",
@@ -669,7 +669,7 @@
       "attempts": [
         {
           "status": "passed",
-          "at": "2026-12-28T17:21:04.269Z"
+          "at": "2026-12-28T18:32:17.027Z"
         }
       ]
     },
@@ -691,8 +691,8 @@
       ],
       "execution": [
         " Test Files  1 passed | 1 skipped (2)",
-        "      Tests  1 passed | 224 skipped (225)",
-        "   Duration  14.67s (tests 99%)"
+        "      Tests  1 passed | 225 skipped (226)",
+        "   Duration  14.16s (tests 99%)"
       ],
       "versions": {
         "node": "26.15.1",
@@ -706,7 +706,7 @@
         "shopDriverBefore": "8.0.0",
         "shopDriverAfter": "8.0.0",
         "editor": {
-          "elapsedMs": 1245,
+          "elapsedMs": 1217,
           "diagnostics": 9,
           "completionContexts": [
             "inline",
@@ -759,7 +759,7 @@
       "attempts": [
         {
           "status": "passed",
-          "at": "2026-12-28T17:21:19.189Z"
+          "at": "2026-12-28T18:32:31.436Z"
         }
       ]
     },
@@ -781,8 +781,8 @@
       ],
       "execution": [
         " Test Files  1 passed | 1 skipped (2)",
-        "      Tests  1 passed | 224 skipped (225)",
-        "   Duration  7.10s (tests 99%, import 1%)"
+        "      Tests  1 passed | 225 skipped (226)",
+        "   Duration  7.00s (tests 99%, import 1%)"
       ],
       "versions": {
         "node": "26.15.1",
@@ -796,7 +796,7 @@
         "shopDriverBefore": "7.10.1",
         "shopDriverAfter": "7.10.1",
         "editor": {
-          "elapsedMs": 537,
+          "elapsedMs": 524,
           "diagnostics": 9,
           "completionContexts": [
             "inline",
@@ -849,7 +849,7 @@
       "attempts": [
         {
           "status": "passed",
-          "at": "2026-12-28T17:21:26.532Z"
+          "at": "2026-12-28T18:32:38.684Z"
         }
       ]
     },
@@ -871,8 +871,8 @@
       ],
       "execution": [
         " Test Files  1 passed | 1 skipped (2)",
-        "      Tests  1 passed | 224 skipped (225)",
-        "   Duration  7.13s (tests 99%, import 1%)"
+        "      Tests  1 passed | 225 skipped (226)",
+        "   Duration  7.06s (tests 99%, import 1%)"
       ],
       "versions": {
         "node": "26.15.1",
@@ -886,7 +886,7 @@
         "shopDriverBefore": "8.0.0",
         "shopDriverAfter": "8.0.0",
         "editor": {
-          "elapsedMs": 530,
+          "elapsedMs": 529,
           "diagnostics": 9,
           "completionContexts": [
             "inline",
@@ -939,7 +939,7 @@
       "attempts": [
         {
           "status": "passed",
-          "at": "2026-12-28T17:21:33.909Z"
+          "at": "2026-12-28T18:32:45.981Z"
         }
       ]
     },
@@ -961,8 +961,8 @@
       ],
       "execution": [
         " Test Files  1 passed | 1 skipped (2)",
-        "      Tests  1 passed | 224 skipped (225)",
-        "   Duration  7.15s (tests 99%, import 1%)"
+        "      Tests  1 passed | 225 skipped (226)",
+        "   Duration  7.08s (tests 99%, import 1%)"
       ],
       "versions": {
         "node": "26.15.1",
@@ -976,7 +976,7 @@
         "shopDriverBefore": "7.10.1",
         "shopDriverAfter": "7.10.1",
         "editor": {
-          "elapsedMs": 538,
+          "elapsedMs": 515,
           "diagnostics": 9,
           "completionContexts": [
             "inline",
@@ -1029,7 +1029,7 @@
       "attempts": [
         {
           "status": "passed",
-          "at": "2026-12-28T17:21:41.318Z"
+          "at": "2026-12-28T18:32:53.302Z"
         }
       ]
     },
@@ -1051,8 +1051,8 @@
       ],
       "execution": [
         " Test Files  1 passed | 1 skipped (2)",
-        "      Tests  1 passed | 224 skipped (225)",
-        "   Duration  7.32s (tests 99%, import 1%)"
+        "      Tests  1 passed | 225 skipped (226)",
+        "   Duration  7.19s (tests 99%, import 1%)"
       ],
       "versions": {
         "node": "26.15.1",
@@ -1066,7 +1066,7 @@
         "shopDriverBefore": "8.0.0",
         "shopDriverAfter": "8.0.0",
         "editor": {
-          "elapsedMs": 537,
+          "elapsedMs": 532,
           "diagnostics": 9,
           "completionContexts": [
             "inline",
@@ -1119,7 +1119,7 @@
       "attempts": [
         {
           "status": "passed",
-          "at": "2026-12-28T17:21:48.880Z"
+          "at": "2026-12-28T18:33:00.732Z"
         }
       ]
     },
@@ -1141,8 +1141,8 @@
       ],
       "execution": [
         " Test Files  1 passed | 1 skipped (2)",
-        "      Tests  1 passed | 224 skipped (225)",
-        "   Duration  5.37s (tests 98%, import 1%)"
+        "      Tests  1 passed | 225 skipped (226)",
+        "   Duration  5.58s (tests 98%, import 1%)"
       ],
       "versions": {
         "node": "26.15.1",
@@ -1156,7 +1156,7 @@
         "shopDriverBefore": "7.10.1",
         "shopDriverAfter": "7.10.1",
         "editor": {
-          "elapsedMs": 339,
+          "elapsedMs": 384,
           "diagnostics": 9,
           "completionContexts": [
             "inline",
@@ -1209,7 +1209,7 @@
       "attempts": [
         {
           "status": "passed",
-          "at": "2026-12-28T17:21:54.493Z"
+          "at": "2026-12-28T18:33:06.553Z"
         }
       ]
     },
@@ -1231,14 +1231,194 @@
       ],
       "execution": [
         " Test Files  1 passed | 1 skipped (2)",
-        "      Tests  1 passed | 224 skipped (225)",
-        "   Duration  5.28s (tests 98%, import 1%)"
+        "      Tests  1 passed | 225 skipped (226)",
+        "   Duration  5.47s (tests 98%, import 2%, transform 1%)"
       ],
       "versions": {
         "node": "26.15.1",
         "typescript": "7.1.2",
         "nodeTypes": "26.6.12",
         "module": "nodenext",
+        "packageVersion": "0.1.0",
+        "peerRange": "^7.6.0 || ^8.0.0",
+        "engineRange": "^22.24.0 || ^24.0.0 || ^26.0.0",
+        "freshDriver": "8.0.0",
+        "shopDriverBefore": "8.0.0",
+        "shopDriverAfter": "8.0.0",
+        "editor": {
+          "elapsedMs": 357,
+          "diagnostics": 9,
+          "completionContexts": [
+            "inline",
+            "inlinePipeline",
+            "returnedPipeline",
+            "groupedSort",
+            "grouped",
+            "namedKeyChild",
+            "projected",
+            "renamed",
+            "inferredQueryRow",
+            "copied",
+            "arrayField",
+            "updateOperator",
+            "updateOperatorSecond",
+            "setPath",
+            "unsetPath",
+            "incPath",
+            "pushPath",
+            "addToSetPath",
+            "addToSetValue",
+            "insertChoice",
+            "arrayOperators",
+            "arrayChoice",
+            "elementOperator",
+            "elementField",
+            "elementFieldWithContainers",
+            "elementCondition",
+            "elementChoice",
+            "extremaDatePath",
+            "extremaAmountPath",
+            "unwoundElementField",
+            "pushValue",
+            "deleteOneFilter",
+            "deleteManyFilter",
+            "lookupSchema",
+            "lookupLocal",
+            "lookupForeign",
+            "reshapedLookupSchema",
+            "reshapedLookupLocal",
+            "reshapedLookupForeign",
+            "reshapedLookupRow",
+            "reshapedLookupElement",
+            "reshapedLookupUnwound"
+          ],
+          "manualReview": ".scratch/mongodb-odm/release-37-editor-review.md"
+        }
+      },
+      "nodeLine": "26",
+      "attempts": [
+        {
+          "status": "passed",
+          "at": "2026-12-28T18:33:12.279Z"
+        }
+      ]
+    },
+    {
+      "suite": "consumer",
+      "node": "26.15.1",
+      "typescript": "7.1.2",
+      "module": "bundler",
+      "driver": "7.10.1",
+      "server": "8.0.40",
+      "replicaSet": "mongoshape-expansion-8040",
+      "status": "passed",
+      "command": [
+        "node",
+        "node_modules/vitest/vitest.mjs",
+        "run",
+        "-t",
+        "runs the compiled paid-order example in both installed applications"
+      ],
+      "execution": [
+        " Test Files  1 passed | 1 skipped (2)",
+        "      Tests  1 passed | 225 skipped (226)",
+        "   Duration  5.22s (tests 98%, import 1%)"
+      ],
+      "versions": {
+        "node": "26.15.1",
+        "typescript": "7.1.2",
+        "nodeTypes": "26.6.12",
+        "module": "bundler",
+        "packageVersion": "0.1.0",
+        "peerRange": "^7.6.0 || ^8.0.0",
+        "engineRange": "^22.24.0 || ^24.0.0 || ^26.0.0",
+        "freshDriver": "7.10.1",
+        "shopDriverBefore": "7.10.1",
+        "shopDriverAfter": "7.10.1",
+        "editor": {
+          "elapsedMs": 344,
+          "diagnostics": 9,
+          "completionContexts": [
+            "inline",
+            "inlinePipeline",
+            "returnedPipeline",
+            "groupedSort",
+            "grouped",
+            "namedKeyChild",
+            "projected",
+            "renamed",
+            "inferredQueryRow",
+            "copied",
+            "arrayField",
+            "updateOperator",
+            "updateOperatorSecond",
+            "setPath",
+            "unsetPath",
+            "incPath",
+            "pushPath",
+            "addToSetPath",
+            "addToSetValue",
+            "insertChoice",
+            "arrayOperators",
+            "arrayChoice",
+            "elementOperator",
+            "elementField",
+            "elementFieldWithContainers",
+            "elementCondition",
+            "elementChoice",
+            "extremaDatePath",
+            "extremaAmountPath",
+            "unwoundElementField",
+            "pushValue",
+            "deleteOneFilter",
+            "deleteManyFilter",
+            "lookupSchema",
+            "lookupLocal",
+            "lookupForeign",
+            "reshapedLookupSchema",
+            "reshapedLookupLocal",
+            "reshapedLookupForeign",
+            "reshapedLookupRow",
+            "reshapedLookupElement",
+            "reshapedLookupUnwound"
+          ],
+          "manualReview": ".scratch/mongodb-odm/release-37-editor-review.md"
+        }
+      },
+      "nodeLine": "26",
+      "attempts": [
+        {
+          "status": "passed",
+          "at": "2026-12-28T18:33:17.747Z"
+        }
+      ]
+    },
+    {
+      "suite": "consumer",
+      "node": "26.15.1",
+      "typescript": "7.1.2",
+      "module": "bundler",
+      "driver": "8.0.0",
+      "server": "8.0.40",
+      "replicaSet": "mongoshape-expansion-8040",
+      "status": "passed",
+      "command": [
+        "node",
+        "node_modules/vitest/vitest.mjs",
+        "run",
+        "-t",
+        "runs the compiled paid-order example in both installed applications"
+      ],
+      "execution": [
+        " Test Files  1 passed | 1 skipped (2)",
+        "      Tests  1 passed | 225 skipped (226)",
+        "   Duration  5.43s (tests 98%, import 1%)"
+      ],
+      "versions": {
+        "node": "26.15.1",
+        "typescript": "7.1.2",
+        "nodeTypes": "26.6.12",
+        "module": "bundler",
         "packageVersion": "0.1.0",
         "peerRange": "^7.6.0 || ^8.0.0",
         "engineRange": "^22.24.0 || ^24.0.0 || ^26.0.0",
@@ -1299,187 +1479,7 @@
       "attempts": [
         {
           "status": "passed",
-          "at": "2026-12-28T17:22:00.015Z"
-        }
-      ]
-    },
-    {
-      "suite": "consumer",
-      "node": "26.15.1",
-      "typescript": "7.1.2",
-      "module": "bundler",
-      "driver": "7.10.1",
-      "server": "8.0.40",
-      "replicaSet": "mongoshape-expansion-8040",
-      "status": "passed",
-      "command": [
-        "node",
-        "node_modules/vitest/vitest.mjs",
-        "run",
-        "-t",
-        "runs the compiled paid-order example in both installed applications"
-      ],
-      "execution": [
-        " Test Files  1 passed | 1 skipped (2)",
-        "      Tests  1 passed | 224 skipped (225)",
-        "   Duration  5.28s (tests 98%, import 1%)"
-      ],
-      "versions": {
-        "node": "26.15.1",
-        "typescript": "7.1.2",
-        "nodeTypes": "26.6.12",
-        "module": "bundler",
-        "packageVersion": "0.1.0",
-        "peerRange": "^7.6.0 || ^8.0.0",
-        "engineRange": "^22.24.0 || ^24.0.0 || ^26.0.0",
-        "freshDriver": "7.10.1",
-        "shopDriverBefore": "7.10.1",
-        "shopDriverAfter": "7.10.1",
-        "editor": {
-          "elapsedMs": 351,
-          "diagnostics": 9,
-          "completionContexts": [
-            "inline",
-            "inlinePipeline",
-            "returnedPipeline",
-            "groupedSort",
-            "grouped",
-            "namedKeyChild",
-            "projected",
-            "renamed",
-            "inferredQueryRow",
-            "copied",
-            "arrayField",
-            "updateOperator",
-            "updateOperatorSecond",
-            "setPath",
-            "unsetPath",
-            "incPath",
-            "pushPath",
-            "addToSetPath",
-            "addToSetValue",
-            "insertChoice",
-            "arrayOperators",
-            "arrayChoice",
-            "elementOperator",
-            "elementField",
-            "elementFieldWithContainers",
-            "elementCondition",
-            "elementChoice",
-            "extremaDatePath",
-            "extremaAmountPath",
-            "unwoundElementField",
-            "pushValue",
-            "deleteOneFilter",
-            "deleteManyFilter",
-            "lookupSchema",
-            "lookupLocal",
-            "lookupForeign",
-            "reshapedLookupSchema",
-            "reshapedLookupLocal",
-            "reshapedLookupForeign",
-            "reshapedLookupRow",
-            "reshapedLookupElement",
-            "reshapedLookupUnwound"
-          ],
-          "manualReview": ".scratch/mongodb-odm/release-37-editor-review.md"
-        }
-      },
-      "nodeLine": "26",
-      "attempts": [
-        {
-          "status": "passed",
-          "at": "2026-12-28T17:22:05.532Z"
-        }
-      ]
-    },
-    {
-      "suite": "consumer",
-      "node": "26.15.1",
-      "typescript": "7.1.2",
-      "module": "bundler",
-      "driver": "8.0.0",
-      "server": "8.0.40",
-      "replicaSet": "mongoshape-expansion-8040",
-      "status": "passed",
-      "command": [
-        "node",
-        "node_modules/vitest/vitest.mjs",
-        "run",
-        "-t",
-        "runs the compiled paid-order example in both installed applications"
-      ],
-      "execution": [
-        " Test Files  1 passed | 1 skipped (2)",
-        "      Tests  1 passed | 224 skipped (225)",
-        "   Duration  5.44s (tests 98%, import 1%)"
-      ],
-      "versions": {
-        "node": "26.15.1",
-        "typescript": "7.1.2",
-        "nodeTypes": "26.6.12",
-        "module": "bundler",
-        "packageVersion": "0.1.0",
-        "peerRange": "^7.6.0 || ^8.0.0",
-        "engineRange": "^22.24.0 || ^24.0.0 || ^26.0.0",
-        "freshDriver": "8.0.0",
-        "shopDriverBefore": "8.0.0",
-        "shopDriverAfter": "8.0.0",
-        "editor": {
-          "elapsedMs": 345,
-          "diagnostics": 9,
-          "completionContexts": [
-            "inline",
-            "inlinePipeline",
-            "returnedPipeline",
-            "groupedSort",
-            "grouped",
-            "namedKeyChild",
-            "projected",
-            "renamed",
-            "inferredQueryRow",
-            "copied",
-            "arrayField",
-            "updateOperator",
-            "updateOperatorSecond",
-            "setPath",
-            "unsetPath",
-            "incPath",
-            "pushPath",
-            "addToSetPath",
-            "addToSetValue",
-            "insertChoice",
-            "arrayOperators",
-            "arrayChoice",
-            "elementOperator",
-            "elementField",
-            "elementFieldWithContainers",
-            "elementCondition",
-            "elementChoice",
-            "extremaDatePath",
-            "extremaAmountPath",
-            "unwoundElementField",
-            "pushValue",
-            "deleteOneFilter",
-            "deleteManyFilter",
-            "lookupSchema",
-            "lookupLocal",
-            "lookupForeign",
-            "reshapedLookupSchema",
-            "reshapedLookupLocal",
-            "reshapedLookupForeign",
-            "reshapedLookupRow",
-            "reshapedLookupElement",
-            "reshapedLookupUnwound"
-          ],
-          "manualReview": ".scratch/mongodb-odm/release-37-editor-review.md"
-        }
-      },
-      "nodeLine": "26",
-      "attempts": [
-        {
-          "status": "passed",
-          "at": "2026-12-28T17:22:11.213Z"
+          "at": "2026-12-28T18:33:23.418Z"
         }
       ]
     },
@@ -1499,8 +1499,8 @@
       ],
       "execution": [
         " Test Files  2 passed (2)",
-        "      Tests  225 passed (225)",
-        "   Duration  24.58s (tests 99%, transform 1%)"
+        "      Tests  226 passed (226)",
+        "   Duration  24.47s (tests 99%, transform 1%)"
       ],
       "versions": {
         "node": "22.24.0",
@@ -1514,7 +1514,7 @@
         "shopDriverBefore": "7.10.1",
         "shopDriverAfter": "7.10.1",
         "editor": {
-          "elapsedMs": 1312,
+          "elapsedMs": 1287,
           "diagnostics": 9,
           "completionContexts": [
             "inline",
@@ -1568,7 +1568,7 @@
       "attempts": [
         {
           "status": "passed",
-          "at": "2026-12-28T17:22:36.187Z"
+          "at": "2026-12-28T18:33:48.325Z"
         }
       ]
     },
@@ -1588,8 +1588,8 @@
       ],
       "execution": [
         " Test Files  2 passed (2)",
-        "      Tests  225 passed (225)",
-        "   Duration  24.16s (tests 100%)"
+        "      Tests  226 passed (226)",
+        "   Duration  24.22s (tests 100%)"
       ],
       "versions": {
         "node": "22.24.0",
@@ -1603,7 +1603,7 @@
         "shopDriverBefore": "7.10.1",
         "shopDriverAfter": "7.10.1",
         "editor": {
-          "elapsedMs": 1254,
+          "elapsedMs": 1239,
           "diagnostics": 9,
           "completionContexts": [
             "inline",
@@ -1657,7 +1657,7 @@
       "attempts": [
         {
           "status": "passed",
-          "at": "2026-12-28T17:23:00.670Z"
+          "at": "2026-12-28T18:34:12.868Z"
         }
       ]
     },
@@ -1677,8 +1677,8 @@
       ],
       "execution": [
         " Test Files  2 passed (2)",
-        "      Tests  225 passed (225)",
-        "   Duration  24.09s (tests 100%)"
+        "      Tests  226 passed (226)",
+        "   Duration  24.20s (tests 100%)"
       ],
       "versions": {
         "node": "22.24.0",
@@ -1692,7 +1692,7 @@
         "shopDriverBefore": "7.10.1",
         "shopDriverAfter": "7.10.1",
         "editor": {
-          "elapsedMs": 1254,
+          "elapsedMs": 1238,
           "diagnostics": 9,
           "completionContexts": [
             "inline",
@@ -1746,7 +1746,7 @@
       "attempts": [
         {
           "status": "passed",
-          "at": "2026-12-28T17:23:25.082Z"
+          "at": "2026-12-28T18:34:37.351Z"
         }
       ]
     },
@@ -1766,8 +1766,8 @@
       ],
       "execution": [
         " Test Files  2 passed (2)",
-        "      Tests  225 passed (225)",
-        "   Duration  24.63s (tests 100%)"
+        "      Tests  226 passed (226)",
+        "   Duration  24.40s (tests 100%)"
       ],
       "versions": {
         "node": "22.24.0",
@@ -1781,7 +1781,7 @@
         "shopDriverBefore": "8.0.0",
         "shopDriverAfter": "8.0.0",
         "editor": {
-          "elapsedMs": 1271,
+          "elapsedMs": 1234,
           "diagnostics": 9,
           "completionContexts": [
             "inline",
@@ -1835,7 +1835,7 @@
       "attempts": [
         {
           "status": "passed",
-          "at": "2026-12-28T17:23:50.032Z"
+          "at": "2026-12-28T18:35:02.078Z"
         }
       ]
     },
@@ -1855,8 +1855,8 @@
       ],
       "execution": [
         " Test Files  2 passed (2)",
-        "      Tests  225 passed (225)",
-        "   Duration  23.95s (tests 99%)"
+        "      Tests  226 passed (226)",
+        "   Duration  24.74s (tests 99%)"
       ],
       "versions": {
         "node": "22.24.0",
@@ -1870,7 +1870,7 @@
         "shopDriverBefore": "8.0.0",
         "shopDriverAfter": "8.0.0",
         "editor": {
-          "elapsedMs": 1257,
+          "elapsedMs": 1316,
           "diagnostics": 9,
           "completionContexts": [
             "inline",
@@ -1924,7 +1924,7 @@
       "attempts": [
         {
           "status": "passed",
-          "at": "2026-12-28T17:24:14.714Z"
+          "at": "2026-12-28T18:35:27.133Z"
         }
       ]
     },
@@ -1944,8 +1944,8 @@
       ],
       "execution": [
         " Test Files  2 passed (2)",
-        "      Tests  225 passed (225)",
-        "   Duration  24.55s (tests 100%)"
+        "      Tests  226 passed (226)",
+        "   Duration  23.89s (tests 100%)"
       ],
       "versions": {
         "node": "22.24.0",
@@ -1959,7 +1959,7 @@
         "shopDriverBefore": "8.0.0",
         "shopDriverAfter": "8.0.0",
         "editor": {
-          "elapsedMs": 1295,
+          "elapsedMs": 1246,
           "diagnostics": 9,
           "completionContexts": [
             "inline",
@@ -2013,7 +2013,7 @@
       "attempts": [
         {
           "status": "passed",
-          "at": "2026-12-28T17:24:39.581Z"
+          "at": "2026-12-28T18:35:51.299Z"
         }
       ]
     },
@@ -2033,8 +2033,8 @@
       ],
       "execution": [
         " Test Files  2 passed (2)",
-        "      Tests  225 passed (225)",
-        "   Duration  24.89s (tests 99%, transform 1%)"
+        "      Tests  226 passed (226)",
+        "   Duration  25.20s (tests 99%, transform 1%)"
       ],
       "versions": {
         "node": "24.24.0",
@@ -2048,7 +2048,7 @@
         "shopDriverBefore": "7.10.1",
         "shopDriverAfter": "7.10.1",
         "editor": {
-          "elapsedMs": 1301,
+          "elapsedMs": 1292,
           "diagnostics": 9,
           "completionContexts": [
             "inline",
@@ -2102,7 +2102,7 @@
       "attempts": [
         {
           "status": "passed",
-          "at": "2026-12-28T17:25:05.068Z"
+          "at": "2026-12-28T18:36:16.969Z"
         }
       ]
     },
@@ -2122,8 +2122,8 @@
       ],
       "execution": [
         " Test Files  2 passed (2)",
-        "      Tests  225 passed (225)",
-        "   Duration  23.97s (tests 100%)"
+        "      Tests  226 passed (226)",
+        "   Duration  24.02s (tests 100%)"
       ],
       "versions": {
         "node": "24.24.0",
@@ -2137,7 +2137,7 @@
         "shopDriverBefore": "7.10.1",
         "shopDriverAfter": "7.10.1",
         "editor": {
-          "elapsedMs": 1323,
+          "elapsedMs": 1288,
           "diagnostics": 9,
           "completionContexts": [
             "inline",
@@ -2191,7 +2191,7 @@
       "attempts": [
         {
           "status": "passed",
-          "at": "2026-12-28T17:25:29.348Z"
+          "at": "2026-12-28T18:36:41.282Z"
         }
       ]
     },
@@ -2211,8 +2211,8 @@
       ],
       "execution": [
         " Test Files  2 passed (2)",
-        "      Tests  225 passed (225)",
-        "   Duration  24.32s (tests 100%)"
+        "      Tests  226 passed (226)",
+        "   Duration  24.23s (tests 100%)"
       ],
       "versions": {
         "node": "24.24.0",
@@ -2226,7 +2226,7 @@
         "shopDriverBefore": "7.10.1",
         "shopDriverAfter": "7.10.1",
         "editor": {
-          "elapsedMs": 1353,
+          "elapsedMs": 1288,
           "diagnostics": 9,
           "completionContexts": [
             "inline",
@@ -2280,7 +2280,7 @@
       "attempts": [
         {
           "status": "passed",
-          "at": "2026-12-28T17:25:53.971Z"
+          "at": "2026-12-28T18:37:05.808Z"
         }
       ]
     },
@@ -2300,8 +2300,8 @@
       ],
       "execution": [
         " Test Files  2 passed (2)",
-        "      Tests  225 passed (225)",
-        "   Duration  25.08s (tests 100%)"
+        "      Tests  226 passed (226)",
+        "   Duration  24.73s (tests 100%)"
       ],
       "versions": {
         "node": "24.24.0",
@@ -2315,7 +2315,7 @@
         "shopDriverBefore": "8.0.0",
         "shopDriverAfter": "8.0.0",
         "editor": {
-          "elapsedMs": 1310,
+          "elapsedMs": 1272,
           "diagnostics": 9,
           "completionContexts": [
             "inline",
@@ -2369,7 +2369,7 @@
       "attempts": [
         {
           "status": "passed",
-          "at": "2026-12-28T17:26:19.351Z"
+          "at": "2026-12-28T18:37:30.788Z"
         }
       ]
     },
@@ -2389,8 +2389,8 @@
       ],
       "execution": [
         " Test Files  2 passed (2)",
-        "      Tests  225 passed (225)",
-        "   Duration  24.82s (tests 100%)"
+        "      Tests  226 passed (226)",
+        "   Duration  23.89s (tests 100%)"
       ],
       "versions": {
         "node": "24.24.0",
@@ -2404,7 +2404,7 @@
         "shopDriverBefore": "8.0.0",
         "shopDriverAfter": "8.0.0",
         "editor": {
-          "elapsedMs": 1342,
+          "elapsedMs": 1313,
           "diagnostics": 9,
           "completionContexts": [
             "inline",
@@ -2458,7 +2458,7 @@
       "attempts": [
         {
           "status": "passed",
-          "at": "2026-12-28T17:26:44.478Z"
+          "at": "2026-12-28T18:37:54.940Z"
         }
       ]
     },
@@ -2478,458 +2478,13 @@
       ],
       "execution": [
         " Test Files  2 passed (2)",
-        "      Tests  225 passed (225)",
-        "   Duration  24.53s (tests 100%)"
+        "      Tests  226 passed (226)",
+        "   Duration  24.31s (tests 100%)"
       ],
       "versions": {
         "node": "24.24.0",
         "typescript": "5.9.3",
         "nodeTypes": "24.19.5",
-        "module": "nodenext",
-        "packageVersion": "0.1.0",
-        "peerRange": "^7.6.0 || ^8.0.0",
-        "engineRange": "^22.24.0 || ^24.0.0 || ^26.0.0",
-        "freshDriver": "8.0.0",
-        "shopDriverBefore": "8.0.0",
-        "shopDriverAfter": "8.0.0",
-        "editor": {
-          "elapsedMs": 1358,
-          "diagnostics": 9,
-          "completionContexts": [
-            "inline",
-            "inlinePipeline",
-            "returnedPipeline",
-            "groupedSort",
-            "grouped",
-            "namedKeyChild",
-            "projected",
-            "renamed",
-            "inferredQueryRow",
-            "copied",
-            "arrayField",
-            "updateOperator",
-            "updateOperatorSecond",
-            "setPath",
-            "unsetPath",
-            "incPath",
-            "pushPath",
-            "addToSetPath",
-            "addToSetValue",
-            "insertChoice",
-            "arrayOperators",
-            "arrayChoice",
-            "elementOperator",
-            "elementField",
-            "elementFieldWithContainers",
-            "elementCondition",
-            "elementChoice",
-            "extremaDatePath",
-            "extremaAmountPath",
-            "unwoundElementField",
-            "pushValue",
-            "deleteOneFilter",
-            "deleteManyFilter",
-            "lookupSchema",
-            "lookupLocal",
-            "lookupForeign",
-            "reshapedLookupSchema",
-            "reshapedLookupLocal",
-            "reshapedLookupForeign",
-            "reshapedLookupRow",
-            "reshapedLookupElement",
-            "reshapedLookupUnwound"
-          ],
-          "manualReview": ".scratch/mongodb-odm/release-37-editor-review.md"
-        }
-      },
-      "nodeLine": "24",
-      "serverLine": "9_0",
-      "attempts": [
-        {
-          "status": "passed",
-          "at": "2026-12-28T17:27:09.304Z"
-        }
-      ]
-    },
-    {
-      "suite": "runtime",
-      "node": "26.15.1",
-      "typescript": "5.9.3",
-      "module": "nodenext",
-      "driver": "7.10.1",
-      "server": "8.0.40",
-      "replicaSet": "mongoshape-expansion-8040",
-      "status": "passed",
-      "command": [
-        "node",
-        "node_modules/vitest/vitest.mjs",
-        "run"
-      ],
-      "execution": [
-        " Test Files  2 passed (2)",
-        "      Tests  225 passed (225)",
-        "   Duration  22.56s (tests 100%)"
-      ],
-      "versions": {
-        "node": "26.15.1",
-        "typescript": "5.9.3",
-        "nodeTypes": "26.6.12",
-        "module": "nodenext",
-        "packageVersion": "0.1.0",
-        "peerRange": "^7.6.0 || ^8.0.0",
-        "engineRange": "^22.24.0 || ^24.0.0 || ^26.0.0",
-        "freshDriver": "7.10.1",
-        "shopDriverBefore": "7.10.1",
-        "shopDriverAfter": "7.10.1",
-        "editor": {
-          "elapsedMs": 1130,
-          "diagnostics": 9,
-          "completionContexts": [
-            "inline",
-            "inlinePipeline",
-            "returnedPipeline",
-            "groupedSort",
-            "grouped",
-            "namedKeyChild",
-            "projected",
-            "renamed",
-            "inferredQueryRow",
-            "copied",
-            "arrayField",
-            "updateOperator",
-            "updateOperatorSecond",
-            "setPath",
-            "unsetPath",
-            "incPath",
-            "pushPath",
-            "addToSetPath",
-            "addToSetValue",
-            "insertChoice",
-            "arrayOperators",
-            "arrayChoice",
-            "elementOperator",
-            "elementField",
-            "elementFieldWithContainers",
-            "elementCondition",
-            "elementChoice",
-            "extremaDatePath",
-            "extremaAmountPath",
-            "unwoundElementField",
-            "pushValue",
-            "deleteOneFilter",
-            "deleteManyFilter",
-            "lookupSchema",
-            "lookupLocal",
-            "lookupForeign",
-            "reshapedLookupSchema",
-            "reshapedLookupLocal",
-            "reshapedLookupForeign",
-            "reshapedLookupRow",
-            "reshapedLookupElement",
-            "reshapedLookupUnwound"
-          ],
-          "manualReview": ".scratch/mongodb-odm/release-37-editor-review.md"
-        }
-      },
-      "nodeLine": "26",
-      "serverLine": "8_0",
-      "attempts": [
-        {
-          "status": "passed",
-          "at": "2026-12-28T17:27:32.251Z"
-        }
-      ]
-    },
-    {
-      "suite": "runtime",
-      "node": "26.15.1",
-      "typescript": "5.9.3",
-      "module": "nodenext",
-      "driver": "7.10.1",
-      "server": "8.3.18",
-      "replicaSet": "mongoshape-expansion-8318",
-      "status": "passed",
-      "command": [
-        "node",
-        "node_modules/vitest/vitest.mjs",
-        "run"
-      ],
-      "execution": [
-        " Test Files  2 passed (2)",
-        "      Tests  225 passed (225)",
-        "   Duration  22.39s (tests 100%)"
-      ],
-      "versions": {
-        "node": "26.15.1",
-        "typescript": "5.9.3",
-        "nodeTypes": "26.6.12",
-        "module": "nodenext",
-        "packageVersion": "0.1.0",
-        "peerRange": "^7.6.0 || ^8.0.0",
-        "engineRange": "^22.24.0 || ^24.0.0 || ^26.0.0",
-        "freshDriver": "7.10.1",
-        "shopDriverBefore": "7.10.1",
-        "shopDriverAfter": "7.10.1",
-        "editor": {
-          "elapsedMs": 1136,
-          "diagnostics": 9,
-          "completionContexts": [
-            "inline",
-            "inlinePipeline",
-            "returnedPipeline",
-            "groupedSort",
-            "grouped",
-            "namedKeyChild",
-            "projected",
-            "renamed",
-            "inferredQueryRow",
-            "copied",
-            "arrayField",
-            "updateOperator",
-            "updateOperatorSecond",
-            "setPath",
-            "unsetPath",
-            "incPath",
-            "pushPath",
-            "addToSetPath",
-            "addToSetValue",
-            "insertChoice",
-            "arrayOperators",
-            "arrayChoice",
-            "elementOperator",
-            "elementField",
-            "elementFieldWithContainers",
-            "elementCondition",
-            "elementChoice",
-            "extremaDatePath",
-            "extremaAmountPath",
-            "unwoundElementField",
-            "pushValue",
-            "deleteOneFilter",
-            "deleteManyFilter",
-            "lookupSchema",
-            "lookupLocal",
-            "lookupForeign",
-            "reshapedLookupSchema",
-            "reshapedLookupLocal",
-            "reshapedLookupForeign",
-            "reshapedLookupRow",
-            "reshapedLookupElement",
-            "reshapedLookupUnwound"
-          ],
-          "manualReview": ".scratch/mongodb-odm/release-37-editor-review.md"
-        }
-      },
-      "nodeLine": "26",
-      "serverLine": "8_3",
-      "attempts": [
-        {
-          "status": "passed",
-          "at": "2026-12-28T17:27:54.897Z"
-        }
-      ]
-    },
-    {
-      "suite": "runtime",
-      "node": "26.15.1",
-      "typescript": "5.9.3",
-      "module": "nodenext",
-      "driver": "7.10.1",
-      "server": "9.0.9",
-      "replicaSet": "mongoshape-expansion-909",
-      "status": "passed",
-      "command": [
-        "node",
-        "node_modules/vitest/vitest.mjs",
-        "run"
-      ],
-      "execution": [
-        " Test Files  2 passed (2)",
-        "      Tests  225 passed (225)",
-        "   Duration  22.67s (tests 100%)"
-      ],
-      "versions": {
-        "node": "26.15.1",
-        "typescript": "5.9.3",
-        "nodeTypes": "26.6.12",
-        "module": "nodenext",
-        "packageVersion": "0.1.0",
-        "peerRange": "^7.6.0 || ^8.0.0",
-        "engineRange": "^22.24.0 || ^24.0.0 || ^26.0.0",
-        "freshDriver": "7.10.1",
-        "shopDriverBefore": "7.10.1",
-        "shopDriverAfter": "7.10.1",
-        "editor": {
-          "elapsedMs": 1289,
-          "diagnostics": 9,
-          "completionContexts": [
-            "inline",
-            "inlinePipeline",
-            "returnedPipeline",
-            "groupedSort",
-            "grouped",
-            "namedKeyChild",
-            "projected",
-            "renamed",
-            "inferredQueryRow",
-            "copied",
-            "arrayField",
-            "updateOperator",
-            "updateOperatorSecond",
-            "setPath",
-            "unsetPath",
-            "incPath",
-            "pushPath",
-            "addToSetPath",
-            "addToSetValue",
-            "insertChoice",
-            "arrayOperators",
-            "arrayChoice",
-            "elementOperator",
-            "elementField",
-            "elementFieldWithContainers",
-            "elementCondition",
-            "elementChoice",
-            "extremaDatePath",
-            "extremaAmountPath",
-            "unwoundElementField",
-            "pushValue",
-            "deleteOneFilter",
-            "deleteManyFilter",
-            "lookupSchema",
-            "lookupLocal",
-            "lookupForeign",
-            "reshapedLookupSchema",
-            "reshapedLookupLocal",
-            "reshapedLookupForeign",
-            "reshapedLookupRow",
-            "reshapedLookupElement",
-            "reshapedLookupUnwound"
-          ],
-          "manualReview": ".scratch/mongodb-odm/release-37-editor-review.md"
-        }
-      },
-      "nodeLine": "26",
-      "serverLine": "9_0",
-      "attempts": [
-        {
-          "status": "passed",
-          "at": "2026-12-28T17:28:17.820Z"
-        }
-      ]
-    },
-    {
-      "suite": "runtime",
-      "node": "26.15.1",
-      "typescript": "5.9.3",
-      "module": "nodenext",
-      "driver": "8.0.0",
-      "server": "8.0.40",
-      "replicaSet": "mongoshape-expansion-8040",
-      "status": "passed",
-      "command": [
-        "node",
-        "node_modules/vitest/vitest.mjs",
-        "run"
-      ],
-      "execution": [
-        " Test Files  2 passed (2)",
-        "      Tests  225 passed (225)",
-        "   Duration  22.89s (tests 100%)"
-      ],
-      "versions": {
-        "node": "26.15.1",
-        "typescript": "5.9.3",
-        "nodeTypes": "26.6.12",
-        "module": "nodenext",
-        "packageVersion": "0.1.0",
-        "peerRange": "^7.6.0 || ^8.0.0",
-        "engineRange": "^22.24.0 || ^24.0.0 || ^26.0.0",
-        "freshDriver": "8.0.0",
-        "shopDriverBefore": "8.0.0",
-        "shopDriverAfter": "8.0.0",
-        "editor": {
-          "elapsedMs": 1114,
-          "diagnostics": 9,
-          "completionContexts": [
-            "inline",
-            "inlinePipeline",
-            "returnedPipeline",
-            "groupedSort",
-            "grouped",
-            "namedKeyChild",
-            "projected",
-            "renamed",
-            "inferredQueryRow",
-            "copied",
-            "arrayField",
-            "updateOperator",
-            "updateOperatorSecond",
-            "setPath",
-            "unsetPath",
-            "incPath",
-            "pushPath",
-            "addToSetPath",
-            "addToSetValue",
-            "insertChoice",
-            "arrayOperators",
-            "arrayChoice",
-            "elementOperator",
-            "elementField",
-            "elementFieldWithContainers",
-            "elementCondition",
-            "elementChoice",
-            "extremaDatePath",
-            "extremaAmountPath",
-            "unwoundElementField",
-            "pushValue",
-            "deleteOneFilter",
-            "deleteManyFilter",
-            "lookupSchema",
-            "lookupLocal",
-            "lookupForeign",
-            "reshapedLookupSchema",
-            "reshapedLookupLocal",
-            "reshapedLookupForeign",
-            "reshapedLookupRow",
-            "reshapedLookupElement",
-            "reshapedLookupUnwound"
-          ],
-          "manualReview": ".scratch/mongodb-odm/release-37-editor-review.md"
-        }
-      },
-      "nodeLine": "26",
-      "serverLine": "8_0",
-      "attempts": [
-        {
-          "status": "passed",
-          "at": "2026-12-28T17:28:40.964Z"
-        }
-      ]
-    },
-    {
-      "suite": "runtime",
-      "node": "26.15.1",
-      "typescript": "5.9.3",
-      "module": "nodenext",
-      "driver": "8.0.0",
-      "server": "8.3.18",
-      "replicaSet": "mongoshape-expansion-8318",
-      "status": "passed",
-      "command": [
-        "node",
-        "node_modules/vitest/vitest.mjs",
-        "run"
-      ],
-      "execution": [
-        " Test Files  2 passed (2)",
-        "      Tests  225 passed (225)",
-        "   Duration  22.58s (tests 100%)"
-      ],
-      "versions": {
-        "node": "26.15.1",
-        "typescript": "5.9.3",
-        "nodeTypes": "26.6.12",
         "module": "nodenext",
         "packageVersion": "0.1.0",
         "peerRange": "^7.6.0 || ^8.0.0",
@@ -2987,12 +2542,12 @@
           "manualReview": ".scratch/mongodb-odm/release-37-editor-review.md"
         }
       },
-      "nodeLine": "26",
-      "serverLine": "8_3",
+      "nodeLine": "24",
+      "serverLine": "9_0",
       "attempts": [
         {
           "status": "passed",
-          "at": "2026-12-28T17:29:03.797Z"
+          "at": "2026-12-28T18:38:19.544Z"
         }
       ]
     },
@@ -3001,7 +2556,185 @@
       "node": "26.15.1",
       "typescript": "5.9.3",
       "module": "nodenext",
-      "driver": "8.0.0",
+      "driver": "7.10.1",
+      "server": "8.0.40",
+      "replicaSet": "mongoshape-expansion-8040",
+      "status": "passed",
+      "command": [
+        "node",
+        "node_modules/vitest/vitest.mjs",
+        "run"
+      ],
+      "execution": [
+        " Test Files  2 passed (2)",
+        "      Tests  226 passed (226)",
+        "   Duration  22.90s (tests 100%)"
+      ],
+      "versions": {
+        "node": "26.15.1",
+        "typescript": "5.9.3",
+        "nodeTypes": "26.6.12",
+        "module": "nodenext",
+        "packageVersion": "0.1.0",
+        "peerRange": "^7.6.0 || ^8.0.0",
+        "engineRange": "^22.24.0 || ^24.0.0 || ^26.0.0",
+        "freshDriver": "7.10.1",
+        "shopDriverBefore": "7.10.1",
+        "shopDriverAfter": "7.10.1",
+        "editor": {
+          "elapsedMs": 1134,
+          "diagnostics": 9,
+          "completionContexts": [
+            "inline",
+            "inlinePipeline",
+            "returnedPipeline",
+            "groupedSort",
+            "grouped",
+            "namedKeyChild",
+            "projected",
+            "renamed",
+            "inferredQueryRow",
+            "copied",
+            "arrayField",
+            "updateOperator",
+            "updateOperatorSecond",
+            "setPath",
+            "unsetPath",
+            "incPath",
+            "pushPath",
+            "addToSetPath",
+            "addToSetValue",
+            "insertChoice",
+            "arrayOperators",
+            "arrayChoice",
+            "elementOperator",
+            "elementField",
+            "elementFieldWithContainers",
+            "elementCondition",
+            "elementChoice",
+            "extremaDatePath",
+            "extremaAmountPath",
+            "unwoundElementField",
+            "pushValue",
+            "deleteOneFilter",
+            "deleteManyFilter",
+            "lookupSchema",
+            "lookupLocal",
+            "lookupForeign",
+            "reshapedLookupSchema",
+            "reshapedLookupLocal",
+            "reshapedLookupForeign",
+            "reshapedLookupRow",
+            "reshapedLookupElement",
+            "reshapedLookupUnwound"
+          ],
+          "manualReview": ".scratch/mongodb-odm/release-37-editor-review.md"
+        }
+      },
+      "nodeLine": "26",
+      "serverLine": "8_0",
+      "attempts": [
+        {
+          "status": "passed",
+          "at": "2026-12-28T18:38:42.880Z"
+        }
+      ]
+    },
+    {
+      "suite": "runtime",
+      "node": "26.15.1",
+      "typescript": "5.9.3",
+      "module": "nodenext",
+      "driver": "7.10.1",
+      "server": "8.3.18",
+      "replicaSet": "mongoshape-expansion-8318",
+      "status": "passed",
+      "command": [
+        "node",
+        "node_modules/vitest/vitest.mjs",
+        "run"
+      ],
+      "execution": [
+        " Test Files  2 passed (2)",
+        "      Tests  226 passed (226)",
+        "   Duration  22.85s (tests 100%)"
+      ],
+      "versions": {
+        "node": "26.15.1",
+        "typescript": "5.9.3",
+        "nodeTypes": "26.6.12",
+        "module": "nodenext",
+        "packageVersion": "0.1.0",
+        "peerRange": "^7.6.0 || ^8.0.0",
+        "engineRange": "^22.24.0 || ^24.0.0 || ^26.0.0",
+        "freshDriver": "7.10.1",
+        "shopDriverBefore": "7.10.1",
+        "shopDriverAfter": "7.10.1",
+        "editor": {
+          "elapsedMs": 1140,
+          "diagnostics": 9,
+          "completionContexts": [
+            "inline",
+            "inlinePipeline",
+            "returnedPipeline",
+            "groupedSort",
+            "grouped",
+            "namedKeyChild",
+            "projected",
+            "renamed",
+            "inferredQueryRow",
+            "copied",
+            "arrayField",
+            "updateOperator",
+            "updateOperatorSecond",
+            "setPath",
+            "unsetPath",
+            "incPath",
+            "pushPath",
+            "addToSetPath",
+            "addToSetValue",
+            "insertChoice",
+            "arrayOperators",
+            "arrayChoice",
+            "elementOperator",
+            "elementField",
+            "elementFieldWithContainers",
+            "elementCondition",
+            "elementChoice",
+            "extremaDatePath",
+            "extremaAmountPath",
+            "unwoundElementField",
+            "pushValue",
+            "deleteOneFilter",
+            "deleteManyFilter",
+            "lookupSchema",
+            "lookupLocal",
+            "lookupForeign",
+            "reshapedLookupSchema",
+            "reshapedLookupLocal",
+            "reshapedLookupForeign",
+            "reshapedLookupRow",
+            "reshapedLookupElement",
+            "reshapedLookupUnwound"
+          ],
+          "manualReview": ".scratch/mongodb-odm/release-37-editor-review.md"
+        }
+      },
+      "nodeLine": "26",
+      "serverLine": "8_3",
+      "attempts": [
+        {
+          "status": "passed",
+          "at": "2026-12-28T18:39:05.986Z"
+        }
+      ]
+    },
+    {
+      "suite": "runtime",
+      "node": "26.15.1",
+      "typescript": "5.9.3",
+      "module": "nodenext",
+      "driver": "7.10.1",
       "server": "9.0.9",
       "replicaSet": "mongoshape-expansion-909",
       "status": "passed",
@@ -3012,8 +2745,8 @@
       ],
       "execution": [
         " Test Files  2 passed (2)",
-        "      Tests  225 passed (225)",
-        "   Duration  22.59s (tests 100%)"
+        "      Tests  226 passed (226)",
+        "   Duration  22.92s (tests 100%)"
       ],
       "versions": {
         "node": "26.15.1",
@@ -3023,11 +2756,11 @@
         "packageVersion": "0.1.0",
         "peerRange": "^7.6.0 || ^8.0.0",
         "engineRange": "^22.24.0 || ^24.0.0 || ^26.0.0",
-        "freshDriver": "8.0.0",
-        "shopDriverBefore": "8.0.0",
-        "shopDriverAfter": "8.0.0",
+        "freshDriver": "7.10.1",
+        "shopDriverBefore": "7.10.1",
+        "shopDriverAfter": "7.10.1",
         "editor": {
-          "elapsedMs": 1122,
+          "elapsedMs": 1107,
           "diagnostics": 9,
           "completionContexts": [
             "inline",
@@ -3081,7 +2814,274 @@
       "attempts": [
         {
           "status": "passed",
-          "at": "2026-12-28T17:29:26.632Z"
+          "at": "2026-12-28T18:39:29.158Z"
+        }
+      ]
+    },
+    {
+      "suite": "runtime",
+      "node": "26.15.1",
+      "typescript": "5.9.3",
+      "module": "nodenext",
+      "driver": "8.0.0",
+      "server": "8.0.40",
+      "replicaSet": "mongoshape-expansion-8040",
+      "status": "passed",
+      "command": [
+        "node",
+        "node_modules/vitest/vitest.mjs",
+        "run"
+      ],
+      "execution": [
+        " Test Files  2 passed (2)",
+        "      Tests  226 passed (226)",
+        "   Duration  22.68s (tests 100%)"
+      ],
+      "versions": {
+        "node": "26.15.1",
+        "typescript": "5.9.3",
+        "nodeTypes": "26.6.12",
+        "module": "nodenext",
+        "packageVersion": "0.1.0",
+        "peerRange": "^7.6.0 || ^8.0.0",
+        "engineRange": "^22.24.0 || ^24.0.0 || ^26.0.0",
+        "freshDriver": "8.0.0",
+        "shopDriverBefore": "8.0.0",
+        "shopDriverAfter": "8.0.0",
+        "editor": {
+          "elapsedMs": 1119,
+          "diagnostics": 9,
+          "completionContexts": [
+            "inline",
+            "inlinePipeline",
+            "returnedPipeline",
+            "groupedSort",
+            "grouped",
+            "namedKeyChild",
+            "projected",
+            "renamed",
+            "inferredQueryRow",
+            "copied",
+            "arrayField",
+            "updateOperator",
+            "updateOperatorSecond",
+            "setPath",
+            "unsetPath",
+            "incPath",
+            "pushPath",
+            "addToSetPath",
+            "addToSetValue",
+            "insertChoice",
+            "arrayOperators",
+            "arrayChoice",
+            "elementOperator",
+            "elementField",
+            "elementFieldWithContainers",
+            "elementCondition",
+            "elementChoice",
+            "extremaDatePath",
+            "extremaAmountPath",
+            "unwoundElementField",
+            "pushValue",
+            "deleteOneFilter",
+            "deleteManyFilter",
+            "lookupSchema",
+            "lookupLocal",
+            "lookupForeign",
+            "reshapedLookupSchema",
+            "reshapedLookupLocal",
+            "reshapedLookupForeign",
+            "reshapedLookupRow",
+            "reshapedLookupElement",
+            "reshapedLookupUnwound"
+          ],
+          "manualReview": ".scratch/mongodb-odm/release-37-editor-review.md"
+        }
+      },
+      "nodeLine": "26",
+      "serverLine": "8_0",
+      "attempts": [
+        {
+          "status": "passed",
+          "at": "2026-12-28T18:39:52.088Z"
+        }
+      ]
+    },
+    {
+      "suite": "runtime",
+      "node": "26.15.1",
+      "typescript": "5.9.3",
+      "module": "nodenext",
+      "driver": "8.0.0",
+      "server": "8.3.18",
+      "replicaSet": "mongoshape-expansion-8318",
+      "status": "passed",
+      "command": [
+        "node",
+        "node_modules/vitest/vitest.mjs",
+        "run"
+      ],
+      "execution": [
+        " Test Files  2 passed (2)",
+        "      Tests  226 passed (226)",
+        "   Duration  22.88s (tests 100%)"
+      ],
+      "versions": {
+        "node": "26.15.1",
+        "typescript": "5.9.3",
+        "nodeTypes": "26.6.12",
+        "module": "nodenext",
+        "packageVersion": "0.1.0",
+        "peerRange": "^7.6.0 || ^8.0.0",
+        "engineRange": "^22.24.0 || ^24.0.0 || ^26.0.0",
+        "freshDriver": "8.0.0",
+        "shopDriverBefore": "8.0.0",
+        "shopDriverAfter": "8.0.0",
+        "editor": {
+          "elapsedMs": 1138,
+          "diagnostics": 9,
+          "completionContexts": [
+            "inline",
+            "inlinePipeline",
+            "returnedPipeline",
+            "groupedSort",
+            "grouped",
+            "namedKeyChild",
+            "projected",
+            "renamed",
+            "inferredQueryRow",
+            "copied",
+            "arrayField",
+            "updateOperator",
+            "updateOperatorSecond",
+            "setPath",
+            "unsetPath",
+            "incPath",
+            "pushPath",
+            "addToSetPath",
+            "addToSetValue",
+            "insertChoice",
+            "arrayOperators",
+            "arrayChoice",
+            "elementOperator",
+            "elementField",
+            "elementFieldWithContainers",
+            "elementCondition",
+            "elementChoice",
+            "extremaDatePath",
+            "extremaAmountPath",
+            "unwoundElementField",
+            "pushValue",
+            "deleteOneFilter",
+            "deleteManyFilter",
+            "lookupSchema",
+            "lookupLocal",
+            "lookupForeign",
+            "reshapedLookupSchema",
+            "reshapedLookupLocal",
+            "reshapedLookupForeign",
+            "reshapedLookupRow",
+            "reshapedLookupElement",
+            "reshapedLookupUnwound"
+          ],
+          "manualReview": ".scratch/mongodb-odm/release-37-editor-review.md"
+        }
+      },
+      "nodeLine": "26",
+      "serverLine": "8_3",
+      "attempts": [
+        {
+          "status": "passed",
+          "at": "2026-12-28T18:40:15.219Z"
+        }
+      ]
+    },
+    {
+      "suite": "runtime",
+      "node": "26.15.1",
+      "typescript": "5.9.3",
+      "module": "nodenext",
+      "driver": "8.0.0",
+      "server": "9.0.9",
+      "replicaSet": "mongoshape-expansion-909",
+      "status": "passed",
+      "command": [
+        "node",
+        "node_modules/vitest/vitest.mjs",
+        "run"
+      ],
+      "execution": [
+        " Test Files  2 passed (2)",
+        "      Tests  226 passed (226)",
+        "   Duration  23.66s (tests 100%)"
+      ],
+      "versions": {
+        "node": "26.15.1",
+        "typescript": "5.9.3",
+        "nodeTypes": "26.6.12",
+        "module": "nodenext",
+        "packageVersion": "0.1.0",
+        "peerRange": "^7.6.0 || ^8.0.0",
+        "engineRange": "^22.24.0 || ^24.0.0 || ^26.0.0",
+        "freshDriver": "8.0.0",
+        "shopDriverBefore": "8.0.0",
+        "shopDriverAfter": "8.0.0",
+        "editor": {
+          "elapsedMs": 1154,
+          "diagnostics": 9,
+          "completionContexts": [
+            "inline",
+            "inlinePipeline",
+            "returnedPipeline",
+            "groupedSort",
+            "grouped",
+            "namedKeyChild",
+            "projected",
+            "renamed",
+            "inferredQueryRow",
+            "copied",
+            "arrayField",
+            "updateOperator",
+            "updateOperatorSecond",
+            "setPath",
+            "unsetPath",
+            "incPath",
+            "pushPath",
+            "addToSetPath",
+            "addToSetValue",
+            "insertChoice",
+            "arrayOperators",
+            "arrayChoice",
+            "elementOperator",
+            "elementField",
+            "elementFieldWithContainers",
+            "elementCondition",
+            "elementChoice",
+            "extremaDatePath",
+            "extremaAmountPath",
+            "unwoundElementField",
+            "pushValue",
+            "deleteOneFilter",
+            "deleteManyFilter",
+            "lookupSchema",
+            "lookupLocal",
+            "lookupForeign",
+            "reshapedLookupSchema",
+            "reshapedLookupLocal",
+            "reshapedLookupForeign",
+            "reshapedLookupRow",
+            "reshapedLookupElement",
+            "reshapedLookupUnwound"
+          ],
+          "manualReview": ".scratch/mongodb-odm/release-37-editor-review.md"
+        }
+      },
+      "nodeLine": "26",
+      "serverLine": "9_0",
+      "attempts": [
+        {
+          "status": "passed",
+          "at": "2026-12-28T18:40:39.165Z"
         }
       ]
     },
@@ -3101,8 +3101,8 @@
       ],
       "execution": [
         " Test Files  2 passed (2)",
-        "      Tests  225 passed (225)",
-        "   Duration  24.77s (tests 100%)"
+        "      Tests  226 passed (226)",
+        "   Duration  24.59s (tests 99%)"
       ],
       "versions": {
         "node": "22.24.0",
@@ -3116,7 +3116,7 @@
         "shopDriverBefore": "7.6.0",
         "shopDriverAfter": "7.6.0",
         "editor": {
-          "elapsedMs": 1307,
+          "elapsedMs": 1273,
           "diagnostics": 9,
           "completionContexts": [
             "inline",
@@ -3170,7 +3170,7 @@
       "attempts": [
         {
           "status": "passed",
-          "at": "2026-12-28T17:29:51.858Z"
+          "at": "2026-12-28T18:41:04.207Z"
         }
       ]
     },
@@ -3190,8 +3190,8 @@
       ],
       "execution": [
         " Test Files  2 passed (2)",
-        "      Tests  225 passed (225)",
-        "   Duration  23.92s (tests 100%)"
+        "      Tests  226 passed (226)",
+        "   Duration  27.37s (tests 100%)"
       ],
       "versions": {
         "node": "22.24.0",
@@ -3205,7 +3205,7 @@
         "shopDriverBefore": "8.0.0",
         "shopDriverAfter": "8.0.0",
         "editor": {
-          "elapsedMs": 1269,
+          "elapsedMs": 1229,
           "diagnostics": 9,
           "completionContexts": [
             "inline",
@@ -3259,10 +3259,10 @@
       "attempts": [
         {
           "status": "passed",
-          "at": "2026-12-28T17:30:16.056Z"
+          "at": "2026-12-28T18:41:31.905Z"
         }
       ]
     }
   ],
-  "finishedAt": "2026-12-28T17:30:16.056Z"
+  "finishedAt": "2026-12-28T18:41:31.906Z"
 }
