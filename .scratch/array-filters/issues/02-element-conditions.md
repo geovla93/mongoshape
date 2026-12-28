@@ -1,6 +1,6 @@
 # Require one address to satisfy every condition
 
-Status: open
+Status: claimed
 Type: task
 Blocked by: 01
 
