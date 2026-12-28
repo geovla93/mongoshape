@@ -58,6 +58,10 @@ A field that may hold `null` when present. A field can be both nullable and opti
 
 A condition that determines which **Documents** match an operation.
 
+**Element condition**
+
+A condition that one embedded **Document** in an array must satisfy in full. An order with a Greek address and a separate US address with postal code 10558 fails a request for a Greek address with that postal code.
+
 **Partial update**
 
 A change to selected fields of an existing **Document**. Fields outside the change keep their stored values.
@@ -73,6 +77,10 @@ A read of a **Document** without a **Projection** restricting its fields. It exp
 **Validated read**
 
 A read that checks the returned **Documents** against the shape expected for that operation. A valid **Aggregation pipeline** result does not establish that every source document matched the **Collection definition**.
+
+**Query row**
+
+One **Document** in the result of a find or an **Aggregation pipeline**. Its fields reflect the **Projection** or the last **Stage** of that query.
 
 **Aggregation pipeline**
 
@@ -90,10 +98,26 @@ One operation in an **Aggregation pipeline**. The documents a stage emits determ
 
 The value that determines which **Documents** belong to the same group. For example, grouping orders by customer gives each customer one group.
 
+**Named group key**
+
+A **Group key** made up of one or more named scalar values. For example, a customer and an order status together identify one group for each customer and status combination.
+
 **Accumulator**
 
 A calculation that combines the **Documents** in one group into a single value, such as a total amount or a count of orders.
 
 **Output alias**
 
-The name a **Stage** gives a copied field or an **Accumulator** result in both the application and the output **Document**. A copied **Document** keeps its inner **Field name mapping**.
+The name a **Stage** gives a result field in both the application and the output **Document**. A copied **Document** keeps its inner **Field name mapping**.
+
+**Unwind**
+
+A **Stage** that produces one **Query row** per array element, with that element in place of the array. Two equal elements represent two occurrences.
+
+**Equality join**
+
+A **Stage** that adds an array of matching **Documents** from a **Collection** to each incoming **Query row**. A row with no matches keeps an empty array.
+
+**Facet**
+
+A **Stage** that collects the results of independent **Pipeline branches** over the same input into one **Document**. Each branch has its own **Output alias** and array of **Query rows**.
