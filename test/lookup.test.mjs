@@ -123,6 +123,12 @@ it("offers each aggregation row shape and diagnoses a discarded field at its use
     'const summary = totals.group({ _id: null, sum: { $sum: "$total" }, customers: { $count: {} } })',
     'const renamed = totals.project({ _id: 0, customerId: "$_id" })',
     'const leaderboard = totals.project({ _id: 0, customerId: "$_id", total: 1 })',
+    'const named = bound.aggregate().group({ _id: { customer: "$customerId", state: "$status" }, total: { $sum: "$amount" } })',
+    'named.match({ "_id.state": "paid" })',
+    'named.match({ "_id.customer": "c1" })',
+    'named.sort({ "_id.customer": 1 })',
+    'const namedProjection = named.project({ _id: 0, customerId: "$_id.customer", total: 1 })',
+    "namedProjection.match({  })",
     "totals.sort({  total: 1,  })",
     "renamed.sort({  customerId: 1,  })",
     "leaderboard.sort({  customerId: 1,  })",
@@ -175,6 +181,18 @@ it("offers each aggregation row shape and diagnoses a discarded field at its use
     expect(renamedCompletions).toContain("customerId")
     expect(renamedCompletions).not.toContain("total")
     expect(renamedCompletions).not.toContain("status")
+    const namedPosition =
+      source.indexOf("namedProjection.match({  })") + "namedProjection.match({  ".length
+    const namedCompletions = probe.entriesAt(fileName, namedPosition)
+    expect(namedCompletions).toEqual(expect.arrayContaining(["customerId", "total"]))
+    expect(namedCompletions).not.toContain("status")
+    const namedPathPosition = source.indexOf('"_id.state": "paid"') + '"_id.'.length
+    const namedPathCompletions = probe.entriesAt(fileName, namedPathPosition)
+    expect(namedPathCompletions).toContain("_id.customer")
+    expect(namedPathCompletions).not.toContain("_id.customer_id")
+    const namedValuePosition = source.indexOf('"_id.state": "paid"') + '"_id.state": "'.length
+    const namedValueCompletions = probe.entriesAt(fileName, namedValuePosition)
+    expect(namedValueCompletions).toEqual(expect.arrayContaining(["open", "paid"]))
     const destinationPosition =
       source.indexOf("repeatedDestination.match({  })") + "repeatedDestination.match({  ".length
     const destinationCompletions = probe.entriesAt(fileName, destinationPosition)
@@ -6786,6 +6804,40 @@ describe("installed application on a replica set", () => {
         { _id: { customer: "c1", state: "paid" }, total: 110, orders: 2 },
         { _id: { customer: "c2", state: "paid" }, total: 65, orders: 1 },
       ])
+      const projectedPaid = grouped
+        .match({ "_id.state": "paid" })
+        .sort({ "_id.customer": 1 })
+        .project({ _id: 0, customerId: "$_id.customer", total: 1 })
+      expect(await projectedPaid.toArray()).toStrictEqual([
+        { customerId: "c1", total: 110 },
+        { customerId: "c2", total: 65 },
+      ])
+      expect(
+        await grouped.project({ _id: 0, key: "$_id" }).match({ "key.state": "paid" }).toArray(),
+      ).toStrictEqual([
+        { key: { customer: "c1", state: "paid" } },
+        { key: { customer: "c2", state: "paid" } },
+      ])
+      expect(
+        await grouped
+          .group({ _id: "$_id.state", total: { $sum: "$total" } })
+          .sort({ _id: 1 })
+          .toArray(),
+      ).toStrictEqual([
+        { _id: "open", total: 10 },
+        { _id: "paid", total: 175 },
+      ])
+      expect(() => grouped.sort({ _id: 1 })).toThrow(api.MongoShapeValidationError)
+      expect(() => grouped.match({ "_id.customer_id": "c1" })).toThrow(
+        api.MongoShapeValidationError,
+      )
+      expect(() => grouped.match({ "_id.state": "pending" })).toThrow(api.MongoShapeValidationError)
+      const iteratedProjected = []
+      for await (const row of projectedPaid) iteratedProjected.push(row)
+      expect(iteratedProjected).toStrictEqual([
+        { customerId: "c1", total: 110 },
+        { customerId: "c2", total: 65 },
+      ])
       expect(
         await native
           .aggregate([
@@ -6848,6 +6900,61 @@ describe("installed application on a replica set", () => {
           .group({ _id: { customer: "$customerId", state: "$status" }, orders: { $count: {} } })
           .toArray(),
       ).toStrictEqual([])
+      const session = client.startSession()
+      const aggregateBoundary = vi.spyOn(api.Collection.prototype, "aggregate")
+      try {
+        await bound
+          .aggregate({ session })
+          .group({ _id: { customer: "$customerId", state: "$status" }, total: { $sum: "$amount" } })
+          .toArray()
+        expect(aggregateBoundary.mock.calls.at(-1)?.[1]?.session).toBe(session)
+      } finally {
+        await session.endSession()
+      }
+
+      await native.insertOne({
+        _id: new api.ObjectId(),
+        amount: 5,
+        status: "open",
+        placed_at: new Date("2026-01-05T00:00:00.000Z"),
+      })
+      const retainedComponentError = await validationError(
+        bound
+          .aggregate()
+          .group({ _id: { customer: "$customerId", state: "$status" }, total: { $sum: "$amount" } })
+          .toArray(),
+      )
+      expect(retainedComponentError).toMatchObject({
+        operation: "aggregate",
+        phase: "result",
+        path: "_id.customer",
+        reason: "missingField",
+      })
+      const droppedComponentTotals = await bound
+        .aggregate()
+        .group({ _id: { state: "$status" }, total: { $sum: "$amount" } })
+        .sort({ "_id.state": 1 })
+        .toArray()
+      const independentTotals = await native
+        .aggregate([
+          { $group: { _id: { state: "$status" }, total: { $sum: "$amount" } } },
+          { $sort: { "_id.state": 1 } },
+        ])
+        .toArray()
+      expect(droppedComponentTotals).toStrictEqual([
+        { _id: { state: "open" }, total: 15 },
+        { _id: { state: "paid" }, total: 175 },
+      ])
+      expect(droppedComponentTotals).toStrictEqual(independentTotals)
+      await expect(
+        (async () => {
+          for await (const _row of bound
+            .aggregate()
+            .group({ _id: { customer: "$customerId" }, orders: { $count: {} } })) {
+            // consume every row
+          }
+        })(),
+      ).rejects.toMatchObject({ path: "_id.customer", phase: "result" })
     } finally {
       await native.drop()
     }
