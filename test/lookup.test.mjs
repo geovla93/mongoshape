@@ -8015,6 +8015,244 @@ describe("unwind aggregate rows", () => {
     })
     aggregateSpy.mockRestore()
   })
+
+  it("keeps filters, both unwind modes, combined accumulators and guarded writes consistent", async () => {
+    const definition = api.collection("combined_contract_orders", {
+      id: api.objectId("_id"),
+      customerId: api.string("customer_id"),
+      status: api.oneOf(["open", "paid"]),
+      amount: api.number(),
+      labels: api.array(api.string().nullable()).nullable().optional(),
+      requiredLabels: api.array("required_labels", api.string()),
+      shipping: api
+        .object("shipping_address", {
+          postalCode: api.string("postal_code"),
+          flags: api.array("flags", api.string()),
+          addresses: api
+            .array("address_list", api.object({ postalCode: api.string("postal_code") }))
+            .optional(),
+        })
+        .optional(),
+    })
+    const native = database.collection("combined_contract_orders")
+    const bound = api.mongoshape(database, { schema: { orders: definition } }).orders
+    const ids = Array.from({ length: 5 }, () => new api.ObjectId())
+    await native.insertMany([
+      {
+        _id: ids[0],
+        customer_id: "c1",
+        status: "paid",
+        amount: 65,
+        required_labels: [],
+        shipping_address: { postal_code: "10558", flags: [] },
+      },
+      {
+        _id: ids[1],
+        customer_id: "c1",
+        status: "paid",
+        amount: 45,
+        required_labels: ["paid", "paid"],
+        shipping_address: {
+          postal_code: "11527",
+          flags: ["safe"],
+          address_list: [{ postal_code: "10558" }],
+        },
+      },
+      {
+        _id: ids[2],
+        customer_id: "c2",
+        status: "open",
+        amount: 10,
+        required_labels: [],
+        shipping_address: { postal_code: "10001", flags: [] },
+        labels: null,
+      },
+      {
+        _id: ids[3],
+        customer_id: "c2",
+        status: "open",
+        amount: 20,
+        required_labels: [],
+        shipping_address: { postal_code: "10431", flags: [] },
+        labels: [],
+      },
+      {
+        _id: ids[4],
+        customer_id: "c2",
+        status: "open",
+        amount: 30,
+        required_labels: [],
+        shipping_address: { postal_code: "10671", flags: [] },
+        labels: [null, "sale", "sale"],
+      },
+      {
+        _id: new api.ObjectId(),
+        customer_id: "c2",
+        status: "open",
+        amount: 40,
+        required_labels: [],
+        shipping_address: { postal_code: "10777", flags: [] },
+      },
+    ])
+
+    const nullableElement = await bound.find({ labels: { $contains: null } }).toArray()
+    expect(nullableElement.map(({ id }) => id)).toStrictEqual([ids[4]])
+    const labels = await bound.aggregate().unwind("$labels").toArray()
+    expect(labels.map(({ id, labels: label }) => [id, label])).toStrictEqual([
+      [ids[4], null],
+      [ids[4], "sale"],
+      [ids[4], "sale"],
+    ])
+    const preserved = await bound
+      .aggregate()
+      .unwind("$labels", { preserveNullAndEmptyArrays: true })
+      .toArray()
+    expect(
+      preserved.filter(({ id }) => ids.slice(0, 4).some((candidate) => candidate.equals(id))),
+    ).toHaveLength(4)
+    expect(preserved.find(({ id }) => id.equals(ids[2]))).toMatchObject({
+      id: ids[2],
+      labels: null,
+    })
+    expect(preserved.find(({ id }) => id.equals(ids[3]))).toStrictEqual({
+      id: ids[3],
+      customerId: "c2",
+      status: "open",
+      amount: 20,
+      requiredLabels: [],
+      shipping: { postalCode: "10431", flags: [] },
+    })
+
+    const grouped = await bound
+      .aggregate()
+      .group({
+        _id: { customer: "$customerId", state: "$status" },
+        low: { $min: "$amount" },
+        high: { $max: "$amount" },
+        mean: { $avg: "$amount" },
+        total: { $sum: "$amount" },
+        orders: { $count: {} },
+      })
+      .toArray()
+    expect(
+      grouped.toSorted((left, right) => left._id.customer.localeCompare(right._id.customer)),
+    ).toStrictEqual([
+      {
+        _id: { customer: "c1", state: "paid" },
+        low: 45,
+        high: 65,
+        mean: 55,
+        total: 110,
+        orders: 2,
+      },
+      {
+        _id: { customer: "c2", state: "open" },
+        low: 10,
+        high: 40,
+        mean: 25,
+        total: 100,
+        orders: 4,
+      },
+    ])
+    const regrouped = await bound
+      .aggregate()
+      .group({
+        _id: { customer: "$customerId", state: "$status" },
+        low: { $min: "$amount" },
+        high: { $max: "$amount" },
+        mean: { $avg: "$amount" },
+        total: { $sum: "$amount" },
+        orders: { $count: {} },
+      })
+      .project({ _id: 0, state: "$_id.state", total: 1, orders: 1 })
+      .match({ state: "paid" })
+      .group({ _id: "$state", total: { $sum: "$total" }, orders: { $sum: "$orders" } })
+      .toArray()
+    expect(regrouped).toStrictEqual([{ _id: "paid", total: 110, orders: 2 }])
+
+    await expect(
+      bound.updateOne({ id: ids[1] }, { $push: { requiredLabels: "paid" } }),
+    ).resolves.toMatchObject({ matchedCount: 1, modifiedCount: 1 })
+    await expect(
+      bound.updateOne({ id: ids[1] }, { $addToSet: { requiredLabels: "paid" } }),
+    ).resolves.toMatchObject({ matchedCount: 1, modifiedCount: 0 })
+    await expect(
+      bound.updateOne({ id: ids[1] }, { $addToSet: { requiredLabels: "expedite" } }),
+    ).resolves.toMatchObject({ matchedCount: 1, modifiedCount: 1 })
+    expect((await native.findOne({ _id: ids[1] })).required_labels.toSorted()).toStrictEqual([
+      "expedite",
+      "paid",
+      "paid",
+      "paid",
+    ])
+    expect(
+      (await bound.find({ requiredLabels: { $contains: "expedite" } }).toArray()).map(
+        ({ requiredLabels }) => requiredLabels.toSorted(),
+      ),
+    ).toStrictEqual([["expedite", "paid", "paid", "paid"]])
+    expect(
+      (await bound.aggregate().unwind("$requiredLabels").toArray())
+        .filter(({ id }) => id.equals(ids[1]))
+        .map(({ requiredLabels }) => requiredLabels)
+        .toSorted(),
+    ).toStrictEqual(["expedite", "paid", "paid", "paid"])
+    expect(
+      (
+        await bound
+          .aggregate()
+          .unwind("$requiredLabels", { preserveNullAndEmptyArrays: true })
+          .toArray()
+      )
+        .filter(({ id }) => id.equals(ids[1]))
+        .map(({ requiredLabels }) => requiredLabels)
+        .toSorted(),
+    ).toStrictEqual(["expedite", "paid", "paid", "paid"])
+    await expect(
+      bound.updateOne({ id: ids[1] }, { $push: { labels: "x" } }),
+    ).rejects.toBeInstanceOf(api.MongoShapeValidationError)
+
+    const savedElementCondition = {
+      "shipping.addresses": { $elemMatch: { postalCode: "10558" } },
+    }
+    const driverWrites = []
+    const nativeUpdateOne = api.Collection.prototype.updateOne
+    const updateSpy = vi.spyOn(api.Collection.prototype, "updateOne").mockImplementation(function (
+      ...args
+    ) {
+      driverWrites.push(args)
+      return nativeUpdateOne.apply(this, args)
+    })
+    await expect(
+      bound.updateOne(savedElementCondition, { $addToSet: { "shipping.flags": "urgent" } }),
+    ).rejects.toMatchObject({ path: "shipping.flags", reason: "unsafeNestedUpdate" })
+    await expect(
+      bound.updateOne(
+        { $or: [{ shipping: { $hasValue: true } }, { status: "paid" }], ...savedElementCondition },
+        { $addToSet: { "shipping.flags": "urgent" } },
+      ),
+    ).rejects.toMatchObject({ path: "shipping.flags", reason: "unsafeNestedUpdate" })
+    expect(driverWrites).toHaveLength(0)
+    expect((await native.findOne({ _id: ids[1] })).shipping_address.flags).toStrictEqual(["safe"])
+    await bound.updateOne(
+      { $and: [{ shipping: { $hasValue: true } }, savedElementCondition] },
+      { $addToSet: { "shipping.flags": "urgent" } },
+    )
+    expect(driverWrites).toHaveLength(1)
+    expect(driverWrites[0][0]).toStrictEqual({
+      $and: [
+        { $and: [{}, { shipping_address: { $exists: true, $ne: null } }] },
+        { "shipping_address.address_list": { $elemMatch: { postal_code: "10558" } } },
+      ],
+    })
+    expect(driverWrites[0][1].$addToSet["shipping_address.flags"]).toBe("urgent")
+    expect((await native.findOne({ _id: ids[1] })).shipping_address.flags).toStrictEqual([
+      "safe",
+      "urgent",
+    ])
+    updateSpy.mockRestore()
+
+    await native.deleteMany({})
+  })
 })
 
 const createShopBindings = (database) => {
