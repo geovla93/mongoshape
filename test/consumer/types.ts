@@ -1069,6 +1069,8 @@ elementFilterBound
     // @ts-expect-error A projected-row union is rejected if one alternative omits the array.
     destinations: { $elemMatch: { country: "GR" } },
   })
+// @ts-expect-error One projected-row alternative does not contain this array.
+void elementFilterBound.aggregate().project(projectedElementUnion).unwind("$destinations")
 const unchangedElementRows = elementFilterBound.find({
   addresses: { $elemMatch: { country: "GR", postalCode: "10558" } },
 })
@@ -1085,6 +1087,56 @@ const unchangedElementRowExact: Equal<
   Awaited<ReturnType<typeof unchangedElementRows.toArray>>[number],
   ExpectedElementReadRow
 > = true
+const unwoundTags = membershipFilterBound.aggregate().unwind("$tags")
+const unwoundTagRowExact: Equal<
+  Awaited<ReturnType<typeof unwoundTags.toArray>>[number],
+  { id: ObjectId; tags: "sale" | "vip" | null }
+> = true
+const unwoundTagHelperRowExact: Equal<
+  InferQueryRow<typeof unwoundTags>,
+  { id: ObjectId; tags: "sale" | "vip" | null }
+> = true
+void unwoundTagRowExact
+void unwoundTagHelperRowExact
+const nestedArrayDefinition = collection("nested-array-orders", {
+  id: objectId("_id"),
+  groups: array(array(string())),
+})
+const nestedArrayBound = mongoshape(nativeDb, {
+  schema: { orders: nestedArrayDefinition },
+}).orders
+// @ts-expect-error Unwind does not flatten arrays of arrays.
+void nestedArrayBound.aggregate().unwind("$groups")
+const unwindChoiceDefinition = collection("unwind-choice-orders", {
+  id: objectId("_id"),
+  tags: array(string()),
+  aliases: array(oneOf(["primary", "secondary"])),
+})
+const unwindChoiceBound = mongoshape(nativeDb, {
+  schema: { orders: unwindChoiceDefinition },
+}).orders
+declare const chosenArrayPath: "$tags" | "$aliases"
+const chosenArrayRows = unwindChoiceBound.aggregate().unwind(chosenArrayPath).toArray()
+type ExpectedChosenArrayRow =
+  | { id: ObjectId; tags: string; aliases: ("primary" | "secondary")[] }
+  | { id: ObjectId; tags: string[]; aliases: "primary" | "secondary" }
+const chosenArrayRowExact: Equal<Awaited<typeof chosenArrayRows>[number], ExpectedChosenArrayRow> =
+  true
+void chosenArrayRowExact
+void unwoundTags.group({ _id: "$tags", count: { $count: {} } })
+// @ts-expect-error Unwind replaces the array with its element and removes array operators.
+void unwoundTags.match({ tags: { $contains: "sale" } })
+void membershipFilterBound.aggregate().match({ tags: { $contains: "sale" } })
+void elementFilterBound.aggregate().unwind("$addresses").match({ "addresses.postalCode": "10558" })
+// @ts-expect-error Dotted operands are not top-level arrays.
+void elementFilterBound.aggregate().unwind("$addresses.postalCode")
+// @ts-expect-error Unwind accepts a top-level array reference only.
+void membershipFilterBound.aggregate().unwind("$tags.0")
+// @ts-expect-error Unwind rejects an already scalar field.
+void membershipFilterBound.aggregate().unwind("$id")
+const broadUnwindReference: string = "$tags"
+// @ts-expect-error Broad references cannot prove a legal array field.
+void membershipFilterBound.aggregate().unwind(broadUnwindReference)
 void unchangedElementRowExact
 const alternativeWithoutAddresses =
   Math.random() > 0.5
