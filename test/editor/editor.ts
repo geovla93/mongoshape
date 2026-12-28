@@ -1,6 +1,7 @@
 import { MongoClient, ObjectId } from "mongodb"
 import {
   collection,
+  array,
   InferCollectionSelect,
   mongoshape,
   number,
@@ -22,6 +23,20 @@ const orders = collection("orders", {
 const bound = mongoshape(new MongoClient("mongodb://127.0.0.1:27017").db(), {
   schema: { shopOrders: orders },
 }).shopOrders
+const taggedOrders = collection("tagged-orders", {
+  id: objectId("_id"),
+  tags: array(oneOf(["sale", "vip"]).nullable())
+    .nullable()
+    .optional(),
+})
+const taggedBound = mongoshape(new MongoClient("mongodb://127.0.0.1:27017").db(), {
+  schema: { taggedOrders },
+}).taggedOrders
+taggedBound.find({/*completion:arrayField*/})
+taggedBound.find({
+  tags: { /*completion:arrayOperators*/ $contains: /*completion:arrayChoice*/ "sale" },
+})
+taggedBound.find({ tags: { $all: ["sale"], $size: 2 } })
 type Order = InferCollectionSelect<typeof orders>
 
 const inlineFilter = bound.find({ status: "paid" /*completion:inline*/ })

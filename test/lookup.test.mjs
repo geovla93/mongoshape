@@ -1608,6 +1608,133 @@ describe("installed application on a replica set", () => {
     expect(findOneSpy).not.toHaveBeenCalled()
   })
 
+  it("filters mapped arrays by exact length and all requested values", async () => {
+    const definition = api.collection("array-membership-filters", {
+      id: api.objectId("_id"),
+      tags: api
+        .array("labels", api.oneOf(["sale", "vip"]).nullable())
+        .nullable()
+        .optional(),
+      stamps: api.array(api.date()).optional(),
+    })
+    const bound = api.mongoshape(first, { schema: { arrayMembership: definition } }).arrayMembership
+    const native = first.collection("array-membership-filters")
+    const ids = await Promise.all([
+      bound.insertOne({}),
+      bound.insertOne({ tags: null }),
+      bound.insertOne({ tags: [] }),
+      bound.insertOne({ tags: [null] }),
+      bound.insertOne({ tags: ["sale"] }),
+      bound.insertOne({ tags: ["vip", "sale"] }),
+      bound.insertOne({ tags: ["sale", "sale"] }),
+    ])
+    const malformedId = new api.ObjectId()
+    await native.insertOne({ _id: malformedId, labels: "sale" })
+
+    const storedDate = new Date("2026-01-02T03:04:05.000Z")
+    const dateId = await bound.insertOne({ stamps: [storedDate] })
+    const mutableDate = new Date(storedDate)
+    const lazyDateQuery = bound.find({ stamps: { $all: [mutableDate] } })
+    mutableDate.setTime(0)
+    expect((await lazyDateQuery.toArray()).map((row) => row.id)).toEqual([dateId])
+
+    const filter = { tags: { $all: ["sale", "vip"], $size: 2 } }
+    expect((await bound.find(filter).toArray()).map((row) => row.id)).toEqual([ids[5]])
+    expect(
+      commands.find(
+        (event) =>
+          event.commandName === "find" &&
+          event.command.find === "array-membership-filters" &&
+          event.command.filter?.labels?.$all?.length === 2,
+      )?.command.filter,
+    ).toStrictEqual({ labels: { $all: ["sale", "vip"], $size: 2, $type: "array" } })
+    expect(
+      await bound.updateOne(
+        { id: malformedId, tags: { $all: ["sale"] } },
+        { $set: { tags: ["vip"] } },
+      ),
+    ).toMatchObject({ matchedCount: 0, modifiedCount: 0 })
+    expect(await bound.deleteOne({ id: malformedId, tags: { $all: ["sale"] } })).toBe(0)
+    expect((await bound.find({ tags: { $size: 0 } }).toArray()).map((row) => row.id)).toEqual([
+      ids[2],
+    ])
+    expect(
+      (await bound.find({ tags: { $all: ["sale"] } }).toArray())
+        .map((row) => String(row.id))
+        .sort(),
+    ).toEqual([ids[4], ids[5], ids[6]].map(String).sort())
+    expect(
+      (await bound.find({ tags: { $all: ["sale", "sale"] } }).toArray())
+        .map((row) => String(row.id))
+        .sort(),
+    ).toEqual([ids[4], ids[5], ids[6]].map(String).sort())
+    expect(await bound.find({ tags: { $size: 2_147_483_647 } }).toArray()).toEqual([])
+    expect(
+      (
+        await bound
+          .find({ $or: [{ tags: { $all: ["sale", "vip"], $size: 2 } }, { tags: { $size: 0 } }] })
+          .toArray()
+      )
+        .map((row) => String(row.id))
+        .sort(),
+    ).toEqual([ids[2], ids[5]].map(String).sort())
+    expect(
+      (
+        await bound
+          .aggregate()
+          .project({ id: 1, selectedTags: "$tags" })
+          .match({ selectedTags: { $all: ["sale", "vip"], $size: 2 } })
+          .toArray()
+      ).map((row) => row.id),
+    ).toEqual([ids[5]])
+    expect(await bound.find({ tags: { $all: ["sale"] } }).toArray()).not.toContainEqual(
+      expect.objectContaining({ id: malformedId }),
+    )
+
+    const callsBeforeInvalid = commands.filter((event) =>
+      ["find", "count", "update", "delete"].includes(event.commandName),
+    ).length
+    for (const size of [-1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, 2_147_483_648]) {
+      expect(() => bound.find({ tags: { $size: size } })).toThrow(
+        expect.objectContaining({ path: "tags.$size", reason: "typeMismatch" }),
+      )
+    }
+    await expect(
+      bound.updateOne({ tags: { $size: -1 } }, { $set: { tags: [] } }),
+    ).rejects.toMatchObject({
+      path: "tags.$size",
+      reason: "typeMismatch",
+    })
+    await expect(bound.deleteOne({ tags: { $size: -1 } })).rejects.toMatchObject({
+      path: "tags.$size",
+      reason: "typeMismatch",
+    })
+    const sparse = []
+    sparse.length = 1
+    expect(() => bound.find({ tags: { $all: sparse } })).toThrow(
+      expect.objectContaining({ path: "tags.$all.0", reason: "sparseArray" }),
+    )
+    expect(() => bound.find({ tags: { $all: [] } })).toThrow(
+      expect.objectContaining({ path: "tags.$all", reason: "invalidFilter" }),
+    )
+    const extraKeyList = ["sale"]
+    Object.defineProperty(extraKeyList, "extra", { value: true })
+    expect(() => bound.find({ tags: { $all: extraKeyList } })).toThrow(
+      expect.objectContaining({ path: "tags.$all", reason: "invalidArray" }),
+    )
+    expect(() => bound.find({ tags: { $all: [null] } })).toThrow(
+      expect.objectContaining({ path: "tags.$all.0", reason: "typeMismatch" }),
+    )
+    expect(() => bound.find({ tags: { $all: ["pending"] } })).toThrow(
+      expect.objectContaining({ path: "tags.$all.0", reason: "typeMismatch" }),
+    )
+    expect(
+      commands.filter((event) => ["find", "count", "update", "delete"].includes(event.commandName)),
+    ).toHaveLength(callsBeforeInvalid)
+
+    await native.deleteMany({})
+  })
+
   it("keeps optional embedded presence and null checks precise in logical filters", async () => {
     const definition = api.collection("optional_embedded_filters", {
       id: api.objectId("_id"),

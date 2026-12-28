@@ -449,6 +449,7 @@ Optional fields can be missing. Nullable fields can contain `null`. These filter
 | `{ tags: { $exists: false } }` | A missing `tags` field |
 | `{ tags: { $isNull: true } }` | A `tags` field set to `null` |
 | `{ tags: { $contains: null } }` | A `tags` array containing a `null` element |
+| `{ tags: { $all: ["sale", "vip"], $size: 2 } }` | A `tags` array containing both values and exactly two elements |
 | `{ shipping: { $hasValue: true } }` | A present, non-null `shipping` document |
 
 An empty `tags` array matches none of the three tag filters shown here. `{ tags: { $exists: true } }` includes an explicit `null` value. The element type must be nullable to use `$contains: null`.
@@ -476,6 +477,7 @@ void nestedBound.find({ note: { $isNull: true } })
 void nestedBound.find({ tags: { $exists: false } })
 void nestedBound.find({ tags: { $isNull: true } })
 void nestedBound.find({ tags: { $contains: null } })
+void nestedBound.find({ tags: { $all: ["sale", "vip"], $size: 2 } })
 void nestedBound.find({ shipping: { $hasValue: true } })
 
 const matchingOrders = await nestedBound.find({ tags: { $contains: null } }).toArray()

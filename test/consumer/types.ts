@@ -1012,6 +1012,45 @@ const presenceFilterOrders = collection("presence-filter-orders", {
 })
 const presenceFilterDb = mongoshape(nativeDb, { schema: { orders: presenceFilterOrders } }).orders
 void presenceFilterDb.find({ details: { $exists: false }, tags: { $exists: true } })
+const membershipFilterDefinition = collection("membership-filter-orders", {
+  id: objectId("_id"),
+  tags: array(oneOf(["sale", "vip"]).nullable())
+    .nullable()
+    .optional(),
+})
+const membershipFilterBound = mongoshape(nativeDb, {
+  schema: { orders: membershipFilterDefinition },
+}).orders
+void membershipFilterBound.find({ tags: { $all: ["sale", "vip"], $size: 2 } })
+void membershipFilterBound.find({ tags: { $all: ["sale"] as const, $size: 0 } })
+void membershipFilterBound.find({ tags: { $size: 2_147_483_647 } })
+const dynamicArraySize: number = Math.random() > 0.5 ? 2 : 3
+void membershipFilterBound.find({ tags: { $size: dynamicArraySize } })
+const allTagsFilter = { tags: { $all: ["sale", "vip"], $size: 2 } } as const
+void membershipFilterBound.findOne(allTagsFilter)
+void membershipFilterBound.countDocuments(allTagsFilter)
+void membershipFilterBound.distinct("id", allTagsFilter)
+void membershipFilterBound.updateOne(allTagsFilter, { $set: { tags: ["sale"] } })
+void membershipFilterBound.updateMany(allTagsFilter, { $set: { tags: ["sale"] } })
+void membershipFilterBound.deleteOne(allTagsFilter)
+void membershipFilterBound.deleteMany(allTagsFilter)
+void membershipFilterBound.aggregate().match(allTagsFilter)
+// @ts-expect-error $all must have at least one requested value.
+void membershipFilterBound.find({ tags: { $all: [] } })
+// @ts-expect-error $all excludes null even for nullable array elements.
+void membershipFilterBound.find({ tags: { $all: [null] } })
+// @ts-expect-error $all values must be declared element choices.
+void membershipFilterBound.find({ tags: { $all: ["pending"] } })
+// @ts-expect-error array filter operators reject extra keys.
+void membershipFilterBound.find({ tags: { $all: ["sale"], typo: true } })
+// @ts-expect-error $size rejects negative literals.
+void membershipFilterBound.find({ tags: { $size: -1 } })
+// @ts-expect-error $size rejects fractional literals.
+void membershipFilterBound.find({ tags: { $size: 1.5 } })
+// @ts-expect-error $size rejects values over the server integer limit.
+void membershipFilterBound.find({ tags: { $size: 2_147_483_648 } })
+// @ts-expect-error $all is only available for arrays.
+void membershipFilterBound.find({ id: { $all: ["sale"] } })
 // @ts-expect-error Non-scalar fields only support presence checks.
 void presenceFilterDb.find({ details: { $eq: { label: "x" } } })
 // @ts-expect-error Non-scalar fields require a presence operator.

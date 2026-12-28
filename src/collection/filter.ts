@@ -41,6 +41,10 @@ type ElementValue<E> = E extends { readonly kind: "object" | "array" }
 type ArrayFilterOperators<F> = {
   readonly $exists?: boolean
   readonly $contains?: F extends { readonly element?: infer E } ? ElementValue<E> : never
+  readonly $all?: F extends { readonly element?: infer E }
+    ? readonly [Exclude<ElementValue<E>, null>, ...Exclude<ElementValue<E>, null>[]]
+    : never
+  readonly $size?: number
 } & (F extends { readonly isNullable: true } ? { readonly $isNull?: true } : unknown)
 type ArrayFilterValue<F> = ArrayFilterOperators<F> & AtLeastOne<ArrayFilterOperators<F>>
 export type FieldFilterValue<F> = F extends { readonly kind: "object" }
@@ -73,6 +77,46 @@ export type Filter<S extends FieldShape> = FieldPathFilters<S> & {
   readonly $and?: readonly [Filter<S>, ...Filter<S>[]]
   readonly $or?: readonly [Filter<S>, ...Filter<S>[]]
 }
+type Digit = "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9"
+type DigitsAtMost = {
+  "0": "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9"
+  "1": "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9"
+  "2": "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9"
+  "3": "3" | "4" | "5" | "6" | "7" | "8" | "9"
+  "4": "4" | "5" | "6" | "7" | "8" | "9"
+  "5": "5" | "6" | "7" | "8" | "9"
+  "6": "6" | "7" | "8" | "9"
+  "7": "7" | "8" | "9"
+  "8": "8" | "9"
+  "9": "9"
+}
+type DecimalTextAtMost<
+  A extends string,
+  B extends string,
+> = A extends `${infer HeadA extends Digit}${infer TailA}`
+  ? B extends `${infer HeadB extends Digit}${infer TailB}`
+    ? HeadA extends HeadB
+      ? DecimalTextAtMost<TailA, TailB>
+      : HeadB extends DigitsAtMost[HeadA]
+        ? true
+        : false
+    : false
+  : true
+type TextLength<S extends string, Acc extends unknown[] = []> = S extends `${string}${infer Tail}`
+  ? TextLength<Tail, [...Acc, unknown]>
+  : Acc["length"]
+type ValidSizeLiteral<N extends number> = number extends N
+  ? true
+  : `${N}` extends `${bigint}`
+    ? `${N}` extends `-${string}`
+      ? false
+      : TextLength<`${N}`> extends 10
+        ? DecimalTextAtMost<`${N}`, "2147483647">
+        : TextLength<`${N}`> extends 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9
+          ? true
+          : false
+    : false
+type ValidSizeValue<N> = N extends number ? (ValidSizeLiteral<N> extends true ? N : never) : N
 type ExactFilterValue<T, Allowed, Logical extends boolean = false> = T extends null | undefined
   ? T
   : T extends readonly (infer Item)[]
@@ -85,7 +129,12 @@ type ExactFilterValue<T, Allowed, Logical extends boolean = false> = T extends n
       ? [Extract<Allowed, Record<string, unknown>>] extends [never]
         ? T
         : T &
-            Record<Exclude<KeysOfUnion<T>, keyof Extract<Allowed, Record<string, unknown>>>, never>
+            Record<
+              Exclude<KeysOfUnion<T>, keyof Extract<Allowed, Record<string, unknown>>>,
+              never
+            > & {
+              [K in keyof T]: K extends "$size" ? ValidSizeValue<T[K]> : T[K]
+            }
       : T
 
 export type ExactFilter<T, Allowed> = T &
@@ -264,6 +313,71 @@ export function mapFilter(
                 )
         operators.push(["$elemMatch", { $eq: validated }])
         hasSpecialCondition = true
+        continue
+      }
+      if (operator === "$size") {
+        if (
+          field.kind !== "array" ||
+          typeof value !== "number" ||
+          !Number.isInteger(value) ||
+          value < 0 ||
+          value > 2_147_483_647
+        )
+          inputError(
+            `${path}.$size`,
+            "typeMismatch",
+            "integer from 0 through 2147483647 on an array",
+            actualKind(value),
+            `${fullStored}.$size`,
+            operation,
+          )
+        operators.push([operator, value])
+        continue
+      }
+      if (operator === "$all") {
+        const element = field.kind === "array" ? field.element : undefined
+        if (!element || element.kind === "object" || element.kind === "array")
+          inputError(
+            `${path}.$all`,
+            "unsupportedOperator",
+            "non-empty list of scalar array element values",
+            actualKind(value),
+            `${fullStored}.$all`,
+            operation,
+          )
+        if (!Array.isArray(value) || value.length === 0)
+          inputError(
+            `${path}.$all`,
+            "invalidFilter",
+            "non-empty array of non-null scalar values",
+            actualKind(value),
+            `${fullStored}.$all`,
+            operation,
+          )
+        const scalarElement = element!
+        const items = arrayItems(
+          value as unknown[],
+          operation,
+          "input",
+          `${path}.$all`,
+          `${fullStored}.$all`,
+        )
+        operators.push([
+          "$all",
+          items.map((item, index) => {
+            if (item === null || !matchesField(scalarElement.kind, item, scalarElement.choices))
+              inputError(
+                `${path}.$all.${index}`,
+                "typeMismatch",
+                scalarElement.kind,
+                actualKind(item),
+                `${fullStored}.$all.${index}`,
+                operation,
+              )
+            return cloneScalars ? cloneScalarValue(scalarElement, item) : item
+          }),
+        ])
+        operators.push(["$type", "array"])
         continue
       }
       if (operator === "$exists") {

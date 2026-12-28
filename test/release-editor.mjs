@@ -188,6 +188,9 @@ export async function verifyEditor(consumerDirectory) {
       ["grouped", ["_id", "total"]],
       ["renamed", ["customerId", "total"]],
       ["copied", ["destination", '"destination.city"', '"destination.postalCode"']],
+      ["arrayField", ["tags"]],
+      ["arrayOperators", ["$all", "$size", "$exists"]],
+      ["arrayChoice", ['"sale"', '"vip"']],
     ]
     const completions = []
     for (const [label, expected] of completionCases) {
