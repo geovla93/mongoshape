@@ -247,14 +247,24 @@ export function createCollection<S extends FieldShape, Registry extends Record<s
       assertArgumentCount(arguments, 2, "filter and options", "findOne")
       if (!plainRecord(filter))
         inputError("filter", "invalidFilter", "plain object", actualKind(filter))
-      const { driverOptions, selectedFields } = validateReadOptions(options, fields, "findOne")
+      const { driverOptions, selectedFields, includeUndeclared } = validateReadOptions(
+        options,
+        fields,
+        "findOne",
+      )
       const mappedFilter = mapFilter(fields, filter, "findOne", false)
       const raw = await native.findOne(mappedFilter, {
         ...driverOptions,
         ...bsonReadOptions,
       })
       if (raw === null) return null
-      return validateStoredDocument(selectedFields, raw, "findOne", "result") as DocumentOf<S>
+      return validateStoredDocument(
+        selectedFields,
+        raw,
+        "findOne",
+        "result",
+        includeUndeclared,
+      ) as DocumentOf<S>
     },
     async countDocuments(filter: Filter<S>, options?: SessionOptions): Promise<number> {
       assertArgumentCount(arguments, 2, "filter and options", "countDocuments")
@@ -360,7 +370,11 @@ export function createCollection<S extends FieldShape, Registry extends Record<s
           undefined,
           "find",
         )
-      const { driverOptions, selectedFields } = validateReadOptions(options, fields, "find")
+      const { driverOptions, selectedFields, includeUndeclared } = validateReadOptions(
+        options,
+        fields,
+        "find",
+      )
       const mappedFilter = mapFilter(fields, providedFilter, "find", true)
       const makeCursor = (): FindCursor =>
         native.find(mappedFilter, {
@@ -372,7 +386,14 @@ export function createCollection<S extends FieldShape, Registry extends Record<s
         const cursor = makeCursor()
         yield* validatedCursorRows(
           cursor,
-          (raw) => validateStoredDocument(selectedFields, raw, "find", "result") as DocumentOf<S>,
+          (raw) =>
+            validateStoredDocument(
+              selectedFields,
+              raw,
+              "find",
+              "result",
+              includeUndeclared,
+            ) as DocumentOf<S>,
         )
       }
 

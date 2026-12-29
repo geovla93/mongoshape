@@ -44,9 +44,11 @@ export type SortWidthValid<A> = AtMostThirtyTwoSortKeys<SortKeys<A>>
 
 export type FindOneOptions<S extends FieldShape, P extends Projection<S> = Projection<S>> = {
   readonly session?: ClientSession
-  readonly projection?: P
   readonly sort?: Sort<S>
-}
+} & (
+  | { readonly projection?: never; readonly includeUndeclared?: boolean }
+  | { readonly projection?: P; readonly includeUndeclared?: false }
+)
 
 export type FindOptions<
   S extends FieldShape,
@@ -135,15 +137,39 @@ export function validateReadOptions(
     limit?: number
   }
   selectedFields: FieldShape
+  includeUndeclared: boolean
 } {
   const values = readOptionValues(options, operation, [
     "session",
     "projection",
+    "includeUndeclared",
     "sort",
     ...(operation === "find" ? ["skip", "limit"] : []),
   ])
-  if (values === undefined) return { driverOptions: {}, selectedFields: fields }
+  if (values === undefined)
+    return { driverOptions: {}, selectedFields: fields, includeUndeclared: false }
   const session = values.session as ClientSession | undefined
+  const includeUndeclared = Object.hasOwn(values, "includeUndeclared")
+    ? values.includeUndeclared
+    : false
+  if (typeof includeUndeclared !== "boolean")
+    return inputError(
+      "includeUndeclared",
+      "invalidOption",
+      "boolean",
+      actualKind(includeUndeclared),
+      undefined,
+      operation,
+    )
+  if (includeUndeclared && Object.hasOwn(values, "projection"))
+    inputError(
+      "includeUndeclared",
+      "invalidOption",
+      "false or omitted with a projection",
+      "true",
+      undefined,
+      operation,
+    )
   const projection = Object.hasOwn(values, "projection")
     ? mapProjection(fields, values.projection, operation)
     : undefined
@@ -163,6 +189,7 @@ export function validateReadOptions(
       ...(limit === undefined ? {} : { limit }),
     },
     selectedFields: projection?.selectedFields ?? fields,
+    includeUndeclared,
   }
 }
 

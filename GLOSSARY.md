@@ -50,6 +50,10 @@ The fields and values the caller supplies for a new **Document** before **Insert
 
 A field whose key may be absent from a **Document** even on a **Full read**. An **Insert default** alone does not make a field optional.
 
+**Undeclared field**
+
+A field in a stored **Document** whose stored name has no matching field in the **Collection definition** at that level. A declared field stays declared even when a **Projection** leaves it out.
+
 **Nullable field**
 
 A field that may hold `null` when present. A field can be both nullable and optional.
@@ -60,15 +64,27 @@ A condition that determines which **Documents** match an operation.
 
 **Element condition**
 
-A condition that one embedded **Document** in an array must satisfy in full. An order with a Greek address and a separate US address with postal code 10558 fails a request for a Greek address with that postal code.
+A condition that a single array element must satisfy in full. An order with a Greek address and a separate US address with postal code 10558 fails a request for a Greek address with that postal code.
 
 **Partial update**
 
 A change to selected fields of an existing **Document**. Fields outside the change keep their stored values.
 
+**Array filter**
+
+An **Element condition** that selects which elements of an array a **Partial update** changes within each matching **Document**.
+
+**Replacement**
+
+A new set of fields and values that takes the place of an existing **Document** while keeping its identifier. Omitted fields, including **Undeclared fields**, are removed.
+
+**Upsert**
+
+A write that updates or replaces matching **Documents** and inserts one **Document** if none matches the **Filter**.
+
 **Projection**
 
-A selection of fields to include in or exclude from the output **Documents**. In an **Aggregation pipeline**, a projection can also copy fields under new names.
+A selection of fields to include in or exclude from the output **Documents**. In an **Aggregation pipeline**, a projection can also rename fields and compute values using **Aggregation expressions**.
 
 **Full read**
 
@@ -94,6 +110,10 @@ An **Aggregation pipeline** that continues an existing pipeline with additional 
 
 One operation in an **Aggregation pipeline**. The documents a stage emits determine which fields the next stage can use.
 
+**Aggregation expression**
+
+A calculation that produces a value from a single **Query row**, such as the product of an order line's quantity and unit price. An **Accumulator** can combine values from multiple rows.
+
 **Group key**
 
 The value that determines which **Documents** belong to the same group. For example, grouping orders by customer gives each customer one group.
@@ -116,7 +136,11 @@ A **Stage** that produces one **Query row** per array element, with that element
 
 **Equality join**
 
-A **Stage** that adds an array of matching **Documents** from a **Collection** to each incoming **Query row**. A row with no matches keeps an empty array.
+A **Stage** that adds an array of matching **Documents** to each incoming **Query row** by comparing two fields for equality. A row with no matches keeps an empty array.
+
+**Correlated join**
+
+A join in which the foreign **Aggregation pipeline** uses values from the current incoming **Query row**. For example, an order can select warehouses with enough stock to fulfill its requested quantity.
 
 **Facet**
 

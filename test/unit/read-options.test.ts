@@ -1,6 +1,75 @@
 import { it, describe, expect, vi } from "vitest"
 import * as api from "../../src/index.ts"
 import { driverDb } from "../helpers/driver.ts"
+import { ObjectId } from "mongodb"
+
+describe("undeclared fields", () => {
+  const definition = api.collection("orders", {
+    id: api.objectId("_id"),
+    customerId: api.string("customer_id").optional(),
+  })
+
+  it("keeps the opt-in out of the driver options on every find execution", async () => {
+    const find = vi
+      .fn()
+      .mockImplementation(() => ({ next: async () => null, close: async () => {} }))
+    const orders = api.mongoshape(driverDb({ find }), { schema: { orders: definition } }).orders
+    const query = orders.find({}, { includeUndeclared: true, sort: { customerId: 1 }, limit: 1 })
+    expect(find).not.toHaveBeenCalled()
+    await query.toArray()
+    await query.toArray()
+    expect(find).toHaveBeenCalledTimes(2)
+    for (const [, options] of find.mock.calls) {
+      expect(options).toMatchObject({ sort: new Map([["customer_id", 1]]), limit: 1 })
+      expect(options).not.toHaveProperty("includeUndeclared")
+    }
+  })
+
+  it.each([
+    { includeUndeclared: "true" },
+    { includeUndeclared: undefined },
+    { includeUndeclared: true, projection: { customerId: 1 } },
+  ] as const)("rejects incompatible read options before driver work: %j", async (options) => {
+    const find = vi.fn()
+    const findOne = vi.fn()
+    const orders = api.mongoshape(driverDb({ find, findOne }), {
+      schema: { orders: definition },
+    }).orders
+    const error = expect.objectContaining({
+      phase: "input",
+      path: "includeUndeclared",
+      reason: "invalidOption",
+    })
+    // @ts-expect-error Invalid options supplied by an untyped caller.
+    expect(() => orders.find({}, options)).toThrow(error)
+    // @ts-expect-error Invalid options supplied by an untyped caller.
+    await expect(orders.findOne({}, options)).rejects.toThrow(error)
+    expect(find).not.toHaveBeenCalled()
+    expect(findOne).not.toHaveBeenCalled()
+  })
+
+  it("includes stored fields for one full read and reserves declared application names", async () => {
+    const id = new ObjectId()
+    const findOne = vi.fn().mockResolvedValue({
+      _id: id,
+      customer_id: "c1",
+      customerId: "old",
+      legacy_ref: "PO-9",
+    })
+    const orders = api.mongoshape(driverDb({ findOne }), { schema: { orders: definition } }).orders
+
+    const row = await orders.findOne({ id }, { includeUndeclared: true })
+    expect(row).toStrictEqual({ id, customerId: "c1", legacy_ref: "PO-9" })
+    expect(findOne.mock.calls[0]![1]).not.toHaveProperty("includeUndeclared")
+    expect(await orders.findOne({ id })).toStrictEqual({ id, customerId: "c1" })
+
+    findOne.mockResolvedValue({ _id: id, customerId: "old", legacy_ref: "PO-9" })
+    expect(await orders.findOne({ id }, { includeUndeclared: true })).toStrictEqual({
+      id,
+      legacy_ref: "PO-9",
+    })
+  })
+})
 
 describe("sort keys", () => {
   function sortFixture(operation: "find" | "findOne") {

@@ -275,6 +275,61 @@ it("keeps optional nullable absence distinct from null and rejects object filter
   })
 })
 
+it("preserves undeclared fields in embedded documents and array elements on opted-in full reads", async () => {
+  const address = api.object({ postalCode: api.string("postal_code").optional() })
+  const orders = api.collection("legacy_addresses", {
+    id: api.objectId("_id"),
+    amount: api.number(),
+    billing: address,
+    addresses: api.array(address.nullable()),
+  })
+  const bound = api.mongoshape(first, { schema: { orders } }).orders
+  const id = new api.ObjectId()
+  await first.collection("legacy_addresses").insertMany([
+    { amount: 1, billing: {}, addresses: [] },
+    {
+      _id: id,
+      amount: 2,
+      legacy_ref: "PO-9",
+      billing: { postal_code: "A", postalCode: "old", note: "gate" },
+      addresses: [{ postalCode: "old", zone: 3 }, null, { postal_code: "B", zone: 4 }],
+    },
+  ])
+  const expected = {
+    id,
+    amount: 2,
+    legacy_ref: "PO-9",
+    billing: { postalCode: "A", note: "gate" },
+    addresses: [{ zone: 3 }, null, { postalCode: "B", zone: 4 }],
+  }
+  const row = await bound.findOne({}, { includeUndeclared: true, sort: { amount: -1 } })
+  expect(row).toStrictEqual(expected)
+  expect(JSON.parse(JSON.stringify(row))).toStrictEqual({ ...expected, id: id.toHexString() })
+
+  const options = { includeUndeclared: true, sort: { amount: 1 as const }, skip: 1, limit: 1 }
+  const query = bound.find({}, options)
+  options.includeUndeclared = false
+  expect(await query.toArray()).toStrictEqual([expected])
+  const streamed = []
+  for await (const order of query) streamed.push(order)
+  expect(streamed).toStrictEqual([expected])
+
+  const declared = {
+    id,
+    amount: 2,
+    billing: { postalCode: "A" },
+    addresses: [{}, null, { postalCode: "B" }],
+  }
+  expect(await bound.findOne({ id })).toStrictEqual(declared)
+  expect(await bound.aggregate().match({ id }).toArray()).toStrictEqual([declared])
+  expect(
+    await bound.findOne({ id }, { includeUndeclared: false, projection: { billing: 1 } }),
+  ).toStrictEqual({
+    id,
+    billing: { postalCode: "A" },
+  })
+})
+
 it("reports mapped nested result paths and omits undeclared stored keys", async () => {
   const address = { postalCode: api.string("postal_code") }
   const definition = api.collection("address_result", {

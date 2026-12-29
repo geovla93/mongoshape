@@ -31,12 +31,15 @@ export function validateStoredDocument<S extends FieldShape>(
   raw: Record<string, unknown>,
   operation: string,
   phase: "input" | "result",
+  includeUndeclared = false,
   prefix = "",
   storedPrefix = "",
 ): DocumentOf<S> {
   const outputEntries: [string, unknown][] = []
+  const storedNames = includeUndeclared ? new Set<string>() : undefined
   for (const [key, field] of Object.entries(fields)) {
     const stored = field.storedName ?? key
+    storedNames?.add(stored)
     const path = joinPath(prefix, key)
     const fullStored = joinPath(storedPrefix, stored)
     if (!Object.hasOwn(raw, stored)) {
@@ -56,8 +59,21 @@ export function validateStoredDocument<S extends FieldShape>(
       outputEntries.push([key, null])
       continue
     }
-    const checked = validateFieldValue(field, value, path, fullStored, operation, phase)
+    const checked = validateFieldValue(
+      field,
+      value,
+      path,
+      fullStored,
+      operation,
+      phase,
+      includeUndeclared,
+    )
     outputEntries.push([key, checked])
+  }
+  if (storedNames) {
+    for (const [name, value] of Object.entries(raw)) {
+      if (!storedNames.has(name) && !Object.hasOwn(fields, name)) outputEntries.push([name, value])
+    }
   }
   return Object.fromEntries(outputEntries) as DocumentOf<S>
 }
@@ -69,6 +85,7 @@ function validateFieldValue(
   stored: string,
   operation: string,
   phase: "input" | "result",
+  includeUndeclared: boolean,
 ): unknown {
   if (field.kind === "array" && field.element) {
     if (!Array.isArray(value))
@@ -78,13 +95,29 @@ function validateFieldValue(
       const itemPath = `${key}.${index}`
       const itemStored = `${stored}.${index}`
       if (item === null && element.isNullable) return null
-      return validateFieldValue(element, item, itemPath, itemStored, operation, phase)
+      return validateFieldValue(
+        element,
+        item,
+        itemPath,
+        itemStored,
+        operation,
+        phase,
+        includeUndeclared,
+      )
     })
   }
   if (field.kind === "object" && field.children) {
     if (!plainRecord(value))
       throw typeMismatch(operation, phase, key, stored, "object", actualKind(value))
-    return validateStoredDocument(field.children, value, operation, phase, key, stored)
+    return validateStoredDocument(
+      field.children,
+      value,
+      operation,
+      phase,
+      includeUndeclared,
+      key,
+      stored,
+    )
   }
   if (!matchesField(field.kind, value, field.choices)) {
     throw typeMismatch(operation, phase, key, stored, field.kind, actualKind(value))

@@ -172,9 +172,16 @@ type ProjectedDocument<S extends FieldShape, P, Root extends boolean = true> = [
       : ExcludedProjection<S, P>
     : never
 
+type WithUndeclared<Value> = Value extends (infer Element)[]
+  ? WithUndeclared<Element>[]
+  : Value extends Record<string, unknown>
+    ? { [K in keyof Value]: WithUndeclared<Value[K]> } & Record<string, unknown>
+    : Value
+
 export type QueryDocument<S extends FieldShape, Args> = Args extends [infer Option]
-  ? Option extends unknown
-    ? "projection" extends keyof Option
+  ? Option extends { readonly includeUndeclared: true }
+    ? WithUndeclared<DocumentOf<S>>
+    : "projection" extends keyof Option
       ? Option extends { readonly projection: infer P }
         ? ProjectedDocument<S, P>
         : Option extends { readonly projection?: infer P }
@@ -183,7 +190,6 @@ export type QueryDocument<S extends FieldShape, Args> = Args extends [infer Opti
             : never
           : never
       : DocumentOf<S>
-    : never
   : DocumentOf<S>
 
 export type ProjectionOptionConstraint<Option, S extends FieldShape> = Option extends unknown
