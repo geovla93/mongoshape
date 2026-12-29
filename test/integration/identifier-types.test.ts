@@ -3,7 +3,7 @@ import type { UUID } from "mongodb"
 import { api } from "../helpers/installed.ts"
 import { useDatabase, validationError } from "../helpers/database.ts"
 
-const { client, first } = useDatabase()
+const { first } = useDatabase()
 
 it("round-trips ObjectId, string and UUID root IDs through single and batch inserts", async () => {
   const objectOrders = api.collection("identifier_object_orders", {
@@ -75,6 +75,21 @@ it("round-trips ObjectId, string and UUID root IDs through single and batch inse
     db.stringOrders.updateOne({ id: suppliedStringId }, { $set: { id: "changed" } }),
   )
   expect(immutableError).toMatchObject({ operation: "updateOne", path: "id" })
+  const immutableUuidError = await validationError(
+    // @ts-expect-error Root UUID IDs are immutable through partial updates.
+    db.uuidOrders.updateOne({ id: suppliedUuid }, { $set: { id: new api.UUID() } }),
+  )
+  expect(immutableUuidError).toMatchObject({ operation: "updateOne", path: "id" })
+  const uuidCountBeforeInvalidBatch = await db.uuidOrders.countDocuments({})
+  const missingUuidError = await validationError(
+    db.uuidOrders.insertMany([{ label: "missing UUID" }] as never),
+  )
+  expect(missingUuidError).toMatchObject({ operation: "insertMany", rowIndex: 0, path: "id" })
+  expect(await db.uuidOrders.countDocuments({})).toBe(uuidCountBeforeInvalidBatch)
+  expect(await db.uuidOrders.findOne({ id: suppliedUuid })).toStrictEqual({
+    id: suppliedUuid,
+    label: "uuid-single",
+  })
 })
 
 it("joins required UUID fields by equality", async () => {
@@ -110,5 +125,3 @@ it("joins required UUID fields by equality", async () => {
     },
   ])
 })
-
-void client

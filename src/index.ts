@@ -5,6 +5,8 @@ import {
   createArrayField,
   isField,
   type FieldKind,
+  isIdentifierKind,
+  type IdentifierKind,
   Field,
   type FieldShape,
   type DocumentOf,
@@ -59,9 +61,7 @@ type ValidFields<S extends Shape> = {
 type ValidRoot<S extends Shape> = [RootKey<S>] extends [never]
   ? never
   : {
-      [K in RootKey<S>]: S[K] extends Field<"objectId" | "string" | "uuid", string | undefined>
-        ? unknown
-        : never
+      [K in RootKey<S>]: S[K] extends Field<IdentifierKind, string | undefined> ? unknown : never
     }
 type ValidCollectionName<N extends string> = BadName<N> extends true ? never : N
 
@@ -209,7 +209,7 @@ class CollectionDefinition<
       if (target === "_id") {
         roots++
         if (
-          !["objectId", "string", "uuid"].includes(field.kind) ||
+          !isIdentifierKind(field.kind) ||
           field.isOptional ||
           field.isNullable ||
           field.hasDefault

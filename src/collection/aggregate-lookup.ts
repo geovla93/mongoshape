@@ -1,11 +1,17 @@
-import { Field, type DocumentOf, type FieldShape } from "../field-model.js"
+import {
+  Field,
+  isIdentifierKind,
+  type DocumentOf,
+  type FieldShape,
+  type IdentifierKind,
+} from "../field-model.js"
 import type { InvalidExactAlternative } from "./constraints.js"
 import { resolveFieldPath } from "./field-path.js"
 import { actualKind, inputError, ownDataSnapshot, plainRecord } from "./validation.js"
 
 type Simplify<T> = { [K in keyof T]: T[K] } & {}
 
-type LookupKind<F> = F extends { readonly kind: "string" | "objectId" | "uuid" }
+type LookupKind<F> = F extends { readonly kind: IdentifierKind }
   ? F extends { readonly isNullable: false; readonly isOptional: false }
     ? F["kind"]
     : never
@@ -15,7 +21,7 @@ type LookupFieldAtPath<S extends FieldShape, P extends string> = P extends keyof
     ? S[P]
     : never
   : never
-type LookupPathOfKind<S extends FieldShape, K extends "string" | "objectId" | "uuid"> = {
+type LookupPathOfKind<S extends FieldShape, K extends IdentifierKind> = {
   [P in keyof S & string]: false extends (
     S extends unknown
       ? LookupKind<LookupFieldAtPath<S, P>> extends K
@@ -28,18 +34,13 @@ type LookupPathOfKind<S extends FieldShape, K extends "string" | "objectId" | "u
     ? never
     : P
 }[keyof S & string]
-type LookupPairsOfKind<
-  S extends FieldShape,
-  F extends FieldShape,
-  K extends "string" | "objectId" | "uuid",
-> = {
+type LookupPairsOfKind<S extends FieldShape, F extends FieldShape, K extends IdentifierKind> = {
   readonly localField: LookupPathOfKind<S, K>
   readonly foreignField: LookupPathOfKind<F, K>
 }
-type LookupPairs<S extends FieldShape, F extends FieldShape> =
-  | LookupPairsOfKind<S, F, "string">
-  | LookupPairsOfKind<S, F, "objectId">
-  | LookupPairsOfKind<S, F, "uuid">
+type LookupPairs<S extends FieldShape, F extends FieldShape> = {
+  [K in IdentifierKind]: LookupPairsOfKind<S, F, K>
+}[IdentifierKind]
 type LookupSpecFor<
   S extends FieldShape,
   Registry extends Record<string, FieldShape>,
@@ -229,7 +230,7 @@ export function createLookupStage(
     "unsupportedLookup",
   )
   const valid = (field: FieldShape[string], parents: FieldShape[string][]) =>
-    (field.kind === "string" || field.kind === "objectId" || field.kind === "uuid") &&
+    isIdentifierKind(field.kind) &&
     !field.isOptional &&
     !field.isNullable &&
     parents.every((parent) => !parent.isOptional && !parent.isNullable)

@@ -12,6 +12,12 @@ export type FieldKind =
   | "binary"
   | "uuid"
   | "oneOf"
+export const identifierKinds = ["objectId", "string", "uuid"] as const
+export type IdentifierKind = (typeof identifierKinds)[number]
+const identifierKindSet: ReadonlySet<FieldKind> = new Set(identifierKinds)
+export function isIdentifierKind(kind: FieldKind): kind is IdentifierKind {
+  return identifierKindSet.has(kind)
+}
 export type FieldValue = {
   object: Record<string, unknown>
   array: unknown[]

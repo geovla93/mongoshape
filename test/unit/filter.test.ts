@@ -1,5 +1,5 @@
 import { expect, it, vi } from "vitest"
-import { collection, mongoshape, objectId, string } from "../../src/index.ts"
+import { collection, mongoshape, objectId, string, uuid } from "../../src/index.ts"
 import { driverDb } from "../helpers/driver.ts"
 
 it("maps each logical filter branch and rejects a nonnumeric count", async () => {
@@ -21,4 +21,19 @@ it("maps each logical filter branch and rejects a nonnumeric count", async () =>
     },
     expect.any(Object),
   )
+})
+
+it("rejects a wrong UUID root filter before calling the driver", async () => {
+  const findOne = vi.fn()
+  const orders = collection("orders", { id: uuid("_id"), label: string() })
+  const bound = mongoshape(driverDb({ findOne }), { schema: { orders } }).orders
+  await expect(bound.findOne({ id: "not-a-uuid" } as never)).rejects.toMatchObject({
+    operation: "findOne",
+    phase: "input",
+    path: "id",
+    reason: "typeMismatch",
+    expected: "uuid",
+    actual: "string",
+  })
+  expect(findOne).not.toHaveBeenCalled()
 })

@@ -55,6 +55,10 @@ void stringRootInsertResult
 void uuidRootInsertResult
 void stringRootDb.insertOne({ id: "order-1", value: "first" })
 void uuidRootDb.insertMany([{ id: new UUID(), value: "first" }])
+const uuidBatchResult: Equal<ReturnType<typeof uuidRootDb.insertMany>, Promise<UUID[]>> = true
+void uuidBatchResult
+// @ts-expect-error UUID root filters reject strings.
+void uuidRootDb.findOne({ id: "order-1" })
 // @ts-expect-error A custom root ID cannot be changed by a partial update.
 void stringRootDb.updateOne({ id: "order-1" }, { $set: { id: "order-2" } })
 // @ts-expect-error A custom UUID root ID cannot be changed by a partial update.

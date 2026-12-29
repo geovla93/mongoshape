@@ -8,7 +8,7 @@ Save this as `shop.ts` to use the examples in the [query](queries.md), [write](w
 
 ```ts
 import type { Db } from "mongodb"
-import { array, collection, mongoshape, number, object, objectId, oneOf, string } from "mongoshape"
+import { array, collection, date, mongoshape, number, object, objectId, oneOf, string } from "mongoshape"
 
 export const orders = collection("orders", {
   id: objectId("_id"),
@@ -76,7 +76,20 @@ Other scalar constructors include `boolean`, `date`, `decimal128`, `binary`, and
 
 ObjectId root IDs are generated when omitted. String and UUID root IDs must be supplied by the caller on every insert. Their values remain typed as `string` and the driver's `UUID` through filters, query rows, and insert results.
 
-ObjectIds contain a creation timestamp but can reach MongoDB out of time order. For chronological paging, sort by an application timestamp and use the ID as a stable tie-breaker, for example `sort({ createdAt: 1, id: 1 })`.
+For chronological paging, sort by an application timestamp and use the ID as a stable tie-breaker. This custom-ID collection maps both fields and uses the typed `find` options:
+
+```ts
+const events = collection("events", {
+  id: string("_id"),
+  createdAt: date("created_at"),
+  label: string(),
+})
+const eventDb = mongoshape(nativeDb, { schema: { events } })
+const page = await eventDb.events.find(
+  {},
+  { sort: { createdAt: 1, id: 1 }, limit: 20 },
+).toArray()
+```
 
 Field maps passed to `collection` and `object` must have enumerable own string keys. A non-enumerable string key throws a `TypeError` when you define the collection or embedded document.
 

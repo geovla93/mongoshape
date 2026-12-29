@@ -4,6 +4,7 @@ Start with the [shop schema](collections.md) and your driver `Db` as `nativeDb`.
 
 ```ts
 import type { InferCollectionSelect, InferQueryRow } from "mongoshape"
+import { collection, mongoshape, string, uuid } from "mongoshape"
 import { bindShop, customers } from "./shop.js"
 
 const db = bindShop(nativeDb)
@@ -155,6 +156,26 @@ const enrichedOrders = db.shopOrders.aggregate().lookup({
 type EnrichedOrder = InferQueryRow<typeof enrichedOrders>
 type Customer = InferCollectionSelect<typeof customers>
 // EnrichedOrder["matches"] is Customer[]
+```
+
+UUID root IDs can also join directly by equality:
+
+```ts
+const uuidOrders = collection("uuid_orders", {
+  id: uuid("_id"),
+  productId: uuid("product_id"),
+  label: string(),
+})
+const uuidProducts = collection("uuid_products", { id: uuid("_id"), name: string() })
+const uuidDb = mongoshape(nativeDb, { schema: { uuidOrders, uuidProducts } })
+const ordersWithProducts = uuidDb.uuidOrders.aggregate().lookup({
+  from: "uuidProducts",
+  localField: "productId",
+  foreignField: "id",
+  as: "products",
+})
+const rows = await ordersWithProducts.toArray()
+// Each order's UUID productId matches the product UUID id.
 ```
 
 MongoShape maps application names to stored names in one `$lookup` stage. A row with no matches keeps an empty `matches` array. Multiple matches stay separate and their order is unspecified. The query keeps its parent cursor and session and performs no secondary reads.
