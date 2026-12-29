@@ -97,6 +97,14 @@ it("maps reusable scalar filters, preserves lazy captures and agrees with direct
     .insertOne({ _id: freshId, customer_id: "c3", amount: 5, status: "open", note: null })
   expect((await captured.toArray()).map((row) => row.id)).toEqual([freshId])
   expect((await captured.toArray()).map((row) => row.id)).toEqual([freshId])
+
+  const aggregateMatch = await bound.aggregate().match({ customerId: "c2" }).toArray()
+  expect(aggregateMatch.map((row) => row.id)).toEqual([docs[2]!._id])
+  await bound.updateOne({ customerId: "c2" }, { $inc: { amount: 1 } })
+  const mappedUpdate = commands
+    .filter((event) => event.commandName === "update" && event.command.update === "scalar_filters")
+    .at(-1)
+  expect(mappedUpdate!.command.updates[0]!.q).toStrictEqual({ customer_id: "c2" })
 })
 
 it("rejects malformed or hidden scalar conditions synchronously before driver activity", async () => {
@@ -130,7 +138,6 @@ it("rejects malformed or hidden scalar conditions synchronously before driver ac
       "$and.1.$or.1.customerId.$bad",
       "$and.1.$or.1.customer_id.$bad",
     ],
-    [{ status: { $regex: "paid" } }, "status.$regex", undefined],
     [{ note: { $in: [null] } }, "note.$in.0", undefined],
     [{ customerId: { $nin: ["c1", 4] } }, "customerId.$nin.1", "customer_id.$nin.1"],
     [{ customer_id: "c1" }, "customer_id", undefined],
@@ -345,22 +352,59 @@ it("keeps optional embedded presence and null checks precise in logical filters"
   const definition = api.collection("optional_embedded_filters", {
     id: api.objectId("_id"),
     address: api.object("address_doc", { postalCode: api.string("postal_code") }).optional(),
+    nullableAddress: api
+      .object("nullable_address", { postalCode: api.string("postal_code") })
+      .nullable()
+      .optional(),
   })
   const bound = api.mongoshape(first, {
     schema: { optionalEmbeddedFilters: definition },
   }).optionalEmbeddedFilters
   const ids = await Promise.all([
     bound.insertOne({}),
-    bound.insertOne({ address: { postalCode: "10558" } }),
+    bound.insertOne({ nullableAddress: null }),
+    bound.insertOne({ address: { postalCode: "10558" }, nullableAddress: { postalCode: "10558" } }),
   ])
   expect(
     (await bound.find({ address: { $hasValue: true } }).toArray()).map((row) => row.id),
-  ).toEqual([ids[1]])
+  ).toEqual([ids[2]])
+  expect(
+    (await bound.find({ nullableAddress: { $not: { $hasValue: true } } }).toArray())
+      .map((row) => row.id)
+      .sort(),
+  ).toEqual([ids[0], ids[1]].sort())
+  expect(
+    (await bound.find({ nullableAddress: { $not: { $ne: null } } }).toArray())
+      .map((row) => row.id)
+      .sort(),
+  ).toEqual([ids[0], ids[1]].sort())
+  expect(
+    (await bound.find({ nullableAddress: { $not: { $eq: null } } }).toArray()).map((row) => row.id),
+  ).toEqual([ids[2]])
+  expect(
+    (await bound.find({ nullableAddress: { $not: { $isNull: true } } }).toArray())
+      .map((row) => row.id)
+      .sort(),
+  ).toEqual([ids[0], ids[2]].sort())
+  expect(
+    (await bound.find({ nullableAddress: { $not: { $hasValue: true, $isNull: true } } }).toArray())
+      .map((row) => row.id)
+      .sort(),
+  ).toEqual([...ids].sort())
+  expect(
+    (await bound.find({ nullableAddress: { $ne: null } }).toArray()).map((row) => row.id),
+  ).toEqual([ids[2]])
   expect(
     (await bound.find({ $or: [{ address: { $hasValue: true } }, { id: ids[0] }] }).toArray())
       .map((row) => row.id)
       .sort(),
-  ).toEqual([...ids].sort())
+  ).toEqual([ids[0], ids[2]].sort())
+
+  await expect(
+    bound.updateOne({ nullableAddress: { $not: { $hasValue: true } } }, {
+      $set: { "nullableAddress.postalCode": "10558" },
+    } as never),
+  ).rejects.toMatchObject({ operation: "updateOne", reason: "unsafeNestedUpdate" })
 
   const findSpy = vi.spyOn(api.Collection.prototype, "find")
   const accessorFilter = {}
@@ -390,7 +434,7 @@ it("keeps optional embedded presence and null checks precise in logical filters"
   }
   expect(unknownError).toMatchObject({ path: "address.postal_code", reason: "invalidFilter" })
   expect(unknownError).not.toHaveProperty("storedPath")
-  // @ts-expect-error malformed filter
+  // @ts-expect-error Non-nullable optional embedded parents do not accept null operators.
   expect(() => bound.find({ address: { $ne: null } })).toThrow(
     expect.objectContaining({ path: "address", reason: "unsupportedFilter" }),
   )
@@ -401,6 +445,7 @@ it("matches ObjectId ranges, regexes, negation, and nor across paged reads and p
   const definition = api.collection("scalar_filter_edges", {
     id: api.objectId("_id"),
     label: api.string(),
+    status: api.oneOf(["open", "paid"]),
     note: api.string().nullable().optional(),
   })
   const bound = api.mongoshape(first, { schema: { orders: definition } }).orders
@@ -411,16 +456,17 @@ it("matches ObjectId ranges, regexes, negation, and nor across paged reads and p
     new api.ObjectId("000000000000000000000104"),
   ]
   await first.collection("scalar_filter_edges").insertMany([
-    { _id: ids[0]!, label: "alpha", note: null },
-    { _id: ids[1]!, label: "Alpha beta" },
-    { _id: ids[2]!, label: "beta", note: "gift" },
-    { _id: ids[3]!, label: "ALPHA", note: "gift" },
+    { _id: ids[0]!, label: "alpha", status: "open", note: null },
+    { _id: ids[1]!, label: "Alpha beta", status: "paid" },
+    { _id: ids[2]!, label: "beta", status: "open", note: "gift" },
+    { _id: ids[3]!, label: "ALPHA", status: "paid", note: "gift" },
   ])
 
-  const range = { id: { $gte: ids[1]!, $lt: ids[3]! } } as const
-  const ranged = await bound.find(range, { sort: { id: 1 }, skip: 1, limit: 1 }).toArray()
-  expect(ranged.map((row) => row.id)).toEqual([ids[2]])
+  const range = { id: { $gt: ids[1]! } } as const
+  const ranged = await bound.find(range, { sort: { id: 1 }, limit: 2 }).toArray()
+  expect(ranged.map((row) => row.id)).toEqual([ids[2], ids[3]])
   expect(await bound.find({ label: { $regex: "^alpha", $options: "i" } }).toArray()).toHaveLength(3)
+  expect(await bound.find({ status: { $regex: "^op" } }).toArray()).toHaveLength(2)
   expect(
     await bound.find({ label: { $not: { $regex: "^alpha", $options: "i" } } }).toArray(),
   ).toMatchObject([{ id: ids[2] }])

@@ -75,8 +75,70 @@ it("maps ObjectId ranges, regex patterns, negation, and nor before driver comman
   )
   await bound.countDocuments({ note: { $not: { $isNull: true } } })
   expect(countDocuments).toHaveBeenLastCalledWith(
-    { $and: [{}, { $expr: { $ne: [{ $type: "$note" }, "null"] } }] },
+    {
+      $and: [
+        {},
+        {
+          $nor: [{ $and: [{}, { $expr: { $eq: [{ $type: "$note" }, "null"] } }] }],
+        },
+      ],
+    },
     expect.any(Object),
+  )
+})
+
+it("negates the complete nullable scalar condition and snapshots operator keys once", async () => {
+  const find = vi.fn().mockImplementation(() => cursorFor(null))
+  const orders = collection("orders", {
+    id: objectId("_id"),
+    customerId: string("customer_id"),
+    note: string().nullable().optional(),
+  })
+  const bound = mongoshape(driverDb({ find }), { schema: { orders } }).orders
+
+  await bound.find({ note: { $not: { $eq: null, $isNull: true } } }).toArray()
+  expect(find).toHaveBeenLastCalledWith(
+    {
+      $and: [
+        {},
+        {
+          $nor: [
+            {
+              $and: [{ note: { $eq: null } }, { $expr: { $eq: [{ $type: "$note" }, "null"] } }],
+            },
+          ],
+        },
+      ],
+    },
+    expect.any(Object),
+  )
+
+  let keyReads = 0
+  const operators = new Proxy(
+    { $regex: "memo", $options: "bad" },
+    {
+      ownKeys(target) {
+        keyReads++
+        return keyReads === 1 ? Reflect.ownKeys(target) : ["$regex"]
+      },
+    },
+  )
+  expect(() => bound.find({ note: operators } as never)).toThrow(
+    expect.objectContaining({
+      phase: "input",
+      path: "note.$options",
+    }),
+  )
+  expect(keyReads).toBe(1)
+  expect(() => bound.find({ note: { $not: { $regex: 42 } } } as never)).toThrow(
+    expect.objectContaining({ path: "note.$not.$regex", reason: "unsupportedOperator" }),
+  )
+  expect(() => bound.find({ customerId: { $not: { $regex: 42 } } } as never)).toThrow(
+    expect.objectContaining({
+      path: "customerId.$not.$regex",
+      storedPath: "customer_id.$not.$regex",
+      reason: "unsupportedOperator",
+    }),
   )
 })
 

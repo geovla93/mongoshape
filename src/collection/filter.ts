@@ -17,7 +17,7 @@ type ScalarOperatorBase<F> = {
   readonly $in?: readonly MembershipValue<F>[]
   readonly $nin?: readonly MembershipValue<F>[]
   readonly $exists?: boolean
-  readonly $not?: ScalarOperatorBase<F>
+  readonly $not?: AtLeastOne<Omit<ScalarOperatorBase<F>, "$not">>
 } & (F extends { readonly kind: "number" | "date" | "decimal128" | "objectId" | "string" | "oneOf" }
   ? {
       readonly $lt?: MembershipValue<F>
@@ -26,17 +26,16 @@ type ScalarOperatorBase<F> = {
       readonly $gte?: MembershipValue<F>
     }
   : unknown) &
-  (F extends { readonly kind: "string" }
+  (F extends { readonly kind: "string" | "oneOf" }
     ? { readonly $regex?: string; readonly $options?: string }
     : unknown)
+type RegexFilter<F> = F extends { readonly kind: "string" | "oneOf" }
+  ? { readonly $regex: string; readonly $options?: string }
+  : never
 type ScalarOperators<F> = ScalarOperatorBase<F>
 type ScalarFilterValue<F> =
   | ScalarValue<F>
-  | (ScalarOperators<F> &
-      (
-        | AtLeastOne<ScalarOperatorBase<F>>
-        | (F extends { readonly kind: "string" } ? { $regex: string } : never)
-      ))
+  | (ScalarOperators<F> & (AtLeastOne<ScalarOperatorBase<F>> | RegexFilter<F>))
 type NullableOperators<F> = F extends { readonly isNullable: true }
   ? {
       readonly $isNull?: true
@@ -44,10 +43,13 @@ type NullableOperators<F> = F extends { readonly isNullable: true }
       readonly $ne?: null
     }
   : unknown
-type ObjectFilterOperators<F> = {
+type ObjectConditionBase<F> = {
   readonly $exists?: boolean
   readonly $hasValue?: true
 } & NullableOperators<F>
+type ObjectFilterOperators<F> = ObjectConditionBase<F> & {
+  readonly $not?: AtLeastOne<ObjectConditionBase<F>>
+}
 type ObjectFilterValue<F> =
   | (ObjectFilterOperators<F> & AtLeastOne<ObjectFilterOperators<F>>)
   | (F extends { readonly isNullable: true } ? null : never)
@@ -145,11 +147,12 @@ type ValidSizeLiteral<N extends number> = number extends N
         : true
     : false
 type ValidSizeValue<N> = N extends number ? (ValidSizeLiteral<N> extends true ? N : never) : N
-type RegexOptionsIncluded<T> = "$options" extends keyof T
-  ? "$regex" extends keyof T
-    ? true
-    : false
-  : true
+type RequiredKey<T, K extends PropertyKey> = K extends keyof T
+  ? {} extends Pick<T, Extract<K, keyof T>>
+    ? false
+    : true
+  : false
+type RegexOptionsIncluded<T> = "$options" extends keyof T ? RequiredKey<T, "$regex"> : true
 type ExactArrayValue<T extends readonly unknown[], AllowedItem, Logical extends boolean> = T &
   Record<
     Exclude<KeysOfUnion<T>, keyof unknown[] | keyof (readonly unknown[]) | `${number}`>,
@@ -159,36 +162,33 @@ type ExactArrayValue<T extends readonly unknown[], AllowedItem, Logical extends 
       ? ExactFilter<T[K], AllowedItem>
       : ExactFilterValue<T[K], AllowedItem>
   }
+type ExactFilterRecord<T extends Record<string, unknown>, Allowed> = [
+  Extract<Allowed, Record<string, unknown>>,
+] extends [never]
+  ? T
+  : T &
+      Record<Exclude<KeysOfUnion<T>, keyof Extract<Allowed, Record<string, unknown>>>, never> & {
+        [K in keyof T]: K extends "$size"
+          ? ValidSizeValue<T[K]>
+          : ExactFilterValue<T[K], ValuesAtKey<Extract<Allowed, Record<string, unknown>>, K>>
+      }
 type ExactFilterValue<T, Allowed, Logical extends boolean = false> = T extends null | undefined
   ? T
   : T extends readonly unknown[]
     ? [NonNullable<Allowed>] extends [readonly (infer AllowedItem)[]]
       ? ExactArrayValue<T, AllowedItem, Logical>
       : T
-    : T extends Record<string, unknown>
-      ? RegexOptionsIncluded<T> extends true
-        ? [Extract<Allowed, Record<string, unknown>>] extends [never]
-          ? T
-          : T &
-              Record<
-                Exclude<KeysOfUnion<T>, keyof Extract<Allowed, Record<string, unknown>>>,
-                never
-              > & {
-                [K in keyof T]: K extends "$size"
-                  ? ValidSizeValue<T[K]>
-                  : ExactFilterValue<
-                      T[K],
-                      ValuesAtKey<Extract<Allowed, Record<string, unknown>>, K>
-                    >
-              }
-        : never
-      : T
+    : RegexOptionsIncluded<T> extends true
+      ? T extends Record<string, unknown>
+        ? ExactFilterRecord<T, Allowed>
+        : T
+      : never
 
 export type ExactFilter<T, Allowed> = T &
   Record<Exclude<KeysOfUnion<T>, keyof Allowed>, never> &
   ([T] extends [Record<string, unknown>]
     ? {
-        [K in KeysOfUnion<T> & keyof Allowed]?: K extends "$and" | "$or"
+        [K in KeysOfUnion<T> & keyof Allowed]?: K extends "$and" | "$or" | "$nor"
           ? ExactFilterValue<ValuesAtKey<T, K>, Allowed[K], true>
           : ExactFilterValue<ValuesAtKey<T, K>, Allowed[K]>
       }
@@ -214,6 +214,7 @@ export function mapFilter(
   storedPrefix = "",
   elementScope = false,
   capturedKeys?: readonly (string | symbol)[],
+  errorSuffix = "",
 ): Record<string, unknown> {
   const mappedEntries: [string, unknown][] = []
   const expressions: Record<string, unknown>[] = []
@@ -226,7 +227,7 @@ export function mapFilter(
     "invalidFilter",
     capturedKeys,
   )) {
-    const path = joinPath(prefix, key)
+    const path = `${joinPath(prefix, key)}${errorSuffix}`
     const storedPath = joinPath(storedPrefix, key)
     if (key === "$and" || key === "$or" || key === "$nor") {
       if (elementScope)
@@ -275,7 +276,7 @@ export function mapFilter(
     const resolved = resolveFieldPath(fields, key, operation, path, actualKind(candidate))
     const { field } = resolved
     const stored = resolved.storedPath
-    const fullStored = joinPath(storedPrefix, stored)
+    const fullStored = `${joinPath(storedPrefix, stored)}${errorSuffix}`
     if (elementScope && (key.includes(".") || field.kind === "object" || field.kind === "array"))
       inputError(
         path,
@@ -343,7 +344,15 @@ export function mapFilter(
         `${fullStored}.$options`,
         operation,
       )
-    for (const [operator, value] of fieldEntries(candidate, operation, path, fullStored)) {
+    for (const [operator, value] of fieldEntries(
+      candidate,
+      operation,
+      path,
+      fullStored,
+      undefined,
+      "invalidFilter",
+      candidateKeys,
+    )) {
       if (elementScope && !["$eq", "$ne", "$lt", "$lte", "$gt", "$gte"].includes(operator))
         inputError(
           `${path}.${operator}`,
@@ -554,7 +563,7 @@ export function mapFilter(
         continue
       }
       if (operator === "$not") {
-        if (field.kind === "object" || field.kind === "array" || !plainRecord(value))
+        if (field.kind === "array" || !plainRecord(value))
           inputError(
             `${path}.$not`,
             "unsupportedOperator",
@@ -563,32 +572,6 @@ export function mapFilter(
             `${fullStored}.$not`,
             operation,
           )
-        if (ownKeys(value as object).length === 0)
-          inputError(
-            `${path}.$not`,
-            "invalidFilter",
-            "non-empty scalar operator condition",
-            "object",
-            `${fullStored}.$not`,
-            operation,
-          )
-        const notEntries = [
-          ...fieldEntries(value as Record<string, unknown>, operation, `${path}.$not`),
-        ]
-        if (notEntries.length === 1 && notEntries[0]![0] === "$isNull") {
-          if (!field.isNullable || notEntries[0]![1] !== true)
-            inputError(
-              `${path}.$not.$isNull`,
-              "unsupportedOperator",
-              "literal true on a nullable scalar field",
-              actualKind(notEntries[0]![1]),
-              `${fullStored}.$not.$isNull`,
-              operation,
-            )
-          expressions.push({ $expr: { $ne: [{ $type: `$${stored}` }, "null"] } })
-          hasSpecialCondition = true
-          continue
-        }
         const nested = mapFilter(
           fields,
           { [key]: value },
@@ -597,13 +580,20 @@ export function mapFilter(
           prefix,
           storedPrefix,
           elementScope,
+          undefined,
+          ".$not",
         )
-        operators.push(["$not", nested[stored]])
+        if (field.kind !== "object" && Object.hasOwn(nested, stored))
+          operators.push(["$not", nested[stored]])
+        else {
+          expressions.push({ $nor: [nested] })
+          hasSpecialCondition = true
+        }
         continue
       }
       if (operator === "$regex" || operator === "$options") {
         if (
-          field.kind !== "string" ||
+          (field.kind !== "string" && field.kind !== "oneOf") ||
           (operator === "$regex" && typeof value !== "string") ||
           (operator === "$options" && (typeof value !== "string" || !/^[imsux]*$/.test(value)))
         )

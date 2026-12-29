@@ -44,9 +44,37 @@ void filterDb.find({
 })
 void filterDb.find({ $or: [{ customerId: "c1" }, { status: "paid" }] })
 void filterDb.find({ $nor: [{ customerId: "c1" }, { status: "paid" }] })
+const invalidNorFilter = () => ({ $nor: [{ $or: [{ customerId: "c1", statuz: true }] }] }) as const
+// @ts-expect-error $nor branches reject invalid nested saved filters.
+void filterDb.find(invalidNorFilter())
 void filterDb.find({ customerId: { $regex: "^c", $options: "i" } })
+void filterDb.find({ status: { $regex: "^open", $options: "i" } })
 void filterDb.find({ customerId: { $not: { $eq: "c1" } } })
 void filterDb.find({ note: { $not: { $isNull: true } } })
+// @ts-expect-error $not requires at least one scalar operator.
+void filterDb.find({ customerId: { $not: {} } })
+interface OptionalRegexInput {
+  $regex?: string
+  $options?: string
+}
+declare const optionalRegexInput: OptionalRegexInput
+// @ts-expect-error Saved optional regex inputs must prove that a pattern is present when options are supplied.
+void filterDb.find({ customerId: optionalRegexInput })
+interface RegexWithOptionalOptionsInput {
+  $regex: string
+  $options?: string
+}
+declare const regexWithOptionalOptions: RegexWithOptionalOptionsInput
+void filterDb.find({ customerId: regexWithOptionalOptions })
+interface FlagsWithoutPattern {
+  $exists: boolean
+  $options: string
+}
+declare const flagsWithoutPattern: FlagsWithoutPattern
+// @ts-expect-error Saved option-bearing interfaces require a pattern.
+void filterDb.find({ customerId: flagsWithoutPattern })
+// @ts-expect-error Saved nested option-bearing interfaces require a pattern.
+void filterDb.find({ customerId: { $not: flagsWithoutPattern } })
 // @ts-expect-error ObjectId fields support ordered comparisons but not string patterns.
 void filterDb.find({ id: { $regex: "^c" } })
 void filterDb.find({
@@ -370,6 +398,11 @@ void elementFilterBound.find({ addresses: invalidElementAlternatives })
 void elementFilterBound.updateOne(
   { addresses: { $elemMatch: { country: "GR", postalCode: "10558" } } },
   // @ts-expect-error An element condition does not provide the required shipping parent guard.
+  { $set: { "shipping.postalCode": "10558" } },
+)
+void elementFilterBound.updateOne(
+  { shipping: { $not: { $hasValue: true } } },
+  // @ts-expect-error A negated parent condition does not provide a nested update guard.
   { $set: { "shipping.postalCode": "10558" } },
 )
 // @ts-expect-error Element conditions must contain at least one field.

@@ -101,7 +101,7 @@ it("offers declared fields in filters and opted-in rows and requires narrowing e
   ])
 }, 120_000)
 
-it("diagnoses a string pattern on an ObjectId field in the editor", async () => {
+it("completes string filter operators and diagnoses a pattern on an ObjectId field", async () => {
   const consumerRequire = createRequire(join(shopApp.consumerDirectory, "package.json"))
   const ts: typeof tsApi = consumerRequire("typescript")
   const fileName = join(shopApp.consumerDirectory, "scalar-filter-completion-probe.ts")
@@ -113,7 +113,7 @@ it("diagnoses a string pattern on an ObjectId field in the editor", async () => 
     "declare const native: Db",
     "const bound = mongoshape(native, { schema: { orders: definition } }).orders",
     "bound.find({ id: { $gte: new ObjectId() } })",
-    'bound.find({ customerId: { $regex: "^c", $options: "i" } })',
+    "bound.find({ customerId: {  } })",
     'bound.find({ id: { $regex: "not allowed" } })',
   ].join("\n")
   await writeFile(fileName, source)
@@ -128,9 +128,28 @@ it("diagnoses a string pattern on an ObjectId field in the editor", async () => 
     },
   )!
   try {
+    const probe = createCompletionProbe(
+      ts,
+      { [fileName]: source },
+      parsed.options,
+      shopApp.consumerDirectory,
+    )
+    const completionPosition = source.indexOf("customerId: {  }") + "customerId: { ".length
+    expect(probe.entriesAt(fileName, completionPosition)).toEqual(
+      expect.arrayContaining(["$regex", "$not"]),
+    )
+    const validRegexSource = source.replace(
+      "customerId: {  }",
+      'customerId: { $regex: "^c", $options: "i" }',
+    )
+    probe.setSource(validRegexSource)
+    await writeFile(fileName, validRegexSource)
     const diagnostics = ts.getPreEmitDiagnostics(ts.createProgram([fileName], parsed.options))
     expect(diagnostics).toHaveLength(1)
-    expect(ts.flattenDiagnosticMessageText(diagnostics[0]!.messageText, "\n")).toContain("$regex")
+    expect(diagnostics[0]!.code).toBe(2353)
+    expect(diagnostics[0]!.start).toBeGreaterThan(
+      validRegexSource.indexOf('bound.find({ id: { $regex: "not allowed"'),
+    )
   } finally {
     await rm(fileName, { force: true })
   }
