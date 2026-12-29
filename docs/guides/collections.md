@@ -45,6 +45,8 @@ Pass the `Db` you already use to `bindShop`. The same definitions can serve anot
 
 Use application field paths in typed filters, projections, and updates. Use stored names in direct driver calls. The root field mapped to `_id` must use `objectId()` or `objectId("_id")`.
 
+On a [full read that includes undeclared fields](queries.md#include-undeclared-fields), each declared application name stays reserved. For example, an order stored with both `customer_id: "c1"` and `customerId: "old"` returns only `customerId: "c1"` for that pair. If you declare `customerId: string("customer_id").optional()` and only the old spelling exists, the result omits `customerId`. Use `nativeDb.collection("orders").findOne({ customer_id: "c1" })` to inspect both spellings.
+
 Other scalar constructors include `boolean`, `date`, `decimal128`, `binary`, and `uuid`. BSON values come from the application's `mongodb` package. Use `oneOf(["open", "paid"])` to restrict a string field to those values.
 
 Field maps passed to `collection` and `object` must have enumerable own string keys. A non-enumerable string key throws a `TypeError` when you define the collection or embedded document.
@@ -72,6 +74,8 @@ When you insert `input`, MongoShape supplies an ID, sets `status` to `"open"`, a
 | `string().default("open")` | Stored as `"open"` | Rejected | Rejected |
 
 An insert default applies when the caller omits a field. Reads and partial updates leave missing fields alone.
+
+`InferCollectionSelect` describes the declared fields. Use [`InferQueryRow`](queries.md#name-a-query-row) for a saved find that includes undeclared fields.
 
 ## Reuse an address definition
 
@@ -109,7 +113,7 @@ const orders = collection("orders", {
 })
 ```
 
-On insert, `tags` preserves omission, `null`, `[]` and values such as `[null, "sale"]`. Every address requires `postalCode`. Omitted `country` defaults to `"US"` for that element. Reads map `postal_code` back to `postalCode` and discard undeclared fields recursively.
+On insert, `tags` preserves omission, `null`, `[]` and values such as `[null, "sale"]`. Every address requires `postalCode`. Omitted `country` defaults to `"US"` for that element. Reads map `postal_code` back to `postalCode`. A full read with `includeUndeclared: true` also keeps extra fields such as `addresses[0].delivery_note` under their stored names. Replacing an embedded document can remove undeclared fields you leave out.
 
 Next, [query documents](queries.md) or [write an order](writes.md).
 

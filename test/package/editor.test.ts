@@ -32,6 +32,9 @@ const createCompletionProbe = (
   }
   const service = ts.createLanguageService(host)
   return {
+    diagnostics() {
+      return service.getSemanticDiagnostics(fileName)
+    },
     entriesAt(fileName: string, position: number) {
       return (
         service
@@ -47,7 +50,7 @@ const createCompletionProbe = (
   }
 }
 
-it("offers application field names in scalar filter completions", () => {
+it("offers declared fields in filters and opted-in rows and requires narrowing extra values", () => {
   const consumerRequire = createRequire(join(shopApp.consumerDirectory, "package.json"))
   const ts: typeof tsApi = consumerRequire("typescript")
   const fileName = join(shopApp.consumerDirectory, "completion-probe.ts")
@@ -58,6 +61,8 @@ it("offers application field names in scalar filter completions", () => {
     "declare const native: Db",
     "const bound = mongoshape(native, { schema: { orders: definition } }).orders",
     "bound.find({  })",
+    "const row = await bound.findOne({}, { includeUndeclared: true })",
+    "if (row) row.legacy_ref.toUpperCase()",
   ].join("\n")
   const options = ts.getParsedCommandLineOfConfigFile(
     join(shopApp.consumerDirectory, "tsconfig.json"),
@@ -79,6 +84,12 @@ it("offers application field names in scalar filter completions", () => {
   const entries = probe.entriesAt(fileName, position)
   expect(entries).toEqual(expect.arrayContaining(["id", "customerId", "amount", "status"]))
   expect(entries).not.toContain("customer_id")
+  const rowFields = probe.entriesAt(fileName, source.indexOf("legacy_ref"))
+  expect(rowFields).toEqual(expect.arrayContaining(["id", "customerId", "amount", "status"]))
+  expect(rowFields).not.toContain("customer_id")
+  expect(probe.diagnostics()).toMatchObject([
+    { start: source.indexOf("row.legacy_ref"), messageText: expect.stringContaining("unknown") },
+  ])
 }, 120_000)
 
 it("offers each aggregation row shape and diagnoses a discarded field at its use", async () => {

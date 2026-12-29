@@ -49,6 +49,29 @@ if (stored) {
 
 The insert default of `null` only applies to new orders. The existing `c2` order still has no shipping key. A required nullable field would reject that order on a full read. Both definitions accept valid addresses and explicit `null`, and both reject a string amount.
 
+## Inspect a legacy field on one read
+
+Suppose the `c2` order also has a stored `legacy_ref` and an internal note. [Include undeclared fields](queries.md#include-undeclared-fields) for the migration check and narrow the reference before using it.
+
+```ts
+const order = await db.orders.findOne({ customerId: "c2" }, { includeUndeclared: true })
+if (order && typeof order.legacy_ref === "string") {
+  console.log(order.customerId, order.legacy_ref)
+}
+```
+
+Serializing the whole order would also expose the internal note and any fields added later. For a public response, select the fields the endpoint promises.
+
+```ts
+const publicOrder = await db.orders.findOne(
+  { customerId: "c2" },
+  { projection: { id: 0, customerId: 1, status: 1 } },
+)
+const body = JSON.stringify(publicOrder) // {"customerId":"c2","status":"open"}
+```
+
+The [validation rules](../adr/0003-keep-validation-independent-of-undeclared-fields.md) still apply to declared fields. Both full read modes reject the `c1` order with `amount: "45"`.
+
 ## Read the fields you can trust
 
 ```ts

@@ -12,6 +12,7 @@ const order = await db.shopOrders.findOne({ customerId: "c1" })
 `findOne` returns one validated document or `null`. A full read checks every required field. A [projection](#project-a-read) limits the fields you receive and the fields MongoShape validates.
 
 - [Save and consume a find](#save-and-consume-a-find) or [share a driver session](#share-a-driver-session)
+- [Include undeclared fields](#include-undeclared-fields)
 - [Project a read](#project-a-read) or [sort and page results](#sort-and-page-a-read)
 - [Count matches and list distinct values](#count-matches-and-list-distinct-values)
 - [Name a query row](#name-a-query-row)
@@ -48,6 +49,26 @@ try {
 ```
 
 Typed reads use standard driver BSON promotion for that operation. A safe BSON integer can be returned as a number even when the client uses `useBigInt64`. An integer that the driver decodes as a `Long` fails number validation. Direct driver reads keep the client’s configured decoding behavior.
+
+## Include undeclared fields
+
+Full reads omit [undeclared fields](../../GLOSSARY.md) by default. Pass `includeUndeclared: true` to `findOne` or `find` to keep them on the returned document, including inside embedded documents and array elements. MongoShape still validates every declared field. A missing required field or a string in a numeric field still fails the read.
+
+```ts
+const recent = db.shopOrders.find(
+  { customerId: "c1" },
+  { includeUndeclared: true, sort: { id: -1 }, limit: 10 },
+)
+for await (const order of recent) {
+  if (typeof order.legacy_ref === "string") {
+    console.log(order.customerId, order.legacy_ref.toUpperCase())
+  }
+}
+```
+
+The query captures the option when you create it. Both `toArray()` and async iteration use it on every execution. A literal `true` gives additional string keys the type `unknown`, so narrow each value before use. A typo can also resolve to `unknown`. With `false`, an omitted option or a runtime `boolean`, TypeScript exposes only declared keys.
+
+Use the [stored name](collections.md#map-application-names-to-stored-names) for each undeclared field. Filters and writes still require declared application names. A [projection](#project-a-read) with `includeUndeclared: true` fails before the driver runs. Aggregation pipelines always keep their own query row shape.
 
 ## Project a read
 
