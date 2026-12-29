@@ -158,7 +158,7 @@ type Customer = InferCollectionSelect<typeof customers>
 // EnrichedOrder["matches"] is Customer[]
 ```
 
-UUID root IDs can also join directly by equality:
+UUID root IDs can join directly by equality.
 
 ```ts
 const uuidOrders = collection("uuid_orders", {
@@ -174,7 +174,7 @@ const ordersWithProducts = uuidDb.uuidOrders.aggregate().lookup({
   foreignField: "id",
   as: "products",
 })
-const rows = await ordersWithProducts.toArray()
+const ordersWithProductRows = await ordersWithProducts.toArray()
 // Each order's UUID productId matches the product UUID id.
 ```
 

@@ -20,7 +20,7 @@ const order = await db.shopOrders.findOne({ id: orderId })
 console.log(order?.status, order?.tags) // open []
 ```
 
-`insertOne` returns the supplied ID or the new ID it generated. An ObjectId root ID may be omitted; custom string and UUID root IDs are required. Fields with insert defaults and optional fields may also be omitted. The ID type carries through filters, insert results, and equality joins. Use `InferCollectionInput` to name the input type. Narrow untrusted request data before passing it to a typed operation.
+`insertOne` returns the supplied ID or the new ID it generated. An ObjectId root ID may be omitted, while custom string and UUID root IDs are required. Fields with insert defaults and optional fields may also be omitted. The ID type carries through filters, insert results, and equality joins. Use `InferCollectionInput` to name the input type. Narrow untrusted request data before passing it to a typed operation.
 
 ```ts
 import { collection, mongoshape, string } from "mongoshape"
