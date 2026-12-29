@@ -64,7 +64,7 @@ A condition that determines which **Documents** match an operation.
 
 **Element condition**
 
-A condition that a single array element must satisfy in full. An order with a Greek address and a separate US address with postal code 10558 fails a request for a Greek address with that postal code.
+A condition that a single array element must satisfy in full, including scalar comparison bounds or combined child-field conditions. An order with a Greek address and a separate US address with postal code 10558 fails a request for a Greek address with that postal code. An array with separate values 75 and 95 fails a request for one value between 80 and 90.
 
 **Partial update**
 

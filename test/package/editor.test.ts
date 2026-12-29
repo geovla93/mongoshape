@@ -106,14 +106,17 @@ it("completes string filter operators and diagnoses a pattern on an ObjectId fie
   const ts: typeof tsApi = consumerRequire("typescript")
   const fileName = join(shopApp.consumerDirectory, "scalar-filter-completion-probe.ts")
   const source = [
-    'import { collection, objectId, string, mongoshape } from "mongoshape"',
+    'import { array, collection, object, objectId, oneOf, string, mongoshape } from "mongoshape"',
     'import type { Db } from "mongodb"',
     'import { ObjectId } from "mongodb"',
-    'const definition = collection("orders", { id: objectId("_id"), customerId: string() })',
+    'const definition = collection("orders", { id: objectId("_id"), customerId: string(), tags: array("labels", oneOf(["sale", "vip"])), addresses: array(object({ country: oneOf(["GR", "US"]) })) })',
     "declare const native: Db",
     "const bound = mongoshape(native, { schema: { orders: definition } }).orders",
     "bound.find({ id: { $gte: new ObjectId() } })",
     "bound.find({ customerId: {  } })",
+    "bound.find({ tags: {  } })",
+    "bound.find({ tags: { $elemMatch: {  } } })",
+    "bound.find({ addresses: { $elemMatch: { country: {  } } } })",
     'bound.find({ id: { $regex: "not allowed" } })',
   ].join("\n")
   await writeFile(fileName, source)
@@ -138,10 +141,23 @@ it("completes string filter operators and diagnoses a pattern on an ObjectId fie
     expect(probe.entriesAt(fileName, completionPosition)).toEqual(
       expect.arrayContaining(["$regex", "$not"]),
     )
-    const validRegexSource = source.replace(
-      "customerId: {  }",
-      'customerId: { $regex: "^c", $options: "i" }',
+    const arrayOperatorPosition = source.indexOf("tags: {  }") + "tags: { ".length
+    expect(probe.entriesAt(fileName, arrayOperatorPosition)).toEqual(
+      expect.arrayContaining(["$in", "$nin", "$elemMatch"]),
     )
+    const scalarElementPosition = source.indexOf("$elemMatch: {  }") + "$elemMatch: { ".length
+    expect(probe.entriesAt(fileName, scalarElementPosition)).toEqual(
+      expect.arrayContaining(["$eq", "$in", "$gte"]),
+    )
+    const embeddedElementPosition = source.indexOf("country: {  }") + "country: { ".length
+    expect(probe.entriesAt(fileName, embeddedElementPosition)).toEqual(
+      expect.arrayContaining(["$eq", "$in", "$nin"]),
+    )
+    const validRegexSource = source
+      .replace("customerId: {  }", 'customerId: { $regex: "^c", $options: "i" }')
+      .replace("tags: {  }", 'tags: { $in: ["sale"] }')
+      .replace("$elemMatch: {  }", '$elemMatch: { $eq: "sale" }')
+      .replace("country: {  }", 'country: { $in: ["GR"] }')
     probe.setSource(validRegexSource)
     await writeFile(fileName, validRegexSource)
     const diagnostics = ts.getPreEmitDiagnostics(ts.createProgram([fileName], parsed.options))

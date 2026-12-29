@@ -178,6 +178,8 @@ Optional fields can be missing. Nullable fields can contain `null`. These filter
 | `{ tags: { $exists: false } }` | A missing `tags` field |
 | `{ tags: { $isNull: true } }` | A `tags` field set to `null` |
 | `{ tags: { $contains: null } }` | A `tags` array containing a `null` element |
+| `{ tags: { $in: ["sale", "vip"] } }` | A `tags` array containing at least one listed value |
+| `{ tags: { $nin: ["sale"] } }` | A `tags` array with no listed value, or a missing or null `tags` field |
 | `{ tags: { $all: ["sale", "vip"], $size: 2 } }` | A `tags` array containing both values and exactly two elements |
 | `{ shipping: { $hasValue: true } }` | A present, non-null `shipping` document |
 
@@ -206,7 +208,9 @@ Negated conditions do not establish that an optional or nullable embedded parent
 
 Use `$elemMatch` when one embedded document in an array must satisfy every condition. The query below requires a Greek address with postal code `10558`. An order with just two addresses, one in Greece with postal code `11527` and one in the US with postal code `10558`, fails the filter. Matching orders retain their full array of addresses.
 
-Child fields use application names. Element conditions accept direct scalar equality, `$eq`, `$ne`, and ordered comparisons on supported scalar fields. They reject nested paths, logical keys, and array operands.
+Child fields use application names, including dotted paths through embedded child documents. Element conditions accept scalar equality, `$eq`, `$ne`, `$in`, `$nin`, and ordered comparisons on supported scalar fields. Use `$and`, `$or`, and `$nor` to combine child conditions while keeping them on the same array element.
+
+For a scalar array, `$elemMatch` can combine comparison bounds on one value. An array containing 75 and 95 does not match `{ $elemMatch: { $gte: 80, $lt: 90 } }` because neither value satisfies both bounds.
 
 Use the same driver `Db` as `nativeDb`.
 
@@ -239,9 +243,19 @@ const greekDelivery = {
 }
 
 const ordersWithGreekDelivery = await nestedBound.find(greekDelivery).toArray()
+const matchingLabels = nestedBound.find({ tags: { $in: ["sale", "vip"] } })
+const withoutLabels = nestedBound.find({ tags: { $nin: ["sale"] } })
+const ordersWithMidrangeTags = nestedBound.find({ tags: { $elemMatch: { $gte: "m", $lt: "z" } } })
+const deliveryOrPickup = nestedBound.find({
+  addresses: {
+    $elemMatch: {
+      $or: [{ country: "GR" }, { postalCode: { $in: ["10558", "11527"] } }],
+    },
+  },
+})
 ```
 
-`$size` applies to any declared array and requires an integer from 0 through 2,147,483,647. `$all` applies only to scalar arrays and requires a nonempty dense list of non-null declared element values. Combine `$all` with `$size` when the exact length matters. `$contains` applies only to scalar arrays. `$elemMatch` applies only to arrays of embedded documents.
+`$size` applies to any declared array and requires an integer from 0 through 2,147,483,647. `$all` applies only to scalar arrays and requires a nonempty dense list of non-null declared element values. Combine `$all` with `$size` when the exact length matters. `$contains`, `$in`, and `$nin` apply only to scalar arrays. `$elemMatch` applies to scalar arrays and arrays of embedded documents. Membership values are checked against the declared element kind.
 
 ```ts
 // `nestedBound` is defined in the preceding example.

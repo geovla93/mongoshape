@@ -128,6 +128,8 @@ const membershipFilterBound = mongoshape(nativeDb, {
   schema: { orders: membershipFilterDefinition },
 }).orders
 void membershipFilterBound.find({ tags: { $all: ["sale", "vip"], $size: 2 } })
+void membershipFilterBound.find({ tags: { $in: ["sale", "vip"] } })
+void membershipFilterBound.find({ tags: { $nin: ["sale"] } })
 void membershipFilterBound.find({ tags: { $all: ["sale"] as const, $size: 0 } })
 void membershipFilterBound.find({ tags: { $size: 2_147_483_647 } })
 const dynamicArraySize: number = Math.random() > 0.5 ? 2 : 3
@@ -150,8 +152,10 @@ const elementFilterDefinition = collection("element-filter-orders", {
       country: oneOf(["GR", "US"]),
       postalCode: string("postal_code").nullable().optional(),
       priority: number(),
+      details: object("location_details", { code: string("location_code") }).optional(),
     }),
   ),
+  scores: array(number()).optional(),
   shipping: object({ postalCode: string("shipping_postal_code") })
     .nullable()
     .optional(),
@@ -161,6 +165,17 @@ const elementFilterBound = mongoshape(nativeDb, {
 }).orders
 const requestedAddress = { country: "GR", postalCode: { $eq: "10558", $ne: "00000" } } as const
 void elementFilterBound.find({ addresses: { $elemMatch: requestedAddress } })
+void elementFilterBound.find({
+  addresses: {
+    $elemMatch: {
+      $or: [
+        { country: { $in: ["GR"] }, "details.code": { $eq: "A1" } },
+        { country: { $nin: ["US"] }, postalCode: { $in: ["10558", "11527"] } },
+      ],
+    },
+  },
+})
+void elementFilterBound.find({ scores: { $elemMatch: { $gte: 80, $lt: 90 } } })
 const projectedElementBound = elementFilterBound.aggregate().project({ destinations: "$addresses" })
 projectedElementBound.match({ destinations: { $elemMatch: { country: "GR" } } })
 const projectedElementUnion =
@@ -183,7 +198,9 @@ type ExpectedElementReadRow = {
     country: "GR" | "US"
     postalCode?: string | null
     priority: number
+    details?: { code: string }
   }[]
+  scores?: number[]
   shipping?: { postalCode: string } | null
 }
 const unchangedElementRowExact: Equal<
@@ -362,12 +379,11 @@ void elementFilterBound.find(alternativeWithoutAddresses)
 const mixedNestedElementOperator = {
   addresses: { $elemMatch: { postalCode: { $eq: "10558", $in: ["x"] } } },
 } as const
-// @ts-expect-error Every nested element operator must be supported.
 void elementFilterBound.find(mixedNestedElementOperator)
 const invalidNestedElementAlternative =
   Math.random() > 0.5
     ? ({ addresses: { $elemMatch: { country: "GR" } } } as const)
-    : ({ addresses: { $elemMatch: { postalCode: { $eq: "10558", $in: ["x"] } } } } as const)
+    : ({ addresses: { $elemMatch: { country: "US", typo: true } } } as const)
 // @ts-expect-error A union with one invalid element condition must be rejected.
 void elementFilterBound.find(invalidNestedElementAlternative)
 type AddressElementCondition = NonNullable<
@@ -411,12 +427,12 @@ void elementFilterBound.find({ addresses: { $elemMatch: {} } })
 void elementFilterBound.find({ addresses: { $elemMatch: { country: "GR", typo: true } } })
 // @ts-expect-error Element conditions use application names.
 void elementFilterBound.find({ addresses: { $elemMatch: { country: "GR", postal_code: "10558" } } })
-// @ts-expect-error Element conditions reject nested paths.
 void elementFilterBound.find({ addresses: { $elemMatch: { "details.code": "x" } } })
 // @ts-expect-error Element conditions reject arrays and nested documents.
 void elementFilterBound.find({ addresses: { $elemMatch: { country: ["GR"] } } })
-// @ts-expect-error Element conditions reject unsupported operators.
 void elementFilterBound.find({ addresses: { $elemMatch: { country: { $in: ["GR"] } } } })
+// @ts-expect-error Scalar element comparisons use the array's declared element kind.
+void elementFilterBound.find({ scores: { $elemMatch: { $gte: "80" } } })
 // @ts-expect-error Nullable equality follows the child field nullability.
 void elementFilterBound.find({ addresses: { $elemMatch: { country: null } } })
 // @ts-expect-error Embedded array elements cannot use scalar membership.

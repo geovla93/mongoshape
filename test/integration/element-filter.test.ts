@@ -13,6 +13,7 @@ it("requires one embedded array element to satisfy every mapped scalar condition
         api.object({
           country: api.oneOf(["GR", "US"]),
           postalCode: api.string("postal_code").nullable().optional(),
+          details: api.object("location_details", { code: api.string("location_code") }).optional(),
         }),
       )
       .optional(),
@@ -20,17 +21,19 @@ it("requires one embedded array element to satisfy every mapped scalar condition
       .object("shipping_address", { postalCode: api.string("shipping_postal_code") })
       .nullable()
       .optional(),
-    tags: api.array("labels", api.string()),
+    tags: api.array("labels", api.string().nullable()).nullable().optional(),
+    scores: api.array("score_list", api.number()).optional(),
   })
   const bound = api.mongoshape(first, { schema: { elementOrders: definition } }).elementOrders
   const native = first.collection("array-element-filters")
   const ids = await Promise.all([
     bound.insertOne({
       addresses: [
-        { country: "GR", postalCode: "11527" },
+        { country: "GR", postalCode: "11527", details: { code: "A1" } },
         { country: "US", postalCode: "10558" },
       ],
       tags: ["sale", "vip"],
+      scores: [75, 95],
     }),
     bound.insertOne({
       addresses: [
@@ -38,8 +41,9 @@ it("requires one embedded array element to satisfy every mapped scalar condition
         { country: "US", postalCode: "10001" },
       ],
       tags: ["sale", "vip"],
+      scores: [85],
     }),
-    bound.insertOne({ tags: ["sale", "vip"] }),
+    bound.insertOne({ tags: ["sale", "vip"], scores: [70] }),
   ])
   const filter = {
     addresses: { $elemMatch: { country: "GR", postalCode: { $gte: "10558", $lt: "10559" } } },
@@ -71,6 +75,70 @@ it("requires one embedded array element to satisfy every mapped scalar condition
   expect(await bound.countDocuments(filter)).toBe(1)
   expect(await bound.distinct("id", filter)).toEqual([ids[1]])
   expect(await bound.findOne(filter)).toMatchObject({ id: ids[1] })
+  expect(
+    (await bound.find({ scores: { $elemMatch: { $gte: 80, $lt: 90 } } }).toArray()).map(
+      (row) => row.id,
+    ),
+  ).toEqual([ids[1]])
+  expect(
+    commands.findLast(
+      (event) => event.commandName === "find" && event.command.find === "array-element-filters",
+    )?.command.filter,
+  ).toStrictEqual({ score_list: { $elemMatch: { $gte: 80, $lt: 90 } } })
+  expect(
+    (await bound.find({ tags: { $in: ["sale"] } }).toArray()).map((row) => row.id).toSorted(),
+  ).toEqual(ids.toSorted())
+  expect(await bound.find({ tags: { $in: [] } }).toArray()).toEqual([])
+  expect(
+    (await bound.find({ tags: { $nin: [] } }).toArray()).map((row) => row.id).toSorted(),
+  ).toEqual(ids.toSorted())
+  const nullTagsId = await bound.insertOne({ addresses: [], tags: null })
+  const missingTagsId = await bound.insertOne({ addresses: [] })
+  const nullTagElementId = await bound.insertOne({ addresses: [], tags: [null] })
+  expect(
+    (await bound.find({ tags: { $nin: ["sale"] } }).toArray()).map((row) => row.id).toSorted(),
+  ).toEqual([nullTagsId, missingTagsId, nullTagElementId].toSorted())
+  expect(
+    (await bound.find({ tags: { $in: [null] } }).toArray()).map((row) => row.id).toSorted(),
+  ).toEqual([nullTagsId, missingTagsId, nullTagElementId].toSorted())
+  const logicalElementFilter = {
+    addresses: {
+      $elemMatch: {
+        $and: [
+          {
+            $or: [
+              { country: { $in: ["GR"] }, "details.code": "A1" },
+              { country: { $nin: ["US"] }, postalCode: { $in: ["10558", "11527"] } },
+            ],
+          },
+          { $nor: [{ country: "US" }] },
+        ],
+      },
+    },
+  } as const
+  expect((await bound.find(logicalElementFilter).toArray()).map((row) => row.id)).toEqual([
+    ids[0],
+    ids[1],
+  ])
+  expect(
+    commands.findLast(
+      (event) => event.commandName === "find" && event.command.find === "array-element-filters",
+    )?.command.filter,
+  ).toStrictEqual({
+    address_list: {
+      $elemMatch: {
+        $and: [
+          {
+            $or: [
+              { country: { $in: ["GR"] }, "location_details.location_code": "A1" },
+              { country: { $nin: ["US"] }, postal_code: { $in: ["10558", "11527"] } },
+            ],
+          },
+          { $nor: [{ country: "US" }] },
+        ],
+      },
+    },
+  })
   expect(
     (await bound.find({ tags: { $contains: "sale", $all: ["sale", "vip"], $size: 2 } }).toArray())
       .map((row) => row.id)
@@ -141,16 +209,10 @@ it("requires one embedded array element to satisfy every mapped scalar condition
       undefined,
     ],
     [
-      { addresses: { $elemMatch: { country: { $in: ["GR"] } } } },
-      "addresses.$elemMatch.country.$in",
-      "unsupportedOperator",
-      "address_list.$elemMatch.country.$in",
-    ],
-    [
-      { addresses: { $elemMatch: { postalCode: { $eq: "10558", $in: ["x"] } } } },
-      "addresses.$elemMatch.postalCode.$in",
-      "unsupportedOperator",
-      "address_list.$elemMatch.postal_code.$in",
+      { addresses: { $elemMatch: { postalCode: { $eq: "10558", $in: [42] } } } },
+      "addresses.$elemMatch.postalCode.$in.0",
+      "typeMismatch",
+      "address_list.$elemMatch.postal_code.$in.0",
     ],
     [
       { addresses: { $elemMatch: { postalCode: { $eq: "10558", typo: true } } } },
@@ -159,11 +221,12 @@ it("requires one embedded array element to satisfy every mapped scalar condition
       "address_list.$elemMatch.postal_code.typo",
     ],
     [{ tags: { $all: ["sale", "vip", 42] } }, "tags.$all.2", "typeMismatch", "labels.$all.2"],
+    [{ tags: { $in: ["sale", 42] } }, "tags.$in.1", "typeMismatch", "labels.$in.1"],
     [
       { tags: { $elemMatch: { country: "GR" } } },
-      "tags.$elemMatch",
+      "tags.$elemMatch.country",
       "unsupportedOperator",
-      "labels.$elemMatch",
+      "labels.$elemMatch.country",
     ],
     [
       { addresses: { $contains: "GR" } },
@@ -196,13 +259,13 @@ it("requires one embedded array element to satisfy every mapped scalar condition
   const copied = { addresses: { $elemMatch: { country: "GR", postalCode: "10558" } } } as const
   expect((await bound.find(copied).toArray()).map((row) => row.id)).toEqual([ids[1]])
   const invalidAlternative = {
-    $elemMatch: { country: "GR", postalCode: { $eq: "10558", $in: ["x"] } },
+    $elemMatch: { country: "GR", postalCode: { $eq: "10558", $in: [42] } },
   }
   // @ts-expect-error invalid element condition
   expect(() => bound.find({ addresses: invalidAlternative })).toThrow(
     expect.objectContaining({
-      path: "addresses.$elemMatch.postalCode.$in",
-      reason: "unsupportedOperator",
+      path: "addresses.$elemMatch.postalCode.$in.0",
+      reason: "typeMismatch",
     }),
   )
   await expect(

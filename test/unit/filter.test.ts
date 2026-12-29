@@ -1,5 +1,5 @@
 import { expect, it, vi } from "vitest"
-import { collection, mongoshape, objectId, string, uuid } from "../../src/index.ts"
+import { array, collection, mongoshape, objectId, oneOf, string, uuid } from "../../src/index.ts"
 import { cursorFor, driverDb } from "../helpers/driver.ts"
 
 it("maps each logical filter branch and rejects a nonnumeric count", async () => {
@@ -153,4 +153,27 @@ it("rejects regex flags without a pattern and patterns on non-string fields", ()
     expect.objectContaining({ phase: "input", path: "id.$regex" }),
   )
   expect(find).not.toHaveBeenCalled()
+})
+
+it("maps scalar array membership and snapshots the condition for repeated lazy execution", async () => {
+  const find = vi.fn().mockImplementation(() => cursorFor(null))
+  const orders = collection("orders", {
+    id: objectId("_id"),
+    tags: array("labels", oneOf(["sale", "vip"])).optional(),
+  })
+  const bound = mongoshape(driverDb({ find }), { schema: { orders } }).orders
+  const values: ("sale" | "vip")[] = ["sale"]
+  const filter = { tags: { $in: values } }
+  const query = bound.find(filter)
+  values[0] = "vip"
+
+  await query.toArray()
+  await query.toArray()
+  expect(find).toHaveBeenCalledTimes(2)
+  expect(find).toHaveBeenNthCalledWith(1, { labels: { $in: ["sale"] } }, expect.any(Object))
+  expect(find).toHaveBeenNthCalledWith(2, { labels: { $in: ["sale"] } }, expect.any(Object))
+  expect(() => bound.find({ tags: { $nin: ["pending"] } } as never)).toThrow(
+    expect.objectContaining({ path: "tags.$nin.0", reason: "typeMismatch" }),
+  )
+  expect(find).toHaveBeenCalledTimes(2)
 })
