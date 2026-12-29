@@ -176,6 +176,16 @@ void elementFilterBound.find({
   },
 })
 void elementFilterBound.find({ scores: { $elemMatch: { $gte: 80, $lt: 90 } } })
+void membershipFilterBound.find({ tags: { $elemMatch: { $in: [null] } } })
+void membershipFilterBound.find({ tags: { $elemMatch: { $nin: [null] } } })
+void membershipFilterBound.find({ tags: { $elemMatch: { $regex: "^s", $options: "i" } } })
+void membershipFilterBound.find({ tags: { $elemMatch: { $not: { $eq: "sale" } } } })
+void membershipFilterBound.find({ tags: { $elemMatch: { $exists: true } } })
+void elementFilterBound.find({ addresses: { $elemMatch: { postalCode: { $exists: true } } } })
+void elementFilterBound.find({ addresses: { $elemMatch: { postalCode: { $in: [null] } } } })
+void elementFilterBound.find({
+  addresses: { $elemMatch: { country: { $regex: "^G", $options: "i" } } },
+})
 const projectedElementBound = elementFilterBound.aggregate().project({ destinations: "$addresses" })
 projectedElementBound.match({ destinations: { $elemMatch: { country: "GR" } } })
 const projectedElementUnion =
@@ -433,8 +443,18 @@ void elementFilterBound.find({ addresses: { $elemMatch: { country: ["GR"] } } })
 void elementFilterBound.find({ addresses: { $elemMatch: { country: { $in: ["GR"] } } } })
 // @ts-expect-error Scalar element comparisons use the array's declared element kind.
 void elementFilterBound.find({ scores: { $elemMatch: { $gte: "80" } } })
+// @ts-expect-error Membership values use the nullable array element kind.
+void membershipFilterBound.find({ tags: { $elemMatch: { $in: ["pending"] } } })
+// @ts-expect-error Non-nullable scalar elements reject null membership.
+void elementFilterBound.find({ scores: { $elemMatch: { $in: [null] } } })
+// @ts-expect-error Regex conditions require string or oneOf elements.
+void elementFilterBound.find({ scores: { $elemMatch: { $regex: "^8" } } })
+// @ts-expect-error Element negation cannot contain the non-native $isNull pseudo-operator.
+void membershipFilterBound.find({ tags: { $elemMatch: { $not: { $isNull: true } } } })
 // @ts-expect-error Nullable equality follows the child field nullability.
 void elementFilterBound.find({ addresses: { $elemMatch: { country: null } } })
+// @ts-expect-error Empty element logical branches are invalid.
+void elementFilterBound.find({ addresses: { $elemMatch: { $or: [{}] } } })
 // @ts-expect-error Embedded array elements cannot use scalar membership.
 void elementFilterBound.find({ addresses: { $contains: { country: "GR" } } })
 // @ts-expect-error $all must have at least one requested value.

@@ -10,6 +10,44 @@ import { joinPath, fieldEntries, resolveFieldPath, type FieldPathOperation } fro
 import { actualKind, inputError, plainRecord, arrayItems, ownKeys } from "./validation.js"
 
 type MembershipValue<F> = Exclude<ScalarValue<F>, null>
+const scalarFilterOperators = {
+  $eq: "value",
+  $ne: "value",
+  $in: "list",
+  $nin: "list",
+  $lt: "ordered",
+  $lte: "ordered",
+  $gt: "ordered",
+  $gte: "ordered",
+} as const
+const scalarElementOperators = new Set(["$exists", "$not", "$regex", "$options"])
+function mapScalarMembership(
+  field: FieldDefinition,
+  value: unknown,
+  path: string,
+  storedPath: string,
+  operation: FieldPathOperation,
+  cloneScalars: boolean,
+  allowNull = true,
+): unknown[] {
+  if (!Array.isArray(value))
+    inputError(path, "typeMismatch", "array", actualKind(value), storedPath, operation)
+  return arrayItems(value as unknown[], operation, "input", path, storedPath).map((item, index) => {
+    if (
+      !(allowNull && item === null && field.isNullable) &&
+      !matchesField(field.kind, item, field.choices)
+    )
+      inputError(
+        `${path}.${index}`,
+        "typeMismatch",
+        field.kind,
+        actualKind(item),
+        `${storedPath}.${index}`,
+        operation,
+      )
+    return item === null ? null : cloneScalars ? cloneScalarValue(field, item) : item
+  })
+}
 type ScalarOperatorBase<F> = {
   readonly $eq?: ScalarValue<F>
   readonly $ne?: ScalarValue<F>
@@ -60,13 +98,16 @@ type ElementOperators<F> = Pick<
   ScalarOperators<F>,
   Extract<
     keyof ScalarOperators<F>,
-    "$eq" | "$ne" | "$lt" | "$lte" | "$gt" | "$gte" | "$in" | "$nin"
+    "$eq" | "$ne" | "$lt" | "$lte" | "$gt" | "$gte" | "$exists" | "$regex" | "$options"
   >
->
-type ElementScalarCondition<F> =
-  | ScalarValue<F>
-  | (ElementOperators<F> & AtLeastOne<ElementOperators<F>>)
+> & {
+  readonly $in?: readonly ElementValue<F>[]
+  readonly $nin?: readonly ElementValue<F>[]
+  readonly $not?: AtLeastOne<Omit<ElementOperators<F>, "$not">>
+}
 type ElementOperatorCondition<F> = ElementOperators<F> & AtLeastOne<ElementOperators<F>>
+type ElementScalarCondition<F> = ScalarValue<F> | ElementOperatorCondition<F>
+export type ScalarElementCondition<F> = ElementOperatorCondition<F>
 type NestedElementScalarFieldPaths<
   S extends FieldShape,
   Prefix extends string,
@@ -156,8 +197,7 @@ function mapScalarElementCondition(
       storedPath,
       operation,
     )
-  const condition = value as Record<string, unknown>
-  const keys = ownKeys(condition)
+  const keys = ownKeys(value as object)
   if (keys.length === 0)
     inputError(
       path,
@@ -167,86 +207,22 @@ function mapScalarElementCondition(
       storedPath,
       operation,
     )
-  const operators: [string, unknown][] = []
-  for (const [operator, candidate] of fieldEntries(
-    condition,
+  const key = "__element"
+  const mapped = mapFilter(
+    { [key]: field },
+    { [key]: value },
     operation,
+    cloneScalars,
     path,
     storedPath,
-    undefined,
-    "invalidFilter",
+    true,
+    [key],
+    "",
+    field,
+    key,
     keys,
-  )) {
-    if (!["$eq", "$ne", "$lt", "$lte", "$gt", "$gte", "$in", "$nin"].includes(operator))
-      inputError(
-        `${path}.${operator}`,
-        "unsupportedOperator",
-        "scalar element comparison or membership",
-        actualKind(candidate),
-        `${storedPath}.${operator}`,
-        operation,
-      )
-    const ordered = ["$lt", "$lte", "$gt", "$gte"].includes(operator)
-    if (
-      ordered &&
-      !["number", "decimal128", "date", "objectId", "string", "oneOf"].includes(field.kind)
-    )
-      inputError(
-        `${path}.${operator}`,
-        "unsupportedOperator",
-        "ordered scalar element",
-        actualKind(candidate),
-        `${storedPath}.${operator}`,
-        operation,
-      )
-    if (operator === "$in" || operator === "$nin") {
-      if (!Array.isArray(candidate))
-        inputError(
-          `${path}.${operator}`,
-          "typeMismatch",
-          "array",
-          actualKind(candidate),
-          `${storedPath}.${operator}`,
-          operation,
-        )
-      operators.push([
-        operator,
-        arrayItems(
-          candidate as unknown[],
-          operation,
-          "input",
-          `${path}.${operator}`,
-          `${storedPath}.${operator}`,
-        ).map((item, index) => {
-          if (!matchesField(field.kind, item, field.choices))
-            inputError(
-              `${path}.${operator}.${index}`,
-              "typeMismatch",
-              field.kind,
-              actualKind(item),
-              `${storedPath}.${operator}.${index}`,
-              operation,
-            )
-          return cloneScalars ? cloneScalarValue(field, item) : item
-        }),
-      ])
-      continue
-    }
-    if (
-      !(candidate === null && !ordered && field.isNullable) &&
-      !matchesField(field.kind, candidate, field.choices)
-    )
-      inputError(
-        `${path}.${operator}`,
-        "typeMismatch",
-        field.kind,
-        actualKind(candidate),
-        `${storedPath}.${operator}`,
-        operation,
-      )
-    operators.push([operator, cloneScalars ? cloneScalarValue(field, candidate) : candidate])
-  }
-  return Object.fromEntries(operators)
+  )
+  return mapped[key] as Record<string, unknown>
 }
 type UnionToIntersection<U> = (U extends unknown ? (value: U) => void : never) extends (
   value: infer I,
@@ -331,17 +307,6 @@ export type ExactFilter<T, Allowed> = T &
       }
     : unknown)
 
-const scalarFilterOperators = {
-  $eq: "value",
-  $ne: "value",
-  $in: "list",
-  $nin: "list",
-  $lt: "ordered",
-  $lte: "ordered",
-  $gt: "ordered",
-  $gte: "ordered",
-} as const
-
 export function mapFilter(
   fields: FieldShape,
   filter: Record<string, unknown>,
@@ -352,6 +317,9 @@ export function mapFilter(
   elementScope = false,
   capturedKeys?: readonly (string | symbol)[],
   errorSuffix = "",
+  elementField?: FieldDefinition,
+  elementFieldKey?: string,
+  elementConditionKeys?: readonly (string | symbol)[],
 ): Record<string, unknown> {
   const mappedEntries: [string, unknown][] = []
   const expressions: Record<string, unknown>[] = []
@@ -364,8 +332,9 @@ export function mapFilter(
     "invalidFilter",
     capturedKeys,
   )) {
-    const path = `${joinPath(prefix, key)}${errorSuffix}`
-    const storedPath = joinPath(storedPrefix, key)
+    const isElementField = elementField !== undefined && key === elementFieldKey
+    const path = `${isElementField ? prefix : joinPath(prefix, key)}${errorSuffix}`
+    const storedPath = isElementField ? storedPrefix : joinPath(storedPrefix, key)
     if (key === "$and" || key === "$or" || key === "$nor") {
       if (!Array.isArray(candidate) || candidate.length === 0)
         inputError(
@@ -389,6 +358,16 @@ export function mapFilter(
               undefined,
               operation,
             )
+          const branchKeys = ownKeys(branch as object)
+          if (elementScope && branchKeys.length === 0)
+            inputError(
+              `${path}.${index}`,
+              "invalidFilter",
+              "non-empty element condition",
+              "object",
+              `${storedPath}.${index}`,
+              operation,
+            )
           return mapFilter(
             fields,
             branch as Record<string, unknown>,
@@ -397,15 +376,22 @@ export function mapFilter(
             `${path}.${index}`,
             `${storedPath}.${index}`,
             elementScope,
+            branchKeys,
+            "",
+            elementField,
+            elementFieldKey,
+            elementConditionKeys,
           )
         }),
       ])
       continue
     }
-    const resolved = resolveFieldPath(fields, key, operation, path, actualKind(candidate))
+    const resolved = isElementField
+      ? { field: elementField!, storedPath: elementFieldKey! }
+      : resolveFieldPath(fields, key, operation, path, actualKind(candidate))
     const { field } = resolved
     const stored = resolved.storedPath
-    const fullStored = `${joinPath(storedPrefix, stored)}${errorSuffix}`
+    const fullStored = `${isElementField ? storedPrefix : joinPath(storedPrefix, stored)}${errorSuffix}`
     if (elementScope && (field.kind === "object" || field.kind === "array"))
       inputError(
         path,
@@ -451,7 +437,8 @@ export function mapFilter(
     const operators: [string, unknown][] = []
     let hasSpecialCondition = false
     let hasArrayElementCondition = false
-    const candidateKeys = ownKeys(candidate)
+    const candidateKeys =
+      isElementField && elementConditionKeys ? elementConditionKeys : ownKeys(candidate)
     for (const operator of ["$regex", "$options"] as const) {
       const descriptor = Object.getOwnPropertyDescriptor(candidate, operator)
       if (descriptor && !descriptor.enumerable)
@@ -484,12 +471,13 @@ export function mapFilter(
     )) {
       if (
         elementScope &&
-        !["$eq", "$ne", "$lt", "$lte", "$gt", "$gte", "$in", "$nin"].includes(operator)
+        !Object.hasOwn(scalarFilterOperators, operator) &&
+        !scalarElementOperators.has(operator)
       )
         inputError(
           `${path}.${operator}`,
           "unsupportedOperator",
-          "element equality or ordered comparison",
+          "supported scalar element condition",
           actualKind(value),
           `${fullStored}.${operator}`,
           operation,
@@ -563,16 +551,6 @@ export function mapFilter(
         continue
       }
       if (operator === "$elemMatch") {
-        const element = field.kind === "array" ? field.element : undefined
-        if (!element)
-          inputError(
-            `${path}.$elemMatch`,
-            "unsupportedOperator",
-            "array element condition",
-            actualKind(value),
-            `${fullStored}.$elemMatch`,
-            operation,
-          )
         if (hasArrayElementCondition)
           inputError(
             `${path}.$elemMatch`,
@@ -582,71 +560,17 @@ export function mapFilter(
             `${fullStored}.$elemMatch`,
             operation,
           )
-        if (element!.kind !== "object") {
-          const scalarElement = scalarArrayElement(field)
-          if (!scalarElement)
-            inputError(
-              `${path}.$elemMatch`,
-              "unsupportedOperator",
-              "scalar or embedded document array element",
-              actualKind(value),
-              `${fullStored}.$elemMatch`,
-              operation,
-            )
-          operators.push([
-            "$elemMatch",
-            mapScalarElementCondition(
-              scalarElement!,
-              value,
-              `${path}.$elemMatch`,
-              `${fullStored}.$elemMatch`,
-              operation,
-              cloneScalars,
-            ),
-          ])
-          hasArrayElementCondition = true
-          hasSpecialCondition = true
-          continue
-        }
-        if (!element!.children)
-          inputError(
+        operators.push([
+          "$elemMatch",
+          mapElementCondition(
+            field,
+            value,
             `${path}.$elemMatch`,
-            "unsupportedOperator",
-            "embedded document array element with declared fields",
-            actualKind(value),
             `${fullStored}.$elemMatch`,
             operation,
-          )
-        if (!plainRecord(value))
-          inputError(
-            `${path}.$elemMatch`,
-            "invalidFilter",
-            "non-empty object of direct scalar conditions",
-            actualKind(value),
-            `${fullStored}.$elemMatch`,
-            operation,
-          )
-        const entries = ownKeys(value as object)
-        if (entries.length === 0)
-          inputError(
-            `${path}.$elemMatch`,
-            "invalidFilter",
-            "non-empty object of direct scalar conditions",
-            "object",
-            `${fullStored}.$elemMatch`,
-            operation,
-          )
-        const condition = mapFilter(
-          element!.children!,
-          value as Record<string, unknown>,
-          operation,
-          cloneScalars,
-          `${path}.$elemMatch`,
-          `${fullStored}.$elemMatch`,
-          true,
-          entries,
-        )
-        operators.push(["$elemMatch", condition])
+            cloneScalars,
+          ),
+        ])
         hasArrayElementCondition = true
         hasSpecialCondition = true
         continue
@@ -727,37 +651,17 @@ export function mapFilter(
             `${fullStored}.${operator}`,
             operation,
           )
-        if (!Array.isArray(value))
-          inputError(
-            `${path}.${operator}`,
-            "typeMismatch",
-            "array",
-            actualKind(value),
-            `${fullStored}.${operator}`,
-            operation,
-          )
         const scalarElement = element!
         operators.push([
           operator,
-          arrayItems(
-            value as unknown[],
-            operation,
-            "input",
+          mapScalarMembership(
+            scalarElement,
+            value,
             `${path}.${operator}`,
             `${fullStored}.${operator}`,
-          ).map((item, index) => {
-            if (item === null && scalarElement.isNullable) return null
-            if (!matchesField(scalarElement.kind, item, scalarElement.choices))
-              inputError(
-                `${path}.${operator}.${index}`,
-                "typeMismatch",
-                scalarElement.kind,
-                actualKind(item),
-                `${fullStored}.${operator}.${index}`,
-                operation,
-              )
-            return cloneScalars ? cloneScalarValue(scalarElement, item) : item
-          }),
+            operation,
+            cloneScalars,
+          ),
         ])
         continue
       }
@@ -794,6 +698,8 @@ export function mapFilter(
           elementScope,
           undefined,
           ".$not",
+          elementField,
+          elementFieldKey,
         )
         if (field.kind !== "object" && Object.hasOwn(nested, stored))
           operators.push(["$not", nested[stored]])
@@ -860,24 +766,17 @@ export function mapFilter(
             operation,
           )
         if (operatorKind === "list") {
-          if (!Array.isArray(value))
-            inputError(
-              `${path}.${operator}`,
-              "typeMismatch",
-              "array",
-              actualKind(value),
-              `${fullStored}.${operator}`,
-              operation,
-            )
           operators.push([
             operator,
-            arrayItems(
-              value as unknown[],
-              operation,
-              "input",
+            mapScalarMembership(
+              field,
+              value,
               `${path}.${operator}`,
               `${fullStored}.${operator}`,
-            ).map((item, index) => validate(item, `.${operator}.${index}`)),
+              operation,
+              cloneScalars,
+              elementScope,
+            ),
           ])
         } else
           operators.push([
@@ -908,4 +807,82 @@ export function mapFilter(
   }
   const mapped = Object.fromEntries(mappedEntries)
   return expressions.length > 0 ? { $and: [mapped, ...expressions] } : mapped
+}
+
+export function mapElementCondition(
+  field: FieldDefinition,
+  value: unknown,
+  path: string,
+  storedPath: string,
+  operation: FieldPathOperation,
+  cloneScalars: boolean,
+): Record<string, unknown> {
+  const element = field.kind === "array" ? field.element : undefined
+  if (!element)
+    inputError(
+      path,
+      "unsupportedOperator",
+      "array element condition",
+      actualKind(value),
+      storedPath,
+      operation,
+    )
+  if (element!.kind !== "object") {
+    const scalarElement = scalarArrayElement(field)
+    if (!scalarElement)
+      inputError(
+        path,
+        "unsupportedOperator",
+        "scalar or embedded document array element",
+        actualKind(value),
+        storedPath,
+        operation,
+      )
+    return mapScalarElementCondition(
+      scalarElement!,
+      value,
+      path,
+      storedPath,
+      operation,
+      cloneScalars,
+    )
+  }
+  if (!element!.children)
+    inputError(
+      path,
+      "unsupportedOperator",
+      "embedded document array element with declared fields",
+      actualKind(value),
+      storedPath,
+      operation,
+    )
+  if (!plainRecord(value))
+    inputError(
+      path,
+      "invalidFilter",
+      "non-empty object of direct scalar conditions",
+      actualKind(value),
+      storedPath,
+      operation,
+    )
+  const entries = ownKeys(value as object)
+  if (entries.length === 0)
+    inputError(
+      path,
+      "invalidFilter",
+      "non-empty object of direct scalar conditions",
+      "object",
+      storedPath,
+      operation,
+    )
+  return mapFilter(
+    element!.children!,
+    value as Record<string, unknown>,
+    operation,
+    cloneScalars,
+    path,
+    storedPath,
+    true,
+    entries,
+  )
 }

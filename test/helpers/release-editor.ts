@@ -218,12 +218,12 @@ export async function verifyEditor(consumerDirectory: string) {
       ["addToSetPath", ["tags"]],
       ["addToSetValue", ["hot"]],
       ["insertChoice", ["open"]],
-      ["arrayOperators", ["$all", "$size", "$exists"]],
+      ["arrayOperators", ["$all", "$size", "$exists", "$elemMatch"]],
       ["arrayChoice", ["sale", "vip"]],
       ["elementOperator", ["$elemMatch"]],
       ["elementField", ["country"]],
       ["elementFieldWithContainers", ["country", "priority"]],
-      ["elementCondition", ["$ne", "$gt"]],
+      ["elementCondition", ["$ne", "$gt", "$in", "$nin", "$exists", "$not", "$regex", "$options"]],
       ["elementChoice", ["GR", "US"]],
       ["extremaDatePath", ["$placedAt"]],
       ["extremaAmountPath", ["$amount"]],
@@ -250,7 +250,7 @@ export async function verifyEditor(consumerDirectory: string) {
         assert.ok(names.includes(name), `${version} ${label} completions omit ${name}: ${names}`)
       const forbidden =
         label === "arrayOperators"
-          ? ["$elemMatch"]
+          ? ["$not", "$regex", "$options"]
           : label === "elementOperator"
             ? ["$contains", "$all", "$isNull", "postal_code"]
             : label === "elementField"
@@ -264,7 +264,7 @@ export async function verifyEditor(consumerDirectory: string) {
                     : label === "deleteOneFilter" || label === "deleteManyFilter"
                       ? ["customer_id", "postal_code", "insertOne"]
                       : label === "elementCondition"
-                        ? ["$exists", "$isNull", "$in", "$nin"]
+                        ? ["$isNull"]
                         : label === "namedKeyChild"
                           ? ['"_id.customer_id"', "customerId", "status"]
                           : label === "grouped" || label === "groupedSort"

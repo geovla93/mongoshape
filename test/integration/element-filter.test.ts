@@ -95,12 +95,38 @@ it("requires one embedded array element to satisfy every mapped scalar condition
   const nullTagsId = await bound.insertOne({ addresses: [], tags: null })
   const missingTagsId = await bound.insertOne({ addresses: [] })
   const nullTagElementId = await bound.insertOne({ addresses: [], tags: [null] })
+  const emptyTagsId = await bound.insertOne({ addresses: [], tags: [] })
   expect(
     (await bound.find({ tags: { $nin: ["sale"] } }).toArray()).map((row) => row.id).toSorted(),
-  ).toEqual([nullTagsId, missingTagsId, nullTagElementId].toSorted())
+  ).toEqual([nullTagsId, missingTagsId, nullTagElementId, emptyTagsId].toSorted())
   expect(
     (await bound.find({ tags: { $in: [null] } }).toArray()).map((row) => row.id).toSorted(),
   ).toEqual([nullTagsId, missingTagsId, nullTagElementId].toSorted())
+  expect(
+    (await bound.find({ tags: { $elemMatch: { $in: [null] } } }).toArray())
+      .map((row) => row.id)
+      .toSorted(),
+  ).toEqual([nullTagElementId])
+  expect(
+    (await bound.find({ tags: { $elemMatch: { $nin: [null] } } }).toArray())
+      .map((row) => row.id)
+      .toSorted(),
+  ).toEqual([ids[0], ids[1], ids[2]].toSorted())
+  expect(
+    (await bound.find({ tags: { $elemMatch: { $regex: "^s", $options: "i" } } }).toArray())
+      .map((row) => row.id)
+      .toSorted(),
+  ).toEqual(ids.toSorted())
+  expect(
+    (await bound.find({ tags: { $elemMatch: { $not: { $eq: "sale" } } } }).toArray())
+      .map((row) => row.id)
+      .toSorted(),
+  ).toEqual([...ids, nullTagElementId].toSorted())
+  expect(
+    (await bound.find({ addresses: { $elemMatch: { postalCode: { $exists: true } } } }).toArray())
+      .map((row) => row.id)
+      .toSorted(),
+  ).toEqual([ids[0], ids[1]].toSorted())
   const logicalElementFilter = {
     addresses: {
       $elemMatch: {
@@ -188,8 +214,44 @@ it("requires one embedded array element to satisfy every mapped scalar condition
       .map((row) => String(row.id))
       .toSorted(),
   ).toEqual([explicitNullPostalId, missingPostalId].map(String).toSorted())
+  expect(
+    (await bound.find({ addresses: { $elemMatch: { postalCode: { $in: [null] } } } }).toArray())
+      .map((row) => String(row.id))
+      .toSorted(),
+  ).toEqual([explicitNullPostalId, missingPostalId].map(String).toSorted())
 
   const invalidFilters = [
+    [
+      { addresses: { $elemMatch: { $or: [{}] } } },
+      "addresses.$elemMatch.$or.0",
+      "invalidFilter",
+      "address_list.$elemMatch.$or.0",
+    ],
+    [
+      { tags: { $elemMatch: { $options: "i" } } },
+      "tags.$elemMatch.$options",
+      "unsupportedOperator",
+      "labels.$elemMatch.$options",
+    ],
+    [{ tags: { $elemMatch: "sale" } }, "tags.$elemMatch", "invalidFilter", "labels.$elemMatch"],
+    [
+      { tags: { $elemMatch: { $not: { $isNull: true } } } },
+      "tags.$elemMatch.$not.$isNull",
+      "unsupportedOperator",
+      "labels.$elemMatch.$not.$isNull",
+    ],
+    [
+      { scores: { $elemMatch: { $regex: "^8" } } },
+      "scores.$elemMatch.$regex",
+      "unsupportedOperator",
+      "score_list.$elemMatch.$regex",
+    ],
+    [
+      { addresses: { $elemMatch: { postalCode: { $exists: "yes" } } } },
+      "addresses.$elemMatch.postalCode.$exists",
+      "typeMismatch",
+      "address_list.$elemMatch.postal_code.$exists",
+    ],
     [
       { addresses: { $elemMatch: {} } },
       "addresses.$elemMatch",

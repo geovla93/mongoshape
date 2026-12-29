@@ -179,6 +179,7 @@ Optional fields can be missing. Nullable fields can contain `null`. These filter
 | `{ tags: { $isNull: true } }` | A `tags` field set to `null` |
 | `{ tags: { $contains: null } }` | A `tags` array containing a `null` element |
 | `{ tags: { $in: ["sale", "vip"] } }` | A `tags` array containing at least one listed value |
+| `{ tags: { $in: [null] } }` | A null or missing `tags` field, or an array containing a null element |
 | `{ tags: { $nin: ["sale"] } }` | A `tags` array with no listed value, or a missing or null `tags` field |
 | `{ tags: { $all: ["sale", "vip"], $size: 2 } }` | A `tags` array containing both values and exactly two elements |
 | `{ shipping: { $hasValue: true } }` | A present, non-null `shipping` document |
@@ -208,7 +209,7 @@ Negated conditions do not establish that an optional or nullable embedded parent
 
 Use `$elemMatch` when one embedded document in an array must satisfy every condition. The query below requires a Greek address with postal code `10558`. An order with just two addresses, one in Greece with postal code `11527` and one in the US with postal code `10558`, fails the filter. Matching orders retain their full array of addresses.
 
-Child fields use application names, including dotted paths through embedded child documents. Element conditions accept scalar equality, `$eq`, `$ne`, `$in`, `$nin`, and ordered comparisons on supported scalar fields. Use `$and`, `$or`, and `$nor` to combine child conditions while keeping them on the same array element.
+Child fields use application names, including dotted paths through embedded child documents. Element conditions accept scalar equality, `$eq`, `$ne`, `$in`, `$nin`, ordered comparisons, `$exists`, `$not`, and string `$regex` with `$options` on supported scalar fields. Membership values follow the declared element nullability. On an array field, `{ $in: [null] }` can also match a missing or null array field. Inside `$elemMatch`, `{ $in: [null] }` matches only an actual null element. Use the latter when missing or null array fields must not count. Use `$and`, `$or`, and `$nor` to combine child conditions while keeping them on the same array element.
 
 For a scalar array, `$elemMatch` can combine comparison bounds on one value. An array containing 75 and 95 does not match `{ $elemMatch: { $gte: 80, $lt: 90 } }` because neither value satisfies both bounds.
 
