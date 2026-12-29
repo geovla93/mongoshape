@@ -128,6 +128,7 @@ export function validateReadOptions(
   options: FindOptions<FieldShape> | undefined,
   fields: FieldShape,
   operation: "find" | "findOne",
+  inheritedIncludeUndeclared = false,
 ): {
   driverOptions: {
     session?: ClientSession
@@ -147,11 +148,17 @@ export function validateReadOptions(
     ...(operation === "find" ? ["skip", "limit"] : []),
   ])
   if (values === undefined)
-    return { driverOptions: {}, selectedFields: fields, includeUndeclared: false }
+    return {
+      driverOptions: {},
+      selectedFields: fields,
+      includeUndeclared: inheritedIncludeUndeclared,
+    }
   const session = values.session as ClientSession | undefined
   const includeUndeclared = Object.hasOwn(values, "includeUndeclared")
     ? values.includeUndeclared
-    : false
+    : Object.hasOwn(values, "projection")
+      ? false
+      : inheritedIncludeUndeclared
   if (typeof includeUndeclared !== "boolean")
     return inputError(
       "includeUndeclared",

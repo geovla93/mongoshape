@@ -57,12 +57,14 @@ it("offers declared fields in filters and opted-in rows and requires narrowing e
   const source = [
     'import { collection, objectId, string, number, oneOf, mongoshape } from "mongoshape"',
     'import type { Db } from "mongodb"',
-    'const definition = collection("orders", { id: objectId("_id"), customerId: string("customer_id"), amount: number(), status: oneOf(["open", "paid"]) })',
+    'const definition = collection("orders", { id: objectId("_id"), customerId: string("customer_id"), amount: number(), status: oneOf(["open", "paid"]) }, { includeUndeclared: true })',
     "declare const native: Db",
     "const bound = mongoshape(native, { schema: { orders: definition } }).orders",
     "bound.find({  })",
     "const row = await bound.findOne({}, { includeUndeclared: true })",
     "if (row) row.legacy_ref.toUpperCase()",
+    "const inherited = await bound.findOne({})",
+    "if (inherited) inherited.legacy_ref.toUpperCase()",
   ].join("\n")
   const options = ts.getParsedCommandLineOfConfigFile(
     join(shopApp.consumerDirectory, "tsconfig.json"),
@@ -87,8 +89,17 @@ it("offers declared fields in filters and opted-in rows and requires narrowing e
   const rowFields = probe.entriesAt(fileName, source.indexOf("legacy_ref"))
   expect(rowFields).toEqual(expect.arrayContaining(["id", "customerId", "amount", "status"]))
   expect(rowFields).not.toContain("customer_id")
+  const inheritedFields = probe.entriesAt(fileName, source.lastIndexOf("legacy_ref"))
+  expect(inheritedFields).toEqual(
+    expect.arrayContaining(["id", "customerId", "amount", "status", "legacy_ref"]),
+  )
+  expect(inheritedFields).not.toContain("customer_id")
   expect(probe.diagnostics()).toMatchObject([
     { start: source.indexOf("row.legacy_ref"), messageText: expect.stringContaining("unknown") },
+    {
+      start: source.indexOf("inherited.legacy_ref"),
+      messageText: expect.stringContaining("unknown"),
+    },
   ])
 }, 120_000)
 

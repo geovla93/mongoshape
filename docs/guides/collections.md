@@ -35,6 +35,24 @@ export function bindShop(nativeDb: Db) {
 
 Pass the `Db` you already use to `bindShop`. The same definitions can serve another database by calling `bindShop` again with a different `Db`.
 
+Set `includeUndeclared` on a collection definition to use that default in every database binding. A database setting supplies the default only when a collection definition has no setting. Each call to `mongoshape` creates its own bound collections, so the same definition can use different database defaults without carrying a setting from one binding to another.
+
+```ts
+const legacyOrders = collection(
+  "orders",
+  { id: objectId("_id"), customerId: string("customer_id") },
+)
+
+const schema = { orders: legacyOrders }
+const internalDb = mongoshape(nativeDb, { schema })
+const publicDb = mongoshape(publicNativeDb, { schema, includeUndeclared: false })
+
+const legacy = await internalDb.orders.findOne({ customerId: "c1" })
+const publicOrder = await publicDb.orders.findOne({ customerId: "c1" })
+```
+
+Here `internalDb` includes undeclared fields and `publicDb` omits them. If `legacyOrders` sets `includeUndeclared`, that collection setting takes precedence over both database settings. An explicit query setting takes precedence over both defaults, including `false`.
+
 | In your application | In MongoDB |
 | --- | --- |
 | `db.shopOrders` | `orders` |

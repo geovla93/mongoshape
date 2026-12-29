@@ -51,6 +51,7 @@ interface FindQuery<S extends FieldShape, D = DocumentOf<S>> extends AsyncIterab
 export type Collection<
   S extends FieldShape,
   Registry extends Record<string, FieldShape> = Record<string, FieldShape>,
+  IncludeUndeclared extends boolean = false,
 > = {
   aggregate<const Args extends [] | [SessionOptions] = []>(
     ...options: Args & NoInfer<ExactOptions<Args, SessionOptions>>
@@ -105,12 +106,12 @@ export type Collection<
   findOne<const F extends Filter<S>, const Args extends [] | [FindOneOptions<S>] = []>(
     filter: F & NoInfer<ExactFilter<F, Filter<S>>>,
     ...options: Args & NoInfer<ExactOptions<Args, FindOneOptions<S>, S>>
-  ): Promise<QueryDocument<S, Args> | null>
+  ): Promise<QueryDocument<S, Args, IncludeUndeclared> | null>
   find(): FindQuery<S>
   find<const F extends Filter<S>, const Args extends [] | [FindOptions<S>] = []>(
     filter: F & NoInfer<ExactFilter<F, Filter<S>>>,
     ...options: Args & NoInfer<ExactOptions<Args, FindOptions<S>, S>>
-  ): FindQuery<S, QueryDocument<S, Args>>
+  ): FindQuery<S, QueryDocument<S, Args, IncludeUndeclared>>
   countDocuments<const F, const Args extends [] | [SessionOptions] = []>(
     filter: F & Filter<S> & NoInfer<ExactFilter<F, Filter<S>>>,
     ...options: Args & NoInfer<ExactOptions<Args, SessionOptions>>
@@ -165,7 +166,8 @@ export function createCollection<S extends FieldShape, Registry extends Record<s
   }> = {} as Readonly<{
     [K in keyof Registry]: { readonly name: string; readonly fields: Registry[K] }
   }>,
-): Collection<S, Registry> {
+  inheritedIncludeUndeclared = false,
+): Collection<S, Registry, boolean> {
   return {
     aggregate(options?: SessionOptions): AggregateQuery<S, Registry> {
       assertArgumentCount(arguments, 1, "options", "aggregate")
@@ -251,6 +253,7 @@ export function createCollection<S extends FieldShape, Registry extends Record<s
         options,
         fields,
         "findOne",
+        inheritedIncludeUndeclared,
       )
       const mappedFilter = mapFilter(fields, filter, "findOne", false)
       const raw = await native.findOne(mappedFilter, {
@@ -374,6 +377,7 @@ export function createCollection<S extends FieldShape, Registry extends Record<s
         options,
         fields,
         "find",
+        inheritedIncludeUndeclared,
       )
       const mappedFilter = mapFilter(fields, providedFilter, "find", true)
       const makeCursor = (): FindCursor =>
