@@ -17,9 +17,9 @@ export { MongoShapeValidationError } from "./collection/validation.js"
 
 type Shape = FieldShape
 export type InferCollectionSelect<C> =
-  C extends CollectionDefinition<string, infer F, boolean | undefined> ? DocumentOf<F> : never
+  C extends CollectionDefinition<string, infer F> ? DocumentOf<F> : never
 export type InferCollectionInput<C> =
-  C extends CollectionDefinition<string, infer F, boolean | undefined> ? InsertDocument<F> : never
+  C extends CollectionDefinition<string, infer F> ? InsertDocument<F> : never
 type QuerySurface = AsyncIterable<unknown> & {
   toArray(): Promise<unknown[]>
 }
@@ -186,7 +186,7 @@ export function oneOf<const Values extends readonly [string, ...string[]]>(
 class CollectionDefinition<
   Name extends string,
   S extends Shape,
-  IncludeUndeclared extends boolean | undefined = undefined,
+  IncludeUndeclared extends boolean | undefined = boolean | undefined,
 > {
   // oxlint-disable-next-line no-unused-private-class-members -- Keeps object spreads from satisfying CollectionDefinition.
   private readonly brand = true
@@ -217,50 +217,35 @@ function validateName(value: string): void {
   if (!value || value.includes(".") || value.startsWith("$") || value.includes("\0"))
     throw new TypeError("Invalid MongoDB name")
 }
-export function collection<const N extends string, const S extends Shape>(
-  name: N & ValidCollectionName<N>,
-  fields: S & ValidFields<S> & ValidRoot<S>,
-): CollectionDefinition<N, S, undefined>
 export function collection<
   const N extends string,
   const S extends Shape,
-  const IncludeUndeclared extends boolean,
+  const IncludeUndeclared extends boolean | undefined = undefined,
 >(
   name: N & ValidCollectionName<N>,
   fields: S & ValidFields<S> & ValidRoot<S>,
-  options: { readonly includeUndeclared: IncludeUndeclared },
-): CollectionDefinition<N, S, IncludeUndeclared>
-export function collection(
-  name: string,
-  fields: Shape,
-  options?: { readonly includeUndeclared: boolean },
-): CollectionDefinition<string, Shape, boolean | undefined> {
+  options?: { readonly includeUndeclared: IncludeUndeclared },
+): CollectionDefinition<N, S, IncludeUndeclared> {
   const includeUndeclared = options?.includeUndeclared
   validateIncludeUndeclared(includeUndeclared)
-  return new CollectionDefinition(name, fields, includeUndeclared)
+  return new CollectionDefinition(name, fields, includeUndeclared as IncludeUndeclared)
 }
 
 type DuplicateCollections<S extends Readonly<Record<string, object>>> = {
-  [K in keyof S]: S[K] extends CollectionDefinition<infer N, Shape, boolean | undefined>
+  [K in keyof S]: S[K] extends CollectionDefinition<infer N, Shape>
     ? {
-        [P in Exclude<keyof S, K>]: S[P] extends CollectionDefinition<N, Shape, boolean | undefined>
-          ? K
-          : never
+        [P in Exclude<keyof S, K>]: S[P] extends CollectionDefinition<N, Shape> ? K : never
       }[Exclude<keyof S, K>]
     : never
 }[keyof S]
 type CollectionSchema<S extends Readonly<Record<string, object>>> =
   DuplicateCollections<S> extends never
     ? {
-        [K in keyof S]: S[K] extends CollectionDefinition<string, Shape, boolean | undefined>
-          ? S[K]
-          : never
+        [K in keyof S]: S[K] extends CollectionDefinition<string, Shape> ? S[K] : never
       }
     : never
 type SchemaFields<S extends Readonly<Record<string, object>>> = {
-  readonly [K in keyof S]: S[K] extends CollectionDefinition<string, infer F, boolean | undefined>
-    ? F
-    : never
+  readonly [K in keyof S]: S[K] extends CollectionDefinition<string, infer F> ? F : never
 }
 type BoundInclude<D, C> = C extends boolean ? C : D extends boolean ? D : false
 type BoundCollections<

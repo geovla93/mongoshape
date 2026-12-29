@@ -60,7 +60,7 @@ if (order && typeof order.legacy_ref === "string") {
 }
 ```
 
-For a focused migration, a database binding can make the opt-in the default for its full reads. An endpoint can still opt out explicitly:
+Set `includeUndeclared: true` on a database binding to include extra fields in full reads. An individual query can still opt out.
 
 ```ts
 const legacyDb = mongoshape(nativeDb, { schema: { orders }, includeUndeclared: true })
@@ -71,7 +71,7 @@ const publicOrder = await legacyDb.orders.findOne(
 )
 ```
 
-The same collection definition can be bound to another database with `includeUndeclared: false`; its setting stays local to each binding. A setting on the collection definition takes precedence over either database default.
+Each binding keeps its own default, even when two databases share the same collection definition. A collection setting overrides both defaults.
 
 Serializing the whole order would also expose the internal note and any fields added later. For a public response, select the fields the endpoint promises.
 
