@@ -5,6 +5,8 @@ import {
   createArrayField,
   isField,
   type FieldKind,
+  isIdentifierKind,
+  type IdentifierKind,
   Field,
   type FieldShape,
   type DocumentOf,
@@ -58,7 +60,9 @@ type ValidFields<S extends Shape> = {
 } & (DuplicateNames<S> extends never ? unknown : never)
 type ValidRoot<S extends Shape> = [RootKey<S>] extends [never]
   ? never
-  : { [K in RootKey<S>]: S[K] extends Field<"objectId", string | undefined> ? unknown : never }
+  : {
+      [K in RootKey<S>]: S[K] extends Field<IdentifierKind, string | undefined> ? unknown : never
+    }
 type ValidCollectionName<N extends string> = BadName<N> extends true ? never : N
 
 interface Constructor<K extends FieldKind> {
@@ -204,11 +208,16 @@ class CollectionDefinition<
       const target = field.storedName ?? key
       if (target === "_id") {
         roots++
-        if (field.kind !== "objectId" || field.isOptional || field.isNullable || field.hasDefault)
-          throw new TypeError("Root _id must be an unmodified ObjectId")
+        if (
+          !isIdentifierKind(field.kind) ||
+          field.isOptional ||
+          field.isNullable ||
+          field.hasDefault
+        )
+          throw new TypeError("Root _id must be an unmodified ObjectId, string or UUID")
       }
     }
-    if (roots !== 1) throw new TypeError("Collection definition requires one root ObjectId")
+    if (roots !== 1) throw new TypeError("Collection definition requires one root identifier")
     this.fields = snapshot
     Object.freeze(this)
   }

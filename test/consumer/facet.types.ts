@@ -1,7 +1,8 @@
 import { paidTotals } from "./aggregation.types.js"
-import { facetJoinBound, type Equal, reportOrdersBound } from "./fixtures.types.js"
+import { facetJoinBound, type Equal, nativeDb, reportOrdersBound } from "./fixtures.types.js"
 import { InferQueryRow } from "mongoshape"
 import { ObjectId } from "mongodb"
+import { collection, mongoshape, string, uuid } from "mongoshape"
 
 const paidReport = paidTotals.facet({
   leaders: (branch) =>
@@ -65,6 +66,34 @@ const facetLookupAliasAlternativesExact: Equal<
   { detail: LookupAliasAlternativeExpected[] }
 > = true
 void facetLookupAliasAlternativesExact
+const uuidJoinLocals = collection("uuid-join-locals", {
+  id: uuid("_id"),
+  foreignId: uuid("foreign_id"),
+})
+const uuidJoinForeign = collection("uuid-join-foreign", {
+  id: string("_id"),
+  foreignId: uuid("foreign_id"),
+})
+const stringJoinForeign = collection("string-join-foreign", {
+  id: string("_id"),
+  foreignId: string("foreign_id"),
+})
+const uuidJoinDb = mongoshape(nativeDb, {
+  schema: { uuidJoinLocals, uuidJoinForeign, stringJoinForeign },
+})
+void uuidJoinDb.uuidJoinLocals.aggregate().lookup({
+  from: "uuidJoinForeign",
+  localField: "foreignId",
+  foreignField: "foreignId",
+  as: "matches",
+})
+// @ts-expect-error UUID fields cannot join to a string field.
+void uuidJoinDb.uuidJoinLocals.aggregate().lookup({
+  from: "stringJoinForeign",
+  localField: "foreignId",
+  foreignField: "foreignId",
+  as: "matches",
+})
 const paidReportRows = paidReport.toArray()
 const paidReportRowsExact: Equal<
   Awaited<typeof paidReportRows>,

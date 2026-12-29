@@ -55,3 +55,38 @@ it("keeps lookup top-level and facet restrictions intact through property descri
   expect(report).toBeDefined()
   await client.close()
 })
+
+it("accepts UUID equality joins and rejects mixed identifier kinds", () => {
+  const local = api.collection("uuid_lookup_local", {
+    id: api.uuid("_id"),
+    foreignId: api.uuid("foreign_id"),
+  })
+  const uuidForeign = api.collection("uuid_lookup_uuid_foreign", {
+    id: api.string("_id"),
+    foreignId: api.uuid("foreign_id"),
+  })
+  const stringForeign = api.collection("uuid_lookup_string_foreign", {
+    id: api.string("_id"),
+    foreignId: api.string("foreign_id"),
+  })
+  const client = new MongoClient("mongodb://127.0.0.1:27017")
+  const bound = api.mongoshape(client.db(), { schema: { local, uuidForeign, stringForeign } }).local
+  expect(() =>
+    bound.aggregate().lookup({
+      from: "uuidForeign",
+      localField: "foreignId",
+      foreignField: "foreignId",
+      as: "matches",
+    }),
+  ).not.toThrow()
+  expect(() =>
+    // @ts-expect-error UUID and string join fields must have the same kind.
+    bound.aggregate().lookup({
+      from: "stringForeign",
+      localField: "foreignId",
+      foreignField: "foreignId",
+      as: "matches",
+    }),
+  ).toThrow(api.MongoShapeValidationError)
+  void client.close()
+})

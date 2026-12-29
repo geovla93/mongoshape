@@ -4,6 +4,7 @@ Start with the [shop schema](collections.md) and your driver `Db` as `nativeDb`.
 
 ```ts
 import type { InferCollectionSelect, InferQueryRow } from "mongoshape"
+import { collection, mongoshape, string, uuid } from "mongoshape"
 import { bindShop, customers } from "./shop.js"
 
 const db = bindShop(nativeDb)
@@ -143,7 +144,7 @@ The first query's `tags` field is one element per row. In the preserved query it
 
 ## Join matching collections
 
-Use `lookup` to add every matching full document from a collection in the same database binding. The local field comes from the current query row. The foreign field comes from the selected collection definition. Both fields must be required, non-nullable, and of the same kind, either strings or ObjectIds.
+Use `lookup` to add every matching full document from a collection in the same database binding. The local field comes from the current query row. The foreign field comes from the selected collection definition. Both fields must be required, non-nullable, and have the same kind. Supported kinds are strings, ObjectIds, and UUIDs.
 
 ```ts
 const enrichedOrders = db.shopOrders.aggregate().lookup({
@@ -155,6 +156,26 @@ const enrichedOrders = db.shopOrders.aggregate().lookup({
 type EnrichedOrder = InferQueryRow<typeof enrichedOrders>
 type Customer = InferCollectionSelect<typeof customers>
 // EnrichedOrder["matches"] is Customer[]
+```
+
+UUID root IDs can join directly by equality.
+
+```ts
+const uuidOrders = collection("uuid_orders", {
+  id: uuid("_id"),
+  productId: uuid("product_id"),
+  label: string(),
+})
+const uuidProducts = collection("uuid_products", { id: uuid("_id"), name: string() })
+const uuidDb = mongoshape(nativeDb, { schema: { uuidOrders, uuidProducts } })
+const ordersWithProducts = uuidDb.uuidOrders.aggregate().lookup({
+  from: "uuidProducts",
+  localField: "productId",
+  foreignField: "id",
+  as: "products",
+})
+const ordersWithProductRows = await ordersWithProducts.toArray()
+// Each order's UUID productId matches the product UUID id.
 ```
 
 MongoShape maps application names to stored names in one `$lookup` stage. A row with no matches keeps an empty `matches` array. Multiple matches stay separate and their order is unspecified. The query keeps its parent cursor and session and performs no secondary reads.

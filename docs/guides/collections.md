@@ -68,11 +68,30 @@ Here `internalDb` includes undeclared fields and `publicDb` omits them. The thir
 | `shipping.postalCode` | `shipping_address.postal_code` |
 | `db.shopCustomers` | `customers` |
 
-Use application field paths in typed filters, projections, and updates. Use stored names in direct driver calls. The root field mapped to `_id` must use `objectId()` or `objectId("_id")`.
+Use application field paths in typed filters, projections, and updates. Use stored names in direct driver calls. Declare a UUID root as `id: uuid("_id")` when the application calls it `id`, or `_id: uuid()` when using the stored name directly. String and ObjectId roots follow the same mapping pattern.
 
 On a [full read that includes undeclared fields](queries.md#include-undeclared-fields), each declared application name stays reserved. For example, an order stored with both `customer_id: "c1"` and `customerId: "old"` returns only `customerId: "c1"` for that pair. If you declare `customerId: string("customer_id").optional()` and only the old spelling exists, the result omits `customerId`. Use `nativeDb.collection("orders").findOne({ customer_id: "c1" })` to inspect both spellings.
 
 Other scalar constructors include `boolean`, `date`, `decimal128`, `binary`, and `uuid`. BSON values come from the application's `mongodb` package. Use `oneOf(["open", "paid"])` to restrict a string field to those values.
+
+ObjectId root IDs are generated when omitted. String and UUID root IDs must be supplied by the caller on every insert. Their values remain typed as `string` and the driver's `UUID` through filters, query rows, and insert results.
+
+For chronological paging, sort by an application timestamp and use the ID as a stable tie-breaker. This custom-ID collection maps both fields and uses typed `find` options.
+
+```ts
+import { collection, date, mongoshape, string } from "mongoshape"
+
+const events = collection("events", {
+  id: string("_id"),
+  createdAt: date("created_at"),
+  label: string(),
+})
+const eventDb = mongoshape(nativeDb, { schema: { events } })
+const page = await eventDb.events.find(
+  {},
+  { sort: { createdAt: 1, id: 1 }, limit: 20 },
+).toArray()
+```
 
 Field maps passed to `collection` and `object` must have enumerable own string keys. A non-enumerable string key throws a `TypeError` when you define the collection or embedded document.
 

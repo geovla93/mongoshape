@@ -36,6 +36,37 @@ const underscoredRoot = collection("underscored-root", { _id: objectId(), value:
 type UnderscoredRootInput = InferCollectionInput<typeof underscoredRoot>
 const underscoredRootExact: Equal<UnderscoredRootInput, { _id?: ObjectId; value: string }> = true
 void underscoredRootExact
+const stringRoot = collection("string-root", { id: string("_id"), value: string() })
+const uuidRoot = collection("uuid-root", { id: uuid("_id"), value: string() })
+type StringRootInput = InferCollectionInput<typeof stringRoot>
+type UuidRootInput = InferCollectionInput<typeof uuidRoot>
+const stringRootInputExact: Equal<StringRootInput, { id: string; value: string }> = true
+const uuidRootInputExact: Equal<UuidRootInput, { id: UUID; value: string }> = true
+void stringRootInputExact
+void uuidRootInputExact
+const stringRootDb = mongoshape(nativeDb, { schema: { stringRoot } }).stringRoot
+const uuidRootDb = mongoshape(nativeDb, { schema: { uuidRoot } }).uuidRoot
+const stringRootInsertResult: Equal<
+  ReturnType<typeof stringRootDb.insertOne>,
+  Promise<string>
+> = true
+const uuidRootInsertResult: Equal<ReturnType<typeof uuidRootDb.insertOne>, Promise<UUID>> = true
+void stringRootInsertResult
+void uuidRootInsertResult
+void stringRootDb.insertOne({ id: "order-1", value: "first" })
+void uuidRootDb.insertMany([{ id: new UUID(), value: "first" }])
+const uuidBatchResult: Equal<ReturnType<typeof uuidRootDb.insertMany>, Promise<UUID[]>> = true
+void uuidBatchResult
+// @ts-expect-error UUID root filters reject strings.
+void uuidRootDb.findOne({ id: "order-1" })
+// @ts-expect-error A custom root ID cannot be changed by a partial update.
+void stringRootDb.updateOne({ id: "order-1" }, { $set: { id: "order-2" } })
+// @ts-expect-error A custom UUID root ID cannot be changed by a partial update.
+void uuidRootDb.updateOne({ id: new UUID() }, { $set: { id: new UUID() } })
+// @ts-expect-error Custom string IDs are required on insert.
+void stringRootDb.insertOne({ value: "missing id" })
+// @ts-expect-error Custom UUID IDs are required on insert.
+void uuidRootDb.insertMany([{ value: "missing id" }])
 const scalarOrders = collection("scalar-orders", {
   id: objectId("_id"),
   label: string("label_text"),
