@@ -37,11 +37,18 @@ void filterDb.find(savedCustomer("c1"))
 void filterDb.find(paidFilter())
 void filterDb.find(returnedCustomer())
 void filterDb.find({ amount: { $gte: 10, $lt: 50 }, placedAt: { $gte: new Date() } })
+void filterDb.find({ id: { $gte: new ObjectId(), $lt: new ObjectId() } })
 void filterDb.find({
   status: { $in: ["open", "paid"] },
   $and: [{ customerId: "c1" }, { amount: { $ne: 0 } }],
 })
 void filterDb.find({ $or: [{ customerId: "c1" }, { status: "paid" }] })
+void filterDb.find({ $nor: [{ customerId: "c1" }, { status: "paid" }] })
+void filterDb.find({ customerId: { $regex: "^c", $options: "i" } })
+void filterDb.find({ customerId: { $not: { $eq: "c1" } } })
+void filterDb.find({ note: { $not: { $isNull: true } } })
+// @ts-expect-error ObjectId fields support ordered comparisons but not string patterns.
+void filterDb.find({ id: { $regex: "^c" } })
 void filterDb.find({
   customerId: { $gt: "c1" },
   placedAt: { $lte: new Date() },
@@ -49,8 +56,9 @@ void filterDb.find({
 })
 void filterDb.find({ note: null, status: { $ne: "open" } })
 void filterDb.find({ customerId: "c1" })
-// @ts-expect-error Regular expressions are not scalar filter values.
 void filterDb.find({ customerId: { $regex: "c1" } })
+// @ts-expect-error Regex options require a pattern, even alongside another operator.
+void filterDb.find({ customerId: { $gt: "c1", $options: "i" } })
 // @ts-expect-error A RegExp value is unsupported too.
 void filterDb.find({ customerId: /c1/ })
 void filterDb.find({ status: { $eq: "paid", $exists: true, $nin: ["open"] } })

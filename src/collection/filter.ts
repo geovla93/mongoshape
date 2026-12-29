@@ -10,22 +10,33 @@ import { joinPath, fieldEntries, resolveFieldPath, type FieldPathOperation } fro
 import { actualKind, inputError, plainRecord, arrayItems, ownKeys } from "./validation.js"
 
 type MembershipValue<F> = Exclude<ScalarValue<F>, null>
-type ScalarOperators<F> = {
+type ScalarOperatorBase<F> = {
   readonly $eq?: ScalarValue<F>
   readonly $ne?: ScalarValue<F>
   readonly $isNull?: F extends { readonly isNullable: true } ? true : never
   readonly $in?: readonly MembershipValue<F>[]
   readonly $nin?: readonly MembershipValue<F>[]
   readonly $exists?: boolean
-} & (F extends { readonly kind: "number" | "date" | "decimal128" | "string" | "oneOf" }
+  readonly $not?: ScalarOperatorBase<F>
+} & (F extends { readonly kind: "number" | "date" | "decimal128" | "objectId" | "string" | "oneOf" }
   ? {
       readonly $lt?: MembershipValue<F>
       readonly $lte?: MembershipValue<F>
       readonly $gt?: MembershipValue<F>
       readonly $gte?: MembershipValue<F>
     }
-  : unknown)
-type ScalarFilterValue<F> = ScalarValue<F> | (ScalarOperators<F> & AtLeastOne<ScalarOperators<F>>)
+  : unknown) &
+  (F extends { readonly kind: "string" }
+    ? { readonly $regex?: string; readonly $options?: string }
+    : unknown)
+type ScalarOperators<F> = ScalarOperatorBase<F>
+type ScalarFilterValue<F> =
+  | ScalarValue<F>
+  | (ScalarOperators<F> &
+      (
+        | AtLeastOne<ScalarOperatorBase<F>>
+        | (F extends { readonly kind: "string" } ? { $regex: string } : never)
+      ))
 type NullableOperators<F> = F extends { readonly isNullable: true }
   ? {
       readonly $isNull?: true
@@ -122,6 +133,7 @@ type FieldPathFilters<S extends FieldShape, Prefix extends string = ""> = {
 export type Filter<S extends FieldShape> = FieldPathFilters<S> & {
   readonly $and?: readonly [Filter<S>, ...Filter<S>[]]
   readonly $or?: readonly [Filter<S>, ...Filter<S>[]]
+  readonly $nor?: readonly [Filter<S>, ...Filter<S>[]]
 }
 type ValidSizeLiteral<N extends number> = number extends N
   ? true
@@ -133,6 +145,11 @@ type ValidSizeLiteral<N extends number> = number extends N
         : true
     : false
 type ValidSizeValue<N> = N extends number ? (ValidSizeLiteral<N> extends true ? N : never) : N
+type RegexOptionsIncluded<T> = "$options" extends keyof T
+  ? "$regex" extends keyof T
+    ? true
+    : false
+  : true
 type ExactArrayValue<T extends readonly unknown[], AllowedItem, Logical extends boolean> = T &
   Record<
     Exclude<KeysOfUnion<T>, keyof unknown[] | keyof (readonly unknown[]) | `${number}`>,
@@ -149,17 +166,22 @@ type ExactFilterValue<T, Allowed, Logical extends boolean = false> = T extends n
       ? ExactArrayValue<T, AllowedItem, Logical>
       : T
     : T extends Record<string, unknown>
-      ? [Extract<Allowed, Record<string, unknown>>] extends [never]
-        ? T
-        : T &
-            Record<
-              Exclude<KeysOfUnion<T>, keyof Extract<Allowed, Record<string, unknown>>>,
-              never
-            > & {
-              [K in keyof T]: K extends "$size"
-                ? ValidSizeValue<T[K]>
-                : ExactFilterValue<T[K], ValuesAtKey<Extract<Allowed, Record<string, unknown>>, K>>
-            }
+      ? RegexOptionsIncluded<T> extends true
+        ? [Extract<Allowed, Record<string, unknown>>] extends [never]
+          ? T
+          : T &
+              Record<
+                Exclude<KeysOfUnion<T>, keyof Extract<Allowed, Record<string, unknown>>>,
+                never
+              > & {
+                [K in keyof T]: K extends "$size"
+                  ? ValidSizeValue<T[K]>
+                  : ExactFilterValue<
+                      T[K],
+                      ValuesAtKey<Extract<Allowed, Record<string, unknown>>, K>
+                    >
+              }
+        : never
       : T
 
 export type ExactFilter<T, Allowed> = T &
@@ -206,7 +228,7 @@ export function mapFilter(
   )) {
     const path = joinPath(prefix, key)
     const storedPath = joinPath(storedPrefix, key)
-    if (key === "$and" || key === "$or") {
+    if (key === "$and" || key === "$or" || key === "$nor") {
       if (elementScope)
         inputError(
           path,
@@ -299,6 +321,28 @@ export function mapFilter(
     const operators: [string, unknown][] = []
     let hasSpecialCondition = false
     let hasArrayElementCondition = false
+    const candidateKeys = ownKeys(candidate)
+    for (const operator of ["$regex", "$options"] as const) {
+      const descriptor = Object.getOwnPropertyDescriptor(candidate, operator)
+      if (descriptor && !descriptor.enumerable)
+        inputError(
+          `${path}.${operator}`,
+          "invalidFilter",
+          "enumerable data property",
+          actualKind(descriptor.value),
+          `${fullStored}.${operator}`,
+          operation,
+        )
+    }
+    if (candidateKeys.includes("$options") && !candidateKeys.includes("$regex"))
+      inputError(
+        `${path}.$options`,
+        "unsupportedOperator",
+        "$options alongside $regex",
+        "string",
+        `${fullStored}.$options`,
+        operation,
+      )
     for (const [operator, value] of fieldEntries(candidate, operation, path, fullStored)) {
       if (elementScope && !["$eq", "$ne", "$lt", "$lte", "$gt", "$gte"].includes(operator))
         inputError(
@@ -509,6 +553,73 @@ export function mapFilter(
         operators.push([operator, value])
         continue
       }
+      if (operator === "$not") {
+        if (field.kind === "object" || field.kind === "array" || !plainRecord(value))
+          inputError(
+            `${path}.$not`,
+            "unsupportedOperator",
+            "non-empty scalar operator condition",
+            actualKind(value),
+            `${fullStored}.$not`,
+            operation,
+          )
+        if (ownKeys(value as object).length === 0)
+          inputError(
+            `${path}.$not`,
+            "invalidFilter",
+            "non-empty scalar operator condition",
+            "object",
+            `${fullStored}.$not`,
+            operation,
+          )
+        const notEntries = [
+          ...fieldEntries(value as Record<string, unknown>, operation, `${path}.$not`),
+        ]
+        if (notEntries.length === 1 && notEntries[0]![0] === "$isNull") {
+          if (!field.isNullable || notEntries[0]![1] !== true)
+            inputError(
+              `${path}.$not.$isNull`,
+              "unsupportedOperator",
+              "literal true on a nullable scalar field",
+              actualKind(notEntries[0]![1]),
+              `${fullStored}.$not.$isNull`,
+              operation,
+            )
+          expressions.push({ $expr: { $ne: [{ $type: `$${stored}` }, "null"] } })
+          hasSpecialCondition = true
+          continue
+        }
+        const nested = mapFilter(
+          fields,
+          { [key]: value },
+          operation,
+          cloneScalars,
+          prefix,
+          storedPrefix,
+          elementScope,
+        )
+        operators.push(["$not", nested[stored]])
+        continue
+      }
+      if (operator === "$regex" || operator === "$options") {
+        if (
+          field.kind !== "string" ||
+          (operator === "$regex" && typeof value !== "string") ||
+          (operator === "$options" && (typeof value !== "string" || !/^[imsux]*$/.test(value)))
+        )
+          inputError(
+            `${path}.${operator}`,
+            "unsupportedOperator",
+            operator === "$regex"
+              ? "string pattern on a string field"
+              : "valid regex flags on a string field",
+            actualKind(value),
+            `${fullStored}.${operator}`,
+            operation,
+          )
+        operators.push([operator, value])
+        continue
+      }
       if (field.kind === "object" || field.kind === "array") {
         if (
           (operator === "$eq" || operator === "$ne") &&
@@ -536,7 +647,7 @@ export function mapFilter(
       if (operatorKind !== undefined) {
         if (
           operatorKind === "ordered" &&
-          !["number", "decimal128", "date", "string", "oneOf"].includes(field.kind)
+          !["number", "decimal128", "date", "objectId", "string", "oneOf"].includes(field.kind)
         )
           inputError(
             `${path}.${operator}`,

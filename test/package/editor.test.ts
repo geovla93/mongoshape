@@ -101,6 +101,41 @@ it("offers declared fields in filters and opted-in rows and requires narrowing e
   ])
 }, 120_000)
 
+it("diagnoses a string pattern on an ObjectId field in the editor", async () => {
+  const consumerRequire = createRequire(join(shopApp.consumerDirectory, "package.json"))
+  const ts: typeof tsApi = consumerRequire("typescript")
+  const fileName = join(shopApp.consumerDirectory, "scalar-filter-completion-probe.ts")
+  const source = [
+    'import { collection, objectId, string, mongoshape } from "mongoshape"',
+    'import type { Db } from "mongodb"',
+    'import { ObjectId } from "mongodb"',
+    'const definition = collection("orders", { id: objectId("_id"), customerId: string() })',
+    "declare const native: Db",
+    "const bound = mongoshape(native, { schema: { orders: definition } }).orders",
+    "bound.find({ id: { $gte: new ObjectId() } })",
+    'bound.find({ customerId: { $regex: "^c", $options: "i" } })',
+    'bound.find({ id: { $regex: "not allowed" } })',
+  ].join("\n")
+  await writeFile(fileName, source)
+  const parsed = ts.getParsedCommandLineOfConfigFile(
+    join(shopApp.consumerDirectory, "tsconfig.json"),
+    {},
+    {
+      ...ts.sys,
+      onUnRecoverableConfigFileDiagnostic: (diagnostic) => {
+        throw new Error(ts.flattenDiagnosticMessageText(diagnostic.messageText, "\n"))
+      },
+    },
+  )!
+  try {
+    const diagnostics = ts.getPreEmitDiagnostics(ts.createProgram([fileName], parsed.options))
+    expect(diagnostics).toHaveLength(1)
+    expect(ts.flattenDiagnosticMessageText(diagnostics[0]!.messageText, "\n")).toContain("$regex")
+  } finally {
+    await rm(fileName, { force: true })
+  }
+}, 120_000)
+
 it("keeps custom root identifier inference and diagnoses missing IDs and mixed-kind joins", () => {
   const consumerRequire = createRequire(join(shopApp.consumerDirectory, "package.json"))
   const ts: typeof tsApi = consumerRequire("typescript")

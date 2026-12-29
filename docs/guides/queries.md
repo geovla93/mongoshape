@@ -183,6 +183,21 @@ Optional fields can be missing. Nullable fields can contain `null`. These filter
 
 An empty `tags` array does not match `$contains` or a positive `$all` condition. It does match `{ tags: { $size: 0 } }`. `{ tags: { $exists: true } }` includes an explicit `null` value. The element type must be nullable to use `$contains: null`.
 
+Scalar fields support `$eq`, `$ne`, `$in`, `$nin`, and ordered comparisons. ObjectId fields support ordered comparisons too. On string fields, `$regex` accepts a string pattern and `$options` accepts MongoDB regex flags. `$not` negates a scalar field condition and `$nor` matches documents for which every listed filter fails. MongoDB applies its normal missing and null rules to negations: `$not: { $eq: null }` excludes both explicit null and a missing field, while `$not: { $isNull: true }` excludes only explicit null.
+
+```ts
+import { ObjectId } from "mongodb"
+
+const afterId = db.shopOrders.find({
+  id: { $gte: new ObjectId("000000000000000000000001"), $lt: new ObjectId("000000000000000000000002") },
+})
+const matchingCustomers = db.shopOrders.find({ customerId: { $regex: "^c", $options: "i" } })
+const withoutCustomer = db.shopOrders.find({ customerId: { $not: { $eq: "c1" } } })
+const nonPaid = db.shopOrders.find({ $nor: [{ status: "paid" }] })
+```
+
+Negated conditions do not establish that an optional or nullable embedded parent exists for a nested update. Add a direct positive parent condition such as `{ shipping: { $hasValue: true } }` when an update targets `shipping.postalCode`.
+
 ## Match array elements
 
 Use `$elemMatch` when one embedded document in an array must satisfy every condition. The query below requires a Greek address with postal code `10558`. An order with just two addresses, one in Greece with postal code `11527` and one in the US with postal code `10558`, fails the filter. Matching orders retain their full array of addresses.

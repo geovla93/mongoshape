@@ -396,3 +396,41 @@ it("keeps optional embedded presence and null checks precise in logical filters"
   )
   expect(findSpy).not.toHaveBeenCalled()
 })
+
+it("matches ObjectId ranges, regexes, negation, and nor across paged reads and pipeline matches", async () => {
+  const definition = api.collection("scalar_filter_edges", {
+    id: api.objectId("_id"),
+    label: api.string(),
+    note: api.string().nullable().optional(),
+  })
+  const bound = api.mongoshape(first, { schema: { orders: definition } }).orders
+  const ids = [
+    new api.ObjectId("000000000000000000000101"),
+    new api.ObjectId("000000000000000000000102"),
+    new api.ObjectId("000000000000000000000103"),
+    new api.ObjectId("000000000000000000000104"),
+  ]
+  await first.collection("scalar_filter_edges").insertMany([
+    { _id: ids[0]!, label: "alpha", note: null },
+    { _id: ids[1]!, label: "Alpha beta" },
+    { _id: ids[2]!, label: "beta", note: "gift" },
+    { _id: ids[3]!, label: "ALPHA", note: "gift" },
+  ])
+
+  const range = { id: { $gte: ids[1]!, $lt: ids[3]! } } as const
+  const ranged = await bound.find(range, { sort: { id: 1 }, skip: 1, limit: 1 }).toArray()
+  expect(ranged.map((row) => row.id)).toEqual([ids[2]])
+  expect(await bound.find({ label: { $regex: "^alpha", $options: "i" } }).toArray()).toHaveLength(3)
+  expect(
+    await bound.find({ label: { $not: { $regex: "^alpha", $options: "i" } } }).toArray(),
+  ).toMatchObject([{ id: ids[2] }])
+  expect(await bound.find({ note: { $not: { $eq: null } } }).toArray()).toHaveLength(2)
+  expect(await bound.find({ note: { $not: { $isNull: true } } }).toArray()).toHaveLength(3)
+  expect(await bound.find({ $nor: [{ note: null }] }).toArray()).toHaveLength(2)
+
+  const pipelineRows = await bound
+    .aggregate()
+    .match({ $nor: [{ label: { $regex: "^alpha", $options: "i" } }] })
+    .toArray()
+  expect(pipelineRows.map((row) => row.id)).toEqual([ids[2]])
+})

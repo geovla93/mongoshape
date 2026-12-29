@@ -140,6 +140,7 @@ it("guards nested changes with unconditional parent conditions for every update 
   for (const filter of [
     { id: ids[0] },
     { shipping: { $exists: true } },
+    { $nor: [{ shipping: { $hasValue: true } }] },
     { $or: [{ id: ids[0] }, { shipping: { $ne: null } }] },
     {
       $or: [
