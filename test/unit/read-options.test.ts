@@ -1,6 +1,6 @@
 import { it, describe, expect, vi } from "vitest"
 import * as api from "../../src/index.ts"
-import { driverDb } from "../helpers/driver.ts"
+import { driverDb, findCursor } from "../helpers/driver.ts"
 import { ObjectId } from "mongodb"
 
 describe("undeclared fields", () => {
@@ -68,6 +68,143 @@ describe("undeclared fields", () => {
       id,
       legacy_ref: "PO-9",
     })
+  })
+
+  it("resolves read settings from the query, collection, database and false default", async () => {
+    const id = new ObjectId()
+    const findOne = vi.fn().mockResolvedValue({ _id: id, customer_id: "c1", legacy_ref: "PO-9" })
+    const reusable = api.collection("orders", {
+      id: api.objectId("_id"),
+      customerId: api.string("customer_id"),
+    })
+    const databaseOn = api.mongoshape(driverDb({ findOne }), {
+      schema: { orders: reusable },
+      includeUndeclared: true,
+    }).orders
+    const databaseOff = api.mongoshape(driverDb({ findOne }), {
+      schema: { orders: reusable },
+      includeUndeclared: false,
+    }).orders
+
+    await expect(databaseOn.findOne({ id })).resolves.toStrictEqual({
+      id,
+      customerId: "c1",
+      legacy_ref: "PO-9",
+    })
+    await expect(databaseOff.findOne({ id })).resolves.toStrictEqual({ id, customerId: "c1" })
+    await expect(databaseOn.findOne({ id }, { includeUndeclared: false })).resolves.toStrictEqual({
+      id,
+      customerId: "c1",
+    })
+    await expect(databaseOff.findOne({ id }, { includeUndeclared: true })).resolves.toStrictEqual({
+      id,
+      customerId: "c1",
+      legacy_ref: "PO-9",
+    })
+
+    const collectionOff = api.collection(
+      "orders",
+      { id: api.objectId("_id"), customerId: api.string("customer_id") },
+      { includeUndeclared: false },
+    )
+    const collectionOffBound = api.mongoshape(driverDb({ findOne }), {
+      schema: { orders: collectionOff },
+      includeUndeclared: true,
+    }).orders
+    await expect(collectionOffBound.findOne({ id })).resolves.toStrictEqual({
+      id,
+      customerId: "c1",
+    })
+    await expect(
+      collectionOffBound.findOne({ id }, { includeUndeclared: true }),
+    ).resolves.toStrictEqual({ id, customerId: "c1", legacy_ref: "PO-9" })
+  })
+
+  it("captures inherited defaults for saved lazy finds across repeated executions", async () => {
+    const id = new ObjectId()
+    const find = vi.fn(() => {
+      let returned = false
+      return findCursor({
+        async next() {
+          if (returned) return null
+          returned = true
+          return { _id: id, customer_id: "c1", legacy_ref: "PO-9" }
+        },
+        async close() {},
+      })
+    })
+    const collectionOn = api.collection("orders", definition.fields, { includeUndeclared: true })
+    const collectionOff = api.collection("orders", definition.fields, { includeUndeclared: false })
+    const onOverOff = api.mongoshape(driverDb({ find }), {
+      schema: { orders: collectionOn },
+      includeUndeclared: false,
+    }).orders
+    const onBindingOptions = {
+      schema: { orders: definition },
+      includeUndeclared: true,
+    }
+    const databaseBound = api.mongoshape(driverDb({ find }), onBindingOptions).orders
+    onBindingOptions.includeUndeclared = false
+    const enabledDefinitionOptions = { includeUndeclared: true }
+    const mutatedDefinition = api.collection("mutated", definition.fields, enabledDefinitionOptions)
+    enabledDefinitionOptions.includeUndeclared = false
+    const definitionBound = api.mongoshape(driverDb({ find }), {
+      schema: { orders: mutatedDefinition },
+    }).orders
+    const offOverOn = api.mongoshape(driverDb({ find }), {
+      schema: { orders: collectionOff },
+      includeUndeclared: true,
+    }).orders
+    const inherited = onOverOff.find()
+    const withExtra = { id, customerId: "c1", legacy_ref: "PO-9" }
+
+    await expect(inherited.toArray()).resolves.toStrictEqual([withExtra])
+    await expect(definitionBound.find().toArray()).resolves.toStrictEqual([withExtra])
+    await expect(databaseBound.find().toArray()).resolves.toStrictEqual([withExtra])
+    const iterated = []
+    for await (const row of inherited) iterated.push(row)
+    expect(iterated).toStrictEqual([withExtra])
+    await expect(inherited.toArray()).resolves.toStrictEqual([withExtra])
+
+    const options = { includeUndeclared: false }
+    const explicitOff = onOverOff.find({}, options)
+    options.includeUndeclared = true
+    await expect(explicitOff.toArray()).resolves.toStrictEqual([{ id, customerId: "c1" }])
+    await expect(offOverOn.find().toArray()).resolves.toStrictEqual([{ id, customerId: "c1" }])
+    expect(find).toHaveBeenCalledTimes(7)
+  })
+
+  it("does not cache inherited settings on a reusable collection definition", async () => {
+    const id = new ObjectId()
+    const findOne = vi.fn().mockResolvedValue({ _id: id, customer_id: "c1", legacy_ref: "PO-9" })
+    const reusable = api.collection("orders", {
+      id: api.objectId("_id"),
+      customerId: api.string("customer_id"),
+    })
+    const enabled = api.mongoshape(driverDb({ findOne }), {
+      schema: { orders: reusable },
+      includeUndeclared: true,
+    }).orders
+    const disabled = api.mongoshape(driverDb({ findOne }), {
+      schema: { orders: reusable },
+      includeUndeclared: false,
+    }).orders
+
+    await expect(enabled.findOne({ id })).resolves.toMatchObject({ legacy_ref: "PO-9" })
+    await expect(disabled.findOne({ id })).resolves.toStrictEqual({ id, customerId: "c1" })
+    await expect(enabled.findOne({ id })).resolves.toMatchObject({ legacy_ref: "PO-9" })
+    expect(findOne.mock.calls).toHaveLength(3)
+  })
+
+  it("rejects nonboolean collection and database settings", () => {
+    expect(() => {
+      // @ts-expect-error Runtime callers can pass an invalid setting.
+      api.collection("orders", definition.fields, { includeUndeclared: "true" })
+    }).toThrow("includeUndeclared must be a boolean")
+    expect(() => {
+      // @ts-expect-error Runtime callers can pass an invalid setting.
+      api.mongoshape(driverDb({}), { schema: { orders: definition }, includeUndeclared: "true" })
+    }).toThrow("includeUndeclared must be a boolean")
   })
 })
 

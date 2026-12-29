@@ -60,14 +60,27 @@ if (order && typeof order.legacy_ref === "string") {
 }
 ```
 
+Set `includeUndeclared: true` on a database binding to include extra fields in full reads. An individual query can still opt out.
+
+```ts
+const legacyDb = mongoshape(nativeDb, { schema: { orders }, includeUndeclared: true })
+const legacyOrder = await legacyDb.orders.findOne({ customerId: "c2" })
+const publicOrder = await legacyDb.orders.findOne(
+  { customerId: "c2" },
+  { includeUndeclared: false },
+)
+```
+
+Each binding keeps its own default, even when two databases share the same collection definition. A collection setting overrides both defaults.
+
 Serializing the whole order would also expose the internal note and any fields added later. For a public response, select the fields the endpoint promises.
 
 ```ts
-const publicOrder = await db.orders.findOne(
+const projectedOrder = await legacyDb.orders.findOne(
   { customerId: "c2" },
   { projection: { id: 0, customerId: 1, status: 1 } },
 )
-const body = JSON.stringify(publicOrder) // {"customerId":"c2","status":"open"}
+const body = JSON.stringify(projectedOrder) // {"customerId":"c2","status":"open"}
 ```
 
 The [validation rules](../adr/0003-keep-validation-independent-of-undeclared-fields.md) still apply to declared fields. Both full read modes reject the `c1` order with `amount: "45"`.
