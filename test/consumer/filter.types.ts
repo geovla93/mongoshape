@@ -37,11 +37,46 @@ void filterDb.find(savedCustomer("c1"))
 void filterDb.find(paidFilter())
 void filterDb.find(returnedCustomer())
 void filterDb.find({ amount: { $gte: 10, $lt: 50 }, placedAt: { $gte: new Date() } })
+void filterDb.find({ id: { $gte: new ObjectId(), $lt: new ObjectId() } })
 void filterDb.find({
   status: { $in: ["open", "paid"] },
   $and: [{ customerId: "c1" }, { amount: { $ne: 0 } }],
 })
 void filterDb.find({ $or: [{ customerId: "c1" }, { status: "paid" }] })
+void filterDb.find({ $nor: [{ customerId: "c1" }, { status: "paid" }] })
+const invalidNorFilter = () => ({ $nor: [{ $or: [{ customerId: "c1", statuz: true }] }] }) as const
+// @ts-expect-error $nor branches reject invalid nested saved filters.
+void filterDb.find(invalidNorFilter())
+void filterDb.find({ customerId: { $regex: "^c", $options: "i" } })
+void filterDb.find({ status: { $regex: "^open", $options: "i" } })
+void filterDb.find({ customerId: { $not: { $eq: "c1" } } })
+void filterDb.find({ note: { $not: { $isNull: true } } })
+// @ts-expect-error $not requires at least one scalar operator.
+void filterDb.find({ customerId: { $not: {} } })
+interface OptionalRegexInput {
+  $regex?: string
+  $options?: string
+}
+declare const optionalRegexInput: OptionalRegexInput
+// @ts-expect-error Saved optional regex inputs must prove that a pattern is present when options are supplied.
+void filterDb.find({ customerId: optionalRegexInput })
+interface RegexWithOptionalOptionsInput {
+  $regex: string
+  $options?: string
+}
+declare const regexWithOptionalOptions: RegexWithOptionalOptionsInput
+void filterDb.find({ customerId: regexWithOptionalOptions })
+interface FlagsWithoutPattern {
+  $exists: boolean
+  $options: string
+}
+declare const flagsWithoutPattern: FlagsWithoutPattern
+// @ts-expect-error Saved option-bearing interfaces require a pattern.
+void filterDb.find({ customerId: flagsWithoutPattern })
+// @ts-expect-error Saved nested option-bearing interfaces require a pattern.
+void filterDb.find({ customerId: { $not: flagsWithoutPattern } })
+// @ts-expect-error ObjectId fields support ordered comparisons but not string patterns.
+void filterDb.find({ id: { $regex: "^c" } })
 void filterDb.find({
   customerId: { $gt: "c1" },
   placedAt: { $lte: new Date() },
@@ -49,8 +84,9 @@ void filterDb.find({
 })
 void filterDb.find({ note: null, status: { $ne: "open" } })
 void filterDb.find({ customerId: "c1" })
-// @ts-expect-error Regular expressions are not scalar filter values.
 void filterDb.find({ customerId: { $regex: "c1" } })
+// @ts-expect-error Regex options require a pattern, even alongside another operator.
+void filterDb.find({ customerId: { $gt: "c1", $options: "i" } })
 // @ts-expect-error A RegExp value is unsupported too.
 void filterDb.find({ customerId: /c1/ })
 void filterDb.find({ status: { $eq: "paid", $exists: true, $nin: ["open"] } })
@@ -362,6 +398,11 @@ void elementFilterBound.find({ addresses: invalidElementAlternatives })
 void elementFilterBound.updateOne(
   { addresses: { $elemMatch: { country: "GR", postalCode: "10558" } } },
   // @ts-expect-error An element condition does not provide the required shipping parent guard.
+  { $set: { "shipping.postalCode": "10558" } },
+)
+void elementFilterBound.updateOne(
+  { shipping: { $not: { $hasValue: true } } },
+  // @ts-expect-error A negated parent condition does not provide a nested update guard.
   { $set: { "shipping.postalCode": "10558" } },
 )
 // @ts-expect-error Element conditions must contain at least one field.

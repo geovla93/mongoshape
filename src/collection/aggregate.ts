@@ -711,7 +711,7 @@ type FieldConditionValid<F, V> = F extends FieldDefinition
 // Keep the diagnostic on the supplied key and leave empty filters contextually typed.
 type InvalidFilterKeys<S extends FieldShape, F> = F extends object
   ? {
-      [K in keyof F & string]: K extends "$and" | "$or"
+      [K in keyof F & string]: K extends "$and" | "$or" | "$nor"
         ? NonNullable<F[K]> extends readonly (infer Branch)[]
           ? InvalidFilterKeys<S, Branch> extends never
             ? never
