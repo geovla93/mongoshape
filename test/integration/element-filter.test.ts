@@ -142,10 +142,9 @@ it("requires one embedded array element to satisfy every mapped scalar condition
       },
     },
   } as const
-  expect((await bound.find(logicalElementFilter).toArray()).map((row) => row.id)).toEqual([
-    ids[0],
-    ids[1],
-  ])
+  expect(
+    (await bound.find(logicalElementFilter).toArray()).map((row) => row.id).toSorted(),
+  ).toEqual([ids[0], ids[1]].toSorted())
   expect(
     commands.findLast(
       (event) => event.commandName === "find" && event.command.find === "array-element-filters",

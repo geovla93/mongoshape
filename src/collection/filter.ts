@@ -10,6 +10,11 @@ import { joinPath, fieldEntries, resolveFieldPath, type FieldPathOperation } fro
 import { actualKind, inputError, plainRecord, arrayItems, ownKeys } from "./validation.js"
 
 type MembershipValue<F> = Exclude<ScalarValue<F>, null>
+type ElementMappingContext = {
+  field: FieldDefinition
+  key: string
+  conditionKeys?: readonly (string | symbol)[]
+}
 const scalarFilterOperators = {
   $eq: "value",
   $ne: "value",
@@ -218,9 +223,7 @@ function mapScalarElementCondition(
     true,
     [key],
     "",
-    field,
-    key,
-    keys,
+    { field, key, conditionKeys: keys },
   )
   return mapped[key] as Record<string, unknown>
 }
@@ -317,9 +320,7 @@ export function mapFilter(
   elementScope = false,
   capturedKeys?: readonly (string | symbol)[],
   errorSuffix = "",
-  elementField?: FieldDefinition,
-  elementFieldKey?: string,
-  elementConditionKeys?: readonly (string | symbol)[],
+  elementContext?: ElementMappingContext,
 ): Record<string, unknown> {
   const mappedEntries: [string, unknown][] = []
   const expressions: Record<string, unknown>[] = []
@@ -332,7 +333,7 @@ export function mapFilter(
     "invalidFilter",
     capturedKeys,
   )) {
-    const isElementField = elementField !== undefined && key === elementFieldKey
+    const isElementField = elementContext !== undefined && key === elementContext.key
     const path = `${isElementField ? prefix : joinPath(prefix, key)}${errorSuffix}`
     const storedPath = isElementField ? storedPrefix : joinPath(storedPrefix, key)
     if (key === "$and" || key === "$or" || key === "$nor") {
@@ -378,16 +379,14 @@ export function mapFilter(
             elementScope,
             branchKeys,
             "",
-            elementField,
-            elementFieldKey,
-            elementConditionKeys,
+            elementContext,
           )
         }),
       ])
       continue
     }
     const resolved = isElementField
-      ? { field: elementField!, storedPath: elementFieldKey! }
+      ? { field: elementContext!.field, storedPath: elementContext!.key }
       : resolveFieldPath(fields, key, operation, path, actualKind(candidate))
     const { field } = resolved
     const stored = resolved.storedPath
@@ -438,7 +437,9 @@ export function mapFilter(
     let hasSpecialCondition = false
     let hasArrayElementCondition = false
     const candidateKeys =
-      isElementField && elementConditionKeys ? elementConditionKeys : ownKeys(candidate)
+      isElementField && elementContext?.conditionKeys
+        ? elementContext.conditionKeys
+        : ownKeys(candidate)
     for (const operator of ["$regex", "$options"] as const) {
       const descriptor = Object.getOwnPropertyDescriptor(candidate, operator)
       if (descriptor && !descriptor.enumerable)
@@ -698,8 +699,9 @@ export function mapFilter(
           elementScope,
           undefined,
           ".$not",
-          elementField,
-          elementFieldKey,
+          isElementField && elementContext
+            ? { field: elementContext.field, key: elementContext.key }
+            : elementContext,
         )
         if (field.kind !== "object" && Object.hasOwn(nested, stored))
           operators.push(["$not", nested[stored]])
