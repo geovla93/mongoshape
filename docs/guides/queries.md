@@ -66,7 +66,7 @@ for await (const order of recent) {
 }
 ```
 
-The query captures the option when you create it. Both `toArray()` and async iteration use it on every execution. A literal `true` gives additional string keys the type `unknown`, so narrow each value before use. A typo can also resolve to `unknown`. With `false`, an omitted option or a runtime `boolean`, TypeScript exposes only declared keys.
+The query captures the effective option when you create it. Both `toArray()` and async iteration use it on every execution. When the effective value is `true`, additional string keys have type `unknown`, so narrow each value before use. A typo can also resolve to `unknown`. When the effective value is `false`, including an omitted option that inherits `false`, or the setting is a runtime `boolean`, TypeScript exposes only declared keys.
 
 For a database-wide default, pass the setting when you bind the schema. A collection definition can set its own default for every database that uses it.
 
@@ -79,9 +79,9 @@ const internalRows = internalDb.orders.find({})
 const publicRows = internalDb.orders.find({}, { includeUndeclared: false })
 ```
 
-The saved `internalRows` query keeps the inherited setting on every execution. A projection always returns its projected shape, regardless of inherited defaults; explicitly combining a projection with `includeUndeclared: true` is rejected.
+A projection always returns its projected shape, regardless of inherited defaults. Combining a projection with `includeUndeclared: true` is rejected.
 
-Use the [stored name](collections.md#map-application-names-to-stored-names) for each undeclared field. Filters and writes still require declared application names. A [projection](#project-a-read) with `includeUndeclared: true` fails before the driver runs. Aggregation pipelines always keep their own query row shape.
+Use the [stored name](collections.md#map-application-names-to-stored-names) for each undeclared field. Filters and writes still require declared application names. Aggregation pipelines always keep their own query row shape.
 
 ## Project a read
 

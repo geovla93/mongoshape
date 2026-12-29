@@ -178,6 +178,12 @@ type WithUndeclared<Value> = Value extends (infer Element)[]
     ? { [K in keyof Value]: WithUndeclared<Value[K]> } & Record<string, unknown>
     : Value
 
+type FullReadDocument<S extends FieldShape, IncludeUndeclared extends boolean> = [
+  IncludeUndeclared,
+] extends [true]
+  ? WithUndeclared<DocumentOf<S>>
+  : DocumentOf<S>
+
 export type QueryDocument<
   S extends FieldShape,
   Args,
@@ -195,12 +201,8 @@ export type QueryDocument<
           : never
       : "includeUndeclared" extends keyof Option
         ? DocumentOf<S>
-        : [InheritedIncludeUndeclared] extends [true]
-          ? WithUndeclared<DocumentOf<S>>
-          : DocumentOf<S>
-  : [InheritedIncludeUndeclared] extends [true]
-    ? WithUndeclared<DocumentOf<S>>
-    : DocumentOf<S>
+        : FullReadDocument<S, InheritedIncludeUndeclared>
+  : FullReadDocument<S, InheritedIncludeUndeclared>
 
 export type ProjectionOptionConstraint<Option, S extends FieldShape> = Option extends unknown
   ? "projection" extends keyof Option

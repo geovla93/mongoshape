@@ -42,16 +42,23 @@ const legacyOrders = collection(
   "orders",
   { id: objectId("_id"), customerId: string("customer_id") },
 )
+const collectionOrders = collection(
+  "orders",
+  { id: objectId("_id"), customerId: string("customer_id") },
+  { includeUndeclared: true },
+)
 
 const schema = { orders: legacyOrders }
-const internalDb = mongoshape(nativeDb, { schema })
+const internalDb = mongoshape(nativeDb, { schema, includeUndeclared: true })
 const publicDb = mongoshape(publicNativeDb, { schema, includeUndeclared: false })
 
 const legacy = await internalDb.orders.findOne({ customerId: "c1" })
 const publicOrder = await publicDb.orders.findOne({ customerId: "c1" })
+const collectionOrder = await mongoshape(nativeDb, { schema: { orders: collectionOrders } })
+  .orders.findOne({ customerId: "c1" })
 ```
 
-Here `internalDb` includes undeclared fields and `publicDb` omits them. If `legacyOrders` sets `includeUndeclared`, that collection setting takes precedence over both database settings. An explicit query setting takes precedence over both defaults, including `false`.
+Here `internalDb` includes undeclared fields and `publicDb` omits them. The third `collection` argument sets a default for every binding of that definition. A collection setting takes precedence over either database setting, and an explicit query setting takes precedence over both defaults, including `false`.
 
 | In your application | In MongoDB |
 | --- | --- |

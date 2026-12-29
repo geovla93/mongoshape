@@ -107,7 +107,7 @@ export type Collection<
     filter: F & NoInfer<ExactFilter<F, Filter<S>>>,
     ...options: Args & NoInfer<ExactOptions<Args, FindOneOptions<S>, S>>
   ): Promise<QueryDocument<S, Args, IncludeUndeclared> | null>
-  find(): FindQuery<S>
+  find(): FindQuery<S, QueryDocument<S, [], IncludeUndeclared>>
   find<const F extends Filter<S>, const Args extends [] | [FindOptions<S>] = []>(
     filter: F & NoInfer<ExactFilter<F, Filter<S>>>,
     ...options: Args & NoInfer<ExactOptions<Args, FindOptions<S>, S>>

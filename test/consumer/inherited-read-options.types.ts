@@ -1,4 +1,11 @@
-import { collection, mongoshape, number, objectId, type InferQueryRow } from "mongoshape"
+import {
+  collection,
+  mongoshape,
+  number,
+  objectId,
+  type InferCollectionSelect,
+  type InferQueryRow,
+} from "mongoshape"
 import { type Equal, nativeDb } from "./fixtures.types.js"
 
 const orders = collection(
@@ -11,23 +18,38 @@ const inherited = inheritedDb.orders.find({})
 type InheritedRow = InferQueryRow<typeof inherited>
 const inheritedExtra: Equal<InheritedRow["legacy_ref"], unknown> = true
 void inheritedExtra
-
-const explicitFalse = inheritedDb.orders.find({}, { includeUndeclared: false })
-type ExplicitFalseRow = InferQueryRow<typeof explicitFalse>
-const explicitFalseExact: Equal<
-  ExplicitFalseRow,
+const inheritedNoArg = inheritedDb.orders.find()
+type InheritedNoArgRow = InferQueryRow<typeof inheritedNoArg>
+const inheritedNoArgExtra: Equal<InheritedNoArgRow["legacy_ref"], unknown> = true
+void inheritedNoArgExtra
+type DeclaredSelect = InferCollectionSelect<typeof orders>
+const declaredSelectExact: Equal<
+  DeclaredSelect,
   { id: import("mongodb").ObjectId; amount: number }
 > = true
-void explicitFalseExact
+void declaredSelectExact
+
+const inheritedFalse = inheritedDb.orders.find({}, { includeUndeclared: false })
+type InheritedFalseRow = InferQueryRow<typeof inheritedFalse>
+const inheritedNoArgFalseExact: Equal<InheritedFalseRow, DeclaredSelect> = true
+void inheritedNoArgFalseExact
 
 const runtimeFlag: boolean = Math.random() > 0.5
 const runtimeOverride = inheritedDb.orders.find({}, { includeUndeclared: runtimeFlag })
 type RuntimeOverrideRow = InferQueryRow<typeof runtimeOverride>
-const runtimeOverrideExact: Equal<
-  RuntimeOverrideRow,
-  { id: import("mongodb").ObjectId; amount: number }
-> = true
+const runtimeOverrideExact: Equal<RuntimeOverrideRow, DeclaredSelect> = true
 void runtimeOverrideExact
+
+const runtimeCollection = collection(
+  "runtime_collection",
+  { id: objectId("_id"), amount: number() },
+  { includeUndeclared: runtimeFlag },
+)
+const runtimeCollectionDb = mongoshape(nativeDb, { schema: { orders: runtimeCollection } })
+const runtimeCollectionRow = runtimeCollectionDb.orders.find()
+type RuntimeCollectionRow = InferQueryRow<typeof runtimeCollectionRow>
+const runtimeCollectionExact: Equal<RuntimeCollectionRow, DeclaredSelect> = true
+void runtimeCollectionExact
 
 const defaultOrders = collection("default_orders", { id: objectId("_id"), amount: number() })
 const databaseOn = mongoshape(nativeDb, {
@@ -38,6 +60,10 @@ const databaseInherited = databaseOn.orders.find({})
 type DatabaseInheritedRow = InferQueryRow<typeof databaseInherited>
 const databaseExtra: Equal<DatabaseInheritedRow["legacy_ref"], unknown> = true
 void databaseExtra
+const databaseOnFalse = databaseOn.orders.find({}, { includeUndeclared: false })
+type DatabaseOnFalseRow = InferQueryRow<typeof databaseOnFalse>
+const databaseOnFalseExact: Equal<DatabaseOnFalseRow, DeclaredSelect> = true
+void databaseOnFalseExact
 
 const databaseOff = mongoshape(nativeDb, {
   schema: { orders: defaultOrders },

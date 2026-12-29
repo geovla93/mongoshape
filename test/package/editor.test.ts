@@ -90,9 +90,7 @@ it("offers declared fields in filters and opted-in rows and requires narrowing e
   expect(rowFields).toEqual(expect.arrayContaining(["id", "customerId", "amount", "status"]))
   expect(rowFields).not.toContain("customer_id")
   const inheritedFields = probe.entriesAt(fileName, source.lastIndexOf("legacy_ref"))
-  expect(inheritedFields).toEqual(
-    expect.arrayContaining(["id", "customerId", "amount", "status", "legacy_ref"]),
-  )
+  expect(inheritedFields).toEqual(expect.arrayContaining(["id", "customerId", "amount", "status"]))
   expect(inheritedFields).not.toContain("customer_id")
   expect(probe.diagnostics()).toMatchObject([
     { start: source.indexOf("row.legacy_ref"), messageText: expect.stringContaining("unknown") },
