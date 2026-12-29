@@ -1,7 +1,7 @@
 import { driverDb } from "../helpers/driver.ts"
 import { it, describe, expect, vi } from "vitest"
 import * as api from "../../src/index.ts"
-import { ObjectId } from "mongodb"
+import { ObjectId, UUID } from "mongodb"
 
 const orders = api.collection("orders", {
   id: api.objectId("_id"),
@@ -19,12 +19,12 @@ describe("collection definitions", () => {
     expect(() => collection("orders", { id: objectId("_id"), label: string(name) })).toThrow()
   })
 
-  it("requires exactly one root ObjectId stored as _id", () => {
+  it("requires exactly one supported, unmodified root identifier stored as _id", () => {
     const { collection, objectId, string } = api
     // @ts-expect-error invalid root ID definition
     expect(() => collection("orders", { customerId: string() })).toThrow()
-    // @ts-expect-error invalid root ID definition
-    expect(() => collection("orders", { id: string("_id"), amount: api.number() })).toThrow()
+    expect(() => collection("orders", { id: string("_id"), amount: api.number() })).not.toThrow()
+    expect(() => collection("orders", { id: api.uuid("_id"), amount: api.number() })).not.toThrow()
     // @ts-expect-error invalid root ID definition
     expect(() => collection("orders", { id: objectId("_id"), _id: objectId() })).toThrow()
     expect(() =>
@@ -39,6 +39,41 @@ describe("collection definitions", () => {
       // @ts-expect-error invalid root ID definition
       collection("orders", { id: objectId("_id").optional(), value: string() }),
     ).toThrow()
+  })
+
+  it("maps and returns caller supplied string and UUID root IDs for single and batch inserts", async () => {
+    const stringId = "order-custom-1"
+    const uuidId = new UUID("00112233-4455-6677-8899-aabbccddeeff")
+    const stringDefinition = api.collection("custom_string_ids", {
+      id: api.string("_id"),
+      label: api.string(),
+    })
+    const uuidDefinition = api.collection("custom_uuid_ids", {
+      id: api.uuid("_id"),
+      label: api.string(),
+    })
+    const insertOne = vi.fn().mockResolvedValue({ acknowledged: true })
+    const insertMany = vi.fn().mockResolvedValue({
+      acknowledged: true,
+      insertedIds: { 0: uuidId },
+    })
+    const bound = api.mongoshape(driverDb({ insertOne, insertMany }), {
+      schema: { stringDefinition, uuidDefinition },
+    })
+
+    await expect(bound.stringDefinition.insertOne({ id: stringId, label: "single" })).resolves.toBe(
+      stringId,
+    )
+    await expect(
+      bound.uuidDefinition.insertMany([{ id: uuidId, label: "batch" }]),
+    ).resolves.toEqual([uuidId])
+    expect(insertOne.mock.calls[0]![0]).toEqual({ _id: stringId, label: "single" })
+    expect(insertMany.mock.calls[0]![0]).toEqual([{ _id: uuidId, label: "batch" }])
+    await expect(
+      // @ts-expect-error A custom root ID is required at runtime too.
+      bound.stringDefinition.insertOne({ label: "missing" }),
+    ).rejects.toThrow("expected string, got missing")
+    expect(insertOne).toHaveBeenCalledTimes(1)
   })
 
   it("rejects invalid fields and colliding stored names", () => {

@@ -9,6 +9,7 @@ import {
   mongoshape,
   InferCollectionSelect,
   array,
+  uuid,
 } from "mongoshape"
 import { type Equal, nativeDb, type IsAny, db, orders } from "./fixtures.types.js"
 import { ObjectId } from "mongodb"
@@ -293,10 +294,10 @@ void db.shopOrders.findOne({ customerId: 42 })
 // Collection structure diagnostics are asserted at the field or schema entry.
 // @ts-expect-error Missing root ID.
 collection("missing", { customerId: string() })
-// @ts-expect-error Wrong root ID kind.
-collection("wrong", { id: string("_id") })
-// @ts-expect-error Wrong root ID remains invalid when siblings exist.
-collection("wrong-with-sibling", { id: string("_id"), amount: number() })
+collection("string-root", { id: string("_id") })
+collection("uuid-root", { id: uuid("_id") })
+// @ts-expect-error Root IDs must use ObjectId, string or UUID fields.
+collection("wrong-root", { id: number("_id") })
 // @ts-expect-error Duplicate root ID names.
 collection("duplicate-id", { id: objectId("_id"), legacyId: objectId("_id") })
 // @ts-expect-error Mapped sibling stored-name collision.

@@ -1,5 +1,10 @@
 import { ObjectId } from "mongodb"
-import { matchesField, type FieldShape, type InsertDocument } from "../field-model.js"
+import {
+  matchesField,
+  type FieldShape,
+  type InsertDocument,
+  type RootIdValue,
+} from "../field-model.js"
 import type { ExactUnion, InvalidExactAlternative } from "./constraints.js"
 import { cloneScalarValue, validateStoredDocument } from "./document.js"
 import { joinPath } from "./field-path.js"
@@ -85,7 +90,7 @@ function preflightDocument(
         field.hasDefault ||
         field.isOptional ||
         field.isNullable ||
-        (!pathPrefix && (field.storedName ?? key) === "_id")
+        (!pathPrefix && (field.storedName ?? key) === "_id" && field.kind === "objectId")
       )
         continue
       throw new MongoShapeValidationError({
@@ -209,15 +214,24 @@ function prepareRow(
 ) {
   const document = prepareDocument(fields, supplied, operation)
   const key = rootKey ?? rootIdKey(fields)
-  const rootId = Object.hasOwn(supplied, key) ? (supplied[key] as ObjectId) : new ObjectId()
+  const rootField = fields[key]!
+  const rootId = Object.hasOwn(supplied, key)
+    ? supplied[key]
+    : rootField.kind === "objectId"
+      ? new ObjectId()
+      : undefined
+  if (rootId === undefined) throw new TypeError("Custom root identifiers are required")
   document._id = rootId
   validateStoredDocument(fields, document, operation, "input")
   return { document, rootId }
 }
 
-export function prepareInsert(fields: FieldShape, input: Record<string, unknown>) {
+export function prepareInsert<S extends FieldShape>(fields: S, input: Record<string, unknown>) {
   const supplied = preflightDocument(fields, input, "insertOne", "input")
-  return prepareRow(fields, supplied, "insertOne")
+  return prepareRow(fields, supplied, "insertOne") as {
+    document: Record<string, unknown>
+    rootId: RootIdValue<S>
+  }
 }
 
 export function prepareInsertBatch(fields: FieldShape, inputs: readonly unknown[]) {

@@ -198,6 +198,9 @@ export type RootKey<S extends FieldShape> = {
         : never
       : never
 }[keyof S]
+export type RootIdValue<S extends FieldShape> = FieldValueOf<S[RootKey<S>]>
+type IsGeneratedRoot<F, K, S extends FieldShape> =
+  K extends RootKey<S> ? (F extends { readonly kind: "objectId" } ? true : false) : false
 type InsertOptionalKeys<S extends FieldShape, Root extends boolean> = {
   [K in keyof S]: IsOptional<S[K]> extends true
     ? K
@@ -206,7 +209,7 @@ type InsertOptionalKeys<S extends FieldShape, Root extends boolean> = {
       : HasInsertDefault<S[K]> extends true
         ? K
         : Root extends true
-          ? K extends RootKey<S>
+          ? IsGeneratedRoot<S[K], K, S> extends true
             ? K
             : never
           : never

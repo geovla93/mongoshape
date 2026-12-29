@@ -101,6 +101,55 @@ it("offers declared fields in filters and opted-in rows and requires narrowing e
   ])
 }, 120_000)
 
+it("keeps custom root identifier inference and diagnoses missing IDs and mixed-kind joins", () => {
+  const consumerRequire = createRequire(join(shopApp.consumerDirectory, "package.json"))
+  const ts: typeof tsApi = consumerRequire("typescript")
+  const fileName = join(shopApp.consumerDirectory, "identifier-editor-probe.ts")
+  const source = [
+    'import { collection, string, uuid, mongoshape } from "mongoshape"',
+    'import type { Db } from "mongodb"',
+    'import { UUID } from "mongodb"',
+    'const local = collection("local", { id: string("_id"), foreignId: uuid("foreign_id") })',
+    'const foreign = collection("foreign", { id: uuid("_id"), foreignId: uuid("foreign_id") })',
+    'const other = collection("other", { id: string("_id"), foreignId: string("foreign_id") })',
+    "declare const native: Db",
+    "const bound = mongoshape(native, { schema: { local, foreign, other } })",
+    'const inserted: Promise<string> = bound.local.insertOne({ id: "order-1", foreignId: new UUID() })',
+    "bound.local.insertOne({ foreignId: new UUID() })",
+    'bound.local.aggregate().lookup({ from: "other", localField: "foreignId", foreignField: "foreignId", as: "mixed" })',
+    "bound.local.find({  })",
+  ].join("\n")
+  const options = ts.getParsedCommandLineOfConfigFile(
+    join(shopApp.consumerDirectory, "tsconfig.json"),
+    {},
+    {
+      ...ts.sys,
+      onUnRecoverableConfigFileDiagnostic: (diagnostic) => {
+        throw new Error(ts.flattenDiagnosticMessageText(diagnostic.messageText, "\n"))
+      },
+    },
+  )!.options
+  const probe = createCompletionProbe(
+    ts,
+    { [fileName]: source },
+    options,
+    shopApp.consumerDirectory,
+  )
+  const fieldEntries = probe.entriesAt(fileName, source.indexOf("  })") + 2)
+  expect(fieldEntries).toEqual(expect.arrayContaining(["id", "foreignId"]))
+  const diagnostics = probe.diagnostics()
+  expect(diagnostics).toHaveLength(2)
+  const errorSource = ts.createSourceFile(fileName, source, ts.ScriptTarget.Latest)
+  const actualLines = diagnostics
+    .map((diagnostic) => ts.getLineAndCharacterOfPosition(errorSource, diagnostic.start!).line)
+    .sort()
+  const expectedLines = [
+    source.slice(0, source.indexOf("bound.local.insertOne({ foreignId")).split("\n").length - 1,
+    source.slice(0, source.indexOf('from: "other"')).split("\n").length - 1,
+  ].sort()
+  expect(actualLines).toEqual(expectedLines)
+}, 120_000)
+
 it("offers each aggregation row shape and diagnoses a discarded field at its use", async () => {
   const consumerRequire = createRequire(join(shopApp.consumerDirectory, "package.json"))
   const ts: typeof tsApi = consumerRequire("typescript")

@@ -22,6 +22,21 @@ console.log(order?.status, order?.tags) // open []
 
 `insertOne` returns the supplied ID or the new ID it generated. The input may omit the ID, fields with insert defaults, and optional fields. Use `InferCollectionInput` to name that type. Narrow untrusted request data before passing it to a typed operation.
 
+ObjectId root IDs can be omitted. String and UUID root IDs are caller supplied and required on every insert.
+
+```ts
+import { collection, mongoshape, string } from "mongoshape"
+
+const legacyOrders = collection("legacy_orders", {
+  id: string("_id"),
+  label: string(),
+})
+const legacyDb = mongoshape(nativeDb, { schema: { legacyOrders } })
+const id = await legacyDb.legacyOrders.insertOne({ id: "order-42", label: "kept" })
+// id is a string and can be passed back to typed filters.
+await legacyDb.legacyOrders.findOne({ id })
+```
+
 ```ts
 type NewOrder = InferCollectionInput<typeof orders>
 const request: unknown = { customerId: "c2", amount: 45 }

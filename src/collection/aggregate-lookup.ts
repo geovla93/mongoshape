@@ -5,7 +5,7 @@ import { actualKind, inputError, ownDataSnapshot, plainRecord } from "./validati
 
 type Simplify<T> = { [K in keyof T]: T[K] } & {}
 
-type LookupKind<F> = F extends { readonly kind: "string" | "objectId" }
+type LookupKind<F> = F extends { readonly kind: "string" | "objectId" | "uuid" }
   ? F extends { readonly isNullable: false; readonly isOptional: false }
     ? F["kind"]
     : never
@@ -15,7 +15,7 @@ type LookupFieldAtPath<S extends FieldShape, P extends string> = P extends keyof
     ? S[P]
     : never
   : never
-type LookupPathOfKind<S extends FieldShape, K extends "string" | "objectId"> = {
+type LookupPathOfKind<S extends FieldShape, K extends "string" | "objectId" | "uuid"> = {
   [P in keyof S & string]: false extends (
     S extends unknown
       ? LookupKind<LookupFieldAtPath<S, P>> extends K
@@ -31,7 +31,7 @@ type LookupPathOfKind<S extends FieldShape, K extends "string" | "objectId"> = {
 type LookupPairsOfKind<
   S extends FieldShape,
   F extends FieldShape,
-  K extends "string" | "objectId",
+  K extends "string" | "objectId" | "uuid",
 > = {
   readonly localField: LookupPathOfKind<S, K>
   readonly foreignField: LookupPathOfKind<F, K>
@@ -39,6 +39,7 @@ type LookupPairsOfKind<
 type LookupPairs<S extends FieldShape, F extends FieldShape> =
   | LookupPairsOfKind<S, F, "string">
   | LookupPairsOfKind<S, F, "objectId">
+  | LookupPairsOfKind<S, F, "uuid">
 type LookupSpecFor<
   S extends FieldShape,
   Registry extends Record<string, FieldShape>,
@@ -228,7 +229,7 @@ export function createLookupStage(
     "unsupportedLookup",
   )
   const valid = (field: FieldShape[string], parents: FieldShape[string][]) =>
-    (field.kind === "string" || field.kind === "objectId") &&
+    (field.kind === "string" || field.kind === "objectId" || field.kind === "uuid") &&
     !field.isOptional &&
     !field.isNullable &&
     parents.every((parent) => !parent.isOptional && !parent.isNullable)
@@ -240,7 +241,7 @@ export function createLookupStage(
     inputError(
       "lookup",
       "unsupportedLookup",
-      "matching required non-nullable string or ObjectId fields",
+      "matching required non-nullable string, ObjectId or UUID fields",
       "incompatible fields",
       right.storedPath,
       "aggregate",

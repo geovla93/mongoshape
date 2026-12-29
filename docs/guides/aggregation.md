@@ -143,7 +143,7 @@ The first query's `tags` field is one element per row. In the preserved query it
 
 ## Join matching collections
 
-Use `lookup` to add every matching full document from a collection in the same database binding. The local field comes from the current query row. The foreign field comes from the selected collection definition. Both fields must be required, non-nullable, and of the same kind, either strings or ObjectIds.
+Use `lookup` to add every matching full document from a collection in the same database binding. The local field comes from the current query row. The foreign field comes from the selected collection definition. Both fields must be required, non-nullable, and have the same kind. Supported kinds are strings, ObjectIds, and UUIDs.
 
 ```ts
 const enrichedOrders = db.shopOrders.aggregate().lookup({

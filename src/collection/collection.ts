@@ -1,9 +1,10 @@
-import type { ObjectId, Collection as DriverCollection, FindCursor } from "mongodb"
+import type { Collection as DriverCollection, FindCursor } from "mongodb"
 import {
   matchesField,
   type DocumentOf,
   type FieldShape,
   type InsertDocument,
+  type RootIdValue,
 } from "../field-model.js"
 import type { AtLeastOne, Exact } from "./constraints.js"
 import { bsonReadOptions, validateStoredDocument, type ScalarValue } from "./document.js"
@@ -59,14 +60,14 @@ export type Collection<
   insertOne<const I extends InsertDocument<S>, const Args extends [] | [SessionOptions] = []>(
     input: InsertDocument<S> & I & NoInfer<Exact<I, InsertDocument<S>>>,
     ...options: Args & NoInfer<ExactOptions<Args, SessionOptions>>
-  ): Promise<ObjectId>
+  ): Promise<RootIdValue<S>>
   insertMany<
     const I extends readonly InsertDocument<S>[],
     const Args extends [] | [SessionOptions] = [],
   >(
     inputs: readonly InsertDocument<S>[] & I & ValidInsertBatch<I, S>,
     ...options: Args & NoInfer<ExactOptions<Args, SessionOptions>>
-  ): Promise<ObjectId[]>
+  ): Promise<RootIdValue<S>[]>
   updateOne<
     const F extends Filter<S>,
     const U extends UpdateContext<S>,
@@ -176,7 +177,7 @@ export function createCollection<S extends FieldShape, Registry extends Record<s
         Registry
       >
     },
-    async insertOne(input: InsertDocument<S>, options?: SessionOptions): Promise<ObjectId> {
+    async insertOne(input: InsertDocument<S>, options?: SessionOptions): Promise<RootIdValue<S>> {
       assertArgumentCount(arguments, 2, "input and options", "insertOne")
       if (!plainRecord(input))
         return inputError(
@@ -194,12 +195,12 @@ export function createCollection<S extends FieldShape, Registry extends Record<s
         ? await native.insertOne(document, { session })
         : await native.insertOne(document)
       assertAcknowledgedResult(result, "insertOne")
-      return rootId
+      return rootId as RootIdValue<S>
     },
     async insertMany(
       inputs: readonly InsertDocument<S>[],
       options?: SessionOptions,
-    ): Promise<ObjectId[]> {
+    ): Promise<RootIdValue<S>[]> {
       assertArgumentCount(arguments, 2, "inputs and options", "insertMany")
       if (!Array.isArray(inputs))
         inputError(
@@ -219,7 +220,7 @@ export function createCollection<S extends FieldShape, Registry extends Record<s
         ? await native.insertMany(documents, { session, ordered: true })
         : await native.insertMany(documents, { ordered: true })
       assertAcknowledgedResult(result, "insertMany")
-      return documents.map((_, index) => result.insertedIds[index]!)
+      return documents.map((_, index) => result.insertedIds[index]!) as RootIdValue<S>[]
     },
     async updateOne(
       filter: Filter<S>,
