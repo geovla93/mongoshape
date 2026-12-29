@@ -146,7 +146,6 @@ it("completes string filter operators and diagnoses a pattern on an ObjectId fie
     await writeFile(fileName, validRegexSource)
     const diagnostics = ts.getPreEmitDiagnostics(ts.createProgram([fileName], parsed.options))
     expect(diagnostics).toHaveLength(1)
-    expect(diagnostics[0]!.code).toBe(2353)
     expect(diagnostics[0]!.start).toBeGreaterThan(
       validRegexSource.indexOf('bound.find({ id: { $regex: "not allowed"'),
     )

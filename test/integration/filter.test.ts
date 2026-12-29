@@ -98,13 +98,21 @@ it("maps reusable scalar filters, preserves lazy captures and agrees with direct
   expect((await captured.toArray()).map((row) => row.id)).toEqual([freshId])
   expect((await captured.toArray()).map((row) => row.id)).toEqual([freshId])
 
-  const aggregateMatch = await bound.aggregate().match({ customerId: "c2" }).toArray()
+  const regexFilter = { customerId: { $regex: "^C2$", $options: "i" } }
+  const capturedRegexFind = bound.find(regexFilter)
+  const capturedRegexAggregate = bound.aggregate().match(regexFilter)
+  regexFilter.customerId.$regex = "^C1$"
+  expect((await capturedRegexFind.toArray()).map((row) => row.id)).toEqual([docs[2]!._id])
+  expect((await capturedRegexFind.toArray()).map((row) => row.id)).toEqual([docs[2]!._id])
+  const aggregateMatch = await capturedRegexAggregate.toArray()
   expect(aggregateMatch.map((row) => row.id)).toEqual([docs[2]!._id])
-  await bound.updateOne({ customerId: "c2" }, { $inc: { amount: 1 } })
+  await bound.updateOne({ customerId: { $regex: "^c2$", $options: "i" } }, { $inc: { amount: 1 } })
   const mappedUpdate = commands
     .filter((event) => event.commandName === "update" && event.command.update === "scalar_filters")
     .at(-1)
-  expect(mappedUpdate!.command.updates[0]!.q).toStrictEqual({ customer_id: "c2" })
+  expect(mappedUpdate!.command.updates[0]!.q).toStrictEqual({
+    customer_id: { $regex: "^c2$", $options: "i" },
+  })
 })
 
 it("rejects malformed or hidden scalar conditions synchronously before driver activity", async () => {
