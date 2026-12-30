@@ -166,6 +166,18 @@ it("supports scalar array elements and rejects ambiguous first-element bindings"
     { $set: { "tag_list.$[tag]": "urgent" } },
     { arrayFilters: [{ tag: { $eq: "priority" } }] },
   )
+  await bound.updateOne(
+    { id: new ObjectId() },
+    { $set: { "tags.$[tag]": "urgent" } },
+    {
+      arrayFilters: [{ $and: [{ tag: { $eq: "priority" } }, { tag: { $ne: "muted" } }] }],
+    },
+  )
+  expect(updateOne).toHaveBeenLastCalledWith(
+    { _id: expect.anything() },
+    { $set: { "tag_list.$[tag]": "urgent" } },
+    { arrayFilters: [{ $and: [{ tag: { $eq: "priority" } }, { tag: { $ne: "muted" } }] }] },
+  )
   await expect(
     bound.updateOne({ id: new ObjectId() }, { $set: { "tags.$": "urgent" } }),
   ).rejects.toMatchObject({ reason: "missingPositionalBinding" })
@@ -174,6 +186,204 @@ it("supports scalar array elements and rejects ambiguous first-element bindings"
       $set: { "tags.$.invalid": "urgent" },
     } as never),
   ).rejects.toMatchObject({ reason: "unsupportedUpdatePath" })
+  expect(updateOne).toHaveBeenCalledTimes(3)
+})
+
+it("accepts direct scalar bindings for the first matching array element", async () => {
+  const updateOne = vi
+    .fn()
+    .mockResolvedValue({ acknowledged: true, matchedCount: 1, modifiedCount: 1 })
+  const definition = collection("orders", {
+    id: objectId("_id"),
+    tags: array("tag_list", string()),
+  })
+  const bound = mongoshape(driverDb({ updateOne }), { schema: { orders: definition } }).orders
+
+  await bound.updateOne({ tags: { $contains: "priority" } }, { $set: { "tags.$": "urgent" } })
+  expect(updateOne).toHaveBeenCalledWith(
+    { tag_list: { $elemMatch: { $eq: "priority" } } },
+    { $set: { "tag_list.$": "urgent" } },
+  )
+  await bound.updateOne({ tags: { $in: ["priority"] } }, { $set: { "tags.$": "urgent" } })
+  expect(updateOne).toHaveBeenLastCalledWith(
+    { tag_list: { $in: ["priority"] } },
+    { $set: { "tag_list.$": "urgent" } },
+  )
+})
+
+it("does not treat negative, empty, nullable, or conditional matches as a positional binding", async () => {
+  const updateOne = vi
+    .fn()
+    .mockResolvedValue({ acknowledged: true, matchedCount: 1, modifiedCount: 1 })
+  const definition = collection("orders", {
+    id: objectId("_id"),
+    tags: array("tag_list", string()),
+    nullableTags: array("nullable_tag_list", string().nullable()),
+  })
+  const bound = mongoshape(driverDb({ updateOne }), { schema: { orders: definition } }).orders
+
+  await expect(
+    bound.updateOne({ tags: { $in: [] } }, { $set: { "tags.$": "urgent" } }),
+  ).rejects.toMatchObject({ reason: "missingPositionalBinding" })
+  await expect(
+    bound.updateOne({ nullableTags: { $in: [null] } }, { $set: { "nullableTags.$": "urgent" } }),
+  ).rejects.toMatchObject({ reason: "missingPositionalBinding" })
+  await expect(
+    bound.updateOne({ tags: { $nin: ["muted"] } }, { $set: { "tags.$": "urgent" } }),
+  ).rejects.toMatchObject({ reason: "missingPositionalBinding" })
+  await expect(
+    bound.updateOne({ tags: { $all: ["priority", "sale"] } }, { $set: { "tags.$": "urgent" } }),
+  ).rejects.toMatchObject({ reason: "missingPositionalBinding" })
+  await expect(
+    bound.updateOne(
+      { $or: [{ tags: { $elemMatch: { $eq: "priority" } } }] },
+      { $set: { "tags.$": "urgent" } },
+    ),
+  ).rejects.toMatchObject({ reason: "missingPositionalBinding" })
+  expect(updateOne).not.toHaveBeenCalled()
+})
+
+it("maps logical array filters using application field names", async () => {
+  const updateOne = vi
+    .fn()
+    .mockResolvedValue({ acknowledged: true, matchedCount: 1, modifiedCount: 1 })
+  const definition = collection("orders", {
+    id: objectId("_id"),
+    addresses: array(
+      "address_list",
+      object("address", { postalCode: string("postal_code"), score: number() }),
+    ),
+  })
+  const bound = mongoshape(driverDb({ updateOne }), { schema: { orders: definition } }).orders
+
+  await bound.updateOne(
+    { id: new ObjectId() },
+    { $set: { "addresses.$[target].postalCode": "10001" } },
+    {
+      arrayFilters: [{ $or: [{ "target.postalCode": "10558" }, { "target.score": { $gte: 2 } }] }],
+    },
+  )
+  expect(updateOne).toHaveBeenLastCalledWith(
+    { _id: expect.anything() },
+    { $set: { "address_list.$[target].postal_code": "10001" } },
+    {
+      arrayFilters: [{ $or: [{ "target.postal_code": "10558" }, { "target.score": { $gte: 2 } }] }],
+    },
+  )
+})
+
+it("rejects competing array bindings across logical filter branches", async () => {
+  const updateOne = vi
+    .fn()
+    .mockResolvedValue({ acknowledged: true, matchedCount: 1, modifiedCount: 1 })
+  const definition = collection("orders", {
+    id: objectId("_id"),
+    addresses: array("address_list", object({ postalCode: string("postal_code") })),
+    tags: array("tag_list", string()),
+  })
+  const bound = mongoshape(driverDb({ updateOne }), { schema: { orders: definition } }).orders
+
+  await expect(
+    bound.updateOne(
+      {
+        $or: [
+          { addresses: { $elemMatch: { postalCode: "10558" } } },
+          { tags: { $contains: "priority" } },
+        ],
+      },
+      { $set: { "addresses.$.postalCode": "10001" } },
+    ),
+  ).rejects.toMatchObject({ reason: "ambiguousPositionalBinding" })
+  await expect(
+    bound.updateOne(
+      {
+        $or: [
+          { addresses: { $elemMatch: { postalCode: "10558" } } },
+          { addresses: { $elemMatch: { postalCode: "11527" } } },
+        ],
+      },
+      { $set: { "addresses.$.postalCode": "10001" } },
+    ),
+  ).rejects.toMatchObject({ reason: "ambiguousPositionalBinding" })
+  expect(updateOne).not.toHaveBeenCalled()
+})
+
+it("rejects one named identifier bound to arrays with different element schemas", async () => {
+  const updateOne = vi
+    .fn()
+    .mockResolvedValue({ acknowledged: true, matchedCount: 1, modifiedCount: 1 })
+  const definition = collection("orders", {
+    id: objectId("_id"),
+    addresses: array("address_list", object({ postalCode: string("postal_code") })),
+    scores: array("score_list", object({ score: number() })),
+  })
+  const bound = mongoshape(driverDb({ updateOne }), { schema: { orders: definition } }).orders
+
+  await expect(
+    bound.updateOne(
+      { id: new ObjectId() },
+      {
+        $set: {
+          "addresses.$[target].postalCode": "10001",
+          "scores.$[target].score": 2,
+        },
+      },
+      { arrayFilters: [{ "target.postalCode": "10558" }] },
+    ),
+  ).rejects.toMatchObject({ reason: "incompatibleArrayFilterBinding" })
+  expect(updateOne).not.toHaveBeenCalled()
+})
+
+it("uses element conditions to guard nullable array elements", async () => {
+  const updateOne = vi
+    .fn()
+    .mockResolvedValue({ acknowledged: true, matchedCount: 1, modifiedCount: 1 })
+  const definition = collection("orders", {
+    id: objectId("_id"),
+    addresses: array(
+      "address_list",
+      object({
+        postalCode: string("postal_code"),
+        details: object({ label: string() }).nullable(),
+      }).nullable(),
+    ),
+  })
+  const bound = mongoshape(driverDb({ updateOne }), { schema: { orders: definition } }).orders
+
+  await bound.updateOne(
+    { id: new ObjectId() },
+    { $set: { "addresses.$[address].postalCode": "10001" } },
+    { arrayFilters: [{ "address.postalCode": "10558" }] },
+  )
+  expect(updateOne).toHaveBeenCalledOnce()
+
+  await bound.updateOne(
+    { id: new ObjectId() },
+    { $set: { "addresses.$[address].details.label": "verified" } },
+    { arrayFilters: [{ "address.details": { $hasValue: true } }] },
+  )
+  expect(updateOne).toHaveBeenLastCalledWith(
+    { _id: expect.anything() },
+    { $set: { "address_list.$[address].details.label": "verified" } },
+    {
+      arrayFilters: [
+        {
+          $and: [{}, { "address.details": { $exists: true, $ne: null } }],
+        },
+      ],
+    },
+  )
+  await expect(
+    bound.updateOne(
+      { id: new ObjectId() },
+      { $set: { "addresses.$[address].postalCode": "10002" } },
+      { arrayFilters: [{ "address.postalCode": { $exists: false } }] },
+    ),
+  ).rejects.toMatchObject({ reason: "unsafeNestedUpdate" })
+
+  await expect(
+    bound.updateOne({ id: new ObjectId() }, { $set: { "addresses.$[].postalCode": "10001" } }),
+  ).rejects.toMatchObject({ reason: "unsafeNestedUpdate" })
   expect(updateOne).toHaveBeenCalledTimes(2)
 })
 
@@ -194,6 +404,7 @@ it("rejects missing, unused, and invalid array filters before driver work", asyn
     bound.updateOne(
       filter,
       { $set: { "addresses.$[address].postalCode": "10001" } },
+      // @ts-expect-error Runtime also rejects an unknown identifier.
       { arrayFilters: [{ "other.postalCode": "10558" }] },
     ),
   ).rejects.toMatchObject({ reason: "invalidArrayFilterIdentifier" })
@@ -201,6 +412,7 @@ it("rejects missing, unused, and invalid array filters before driver work", asyn
     bound.updateOne(
       filter,
       { $set: { "addresses.$[].postalCode": "10001" } },
+      // @ts-expect-error Runtime also rejects filters unused by the update.
       { arrayFilters: [{ "address.postalCode": "10558" }] },
     ),
   ).rejects.toMatchObject({ reason: "unusedArrayFilter" })

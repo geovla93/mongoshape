@@ -85,15 +85,47 @@ const partialUpdateShape = collection("partial-update-shape", {
   addresses: array(object({ postalCode: string("postal_code") })),
   nullableNote: string().nullable(),
   nullableAddresses: array(object({ postalCode: string("postal_code") }).nullable()),
+  optionalAddresses: array(object({ postalCode: string("postal_code") })).optional(),
 })
 const partialUpdateBound = mongoshape(nativeDb, {
   schema: { partialUpdateShape },
 }).partialUpdateShape
+const positionalTypeShape = collection("positional-type-shape", {
+  id: objectId("_id"),
+  names: array(object({ name: string() })),
+  scores: array(object({ score: number() })),
+  groups: array(object({ items: array(object({ label: string() })) })),
+})
+const positionalTypeBound = mongoshape(nativeDb, {
+  schema: { positionalTypeShape },
+}).positionalTypeShape
+void positionalTypeBound.updateOne(
+  { id: new ObjectId() },
+  { $set: { "names.$[name].name": "Ada" } },
+  { arrayFilters: [{ "name.name": "before" }] },
+)
+void positionalTypeBound.updateOne(
+  { id: new ObjectId() },
+  { $set: { "groups.$[].items.$[item].label": "ready" } },
+  { arrayFilters: [{ "item.label": "before" }] },
+)
+void positionalTypeBound.updateOne(
+  { id: new ObjectId() },
+  { $set: { "names.$[name].name": "Ada" } },
+  // @ts-expect-error Filter fields must come from this update path's array element.
+  { arrayFilters: [{ "name.score": { $gt: 1 } }] },
+)
 void partialUpdateBound.updateOne(
   { amount: 1 },
   { $set: { "box.innerCode": "x" } },
   { session: readSession },
 )
+void partialUpdateBound.updateOne(
+  { optionalAddresses: { $exists: true } },
+  { $set: { "optionalAddresses.$[].postalCode": "10001" } },
+)
+// @ts-expect-error Positional updates require a guard for an optional array parent.
+void partialUpdateBound.updateOne({}, { $set: { "optionalAddresses.$[].postalCode": "10001" } })
 void partialUpdateBound.updateOne(
   { guardedBox: { $hasValue: true } },
   { $set: { "guardedBox.label": "x" } },

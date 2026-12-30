@@ -500,6 +500,45 @@ it("diagnoses missing parent guards on saved and returned nested updates", async
   }
 }, 120_000)
 
+it("completes and diagnoses array filter fields from the actual positional array", () => {
+  const consumerRequire = createRequire(join(shopApp.consumerDirectory, "package.json"))
+  const ts: typeof tsApi = consumerRequire("typescript")
+  const fileName = join(shopApp.consumerDirectory, "array-filter-editor-probe.ts")
+  const source = [
+    'import { array, collection, mongoshape, object, objectId, number, string } from "mongoshape"',
+    'import { ObjectId } from "mongodb"',
+    'import type { Db } from "mongodb"',
+    'const definition = collection("orders", { id: objectId("_id"), names: array(object({ name: string() })), scores: array(object({ score: number() })) })',
+    "declare const native: Db",
+    "const bound = mongoshape(native, { schema: { orders: definition } }).orders",
+    'bound.updateOne({ id: new ObjectId() }, { $set: { "names.$[name].name": "Ada" } }, {  })',
+    'bound.updateOne({ id: new ObjectId() }, { $set: { "names.$[name].name": "Ada" } }, { arrayFilters: [{ "name.score": { $gt: 1 } }] })',
+  ].join("\n")
+  const probe = createCompletionProbe(
+    ts,
+    { [fileName]: source },
+    ts.getParsedCommandLineOfConfigFile(
+      join(shopApp.consumerDirectory, "tsconfig.json"),
+      {},
+      {
+        ...ts.sys,
+        onUnRecoverableConfigFileDiagnostic: (diagnostic) => {
+          throw new Error(ts.flattenDiagnosticMessageText(diagnostic.messageText, "\n"))
+        },
+      },
+    )!.options,
+    shopApp.consumerDirectory,
+  )
+  const completions = probe.entriesAt(
+    fileName,
+    source.indexOf("{  }", source.indexOf("names.$[name].name")) + 2,
+  )
+  expect(completions).toContain("arrayFilters")
+  const diagnostics = probe.diagnostics()
+  expect(diagnostics).toHaveLength(1)
+  expect(ts.flattenDiagnosticMessageText(diagnostics[0]!.messageText, "\n")).toContain("name.score")
+})
+
 it("offers current pipeline fields and stage-only methods inside facet callbacks", () => {
   const consumerRequire = createRequire(join(shopApp.consumerDirectory, "package.json"))
   const ts: typeof tsApi = consumerRequire("typescript")

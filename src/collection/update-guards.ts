@@ -67,11 +67,29 @@ type InvalidUpdateAlternative<U> = U extends unknown
 export type UpdatePathsValid<U> = [InvalidUpdateAlternative<U>] extends [never] ? unknown : never
 type GuardCondition<C, Nullable extends boolean> = C extends { readonly $hasValue: true }
   ? true
-  : Nullable extends true
-    ? C extends { readonly $ne: null }
-      ? true
-      : false
-    : false
+  : C extends { readonly $exists: true }
+    ? Nullable extends true
+      ? false
+      : true
+    : Nullable extends true
+      ? C extends { readonly $ne: null }
+        ? true
+        : C extends
+              | { readonly $elemMatch: unknown }
+              | { readonly $contains: unknown }
+              | { readonly $in: readonly unknown[] }
+              | { readonly $all: readonly unknown[] }
+              | { readonly $size: number }
+          ? true
+          : false
+      : C extends
+            | { readonly $elemMatch: unknown }
+            | { readonly $contains: unknown }
+            | { readonly $in: readonly unknown[] }
+            | { readonly $all: readonly unknown[] }
+            | { readonly $size: number }
+        ? true
+        : false
 type FilterBranchHasGuard<F, Path extends string, Nullable extends boolean> = Path extends keyof F
   ? GuardCondition<F[Path], Nullable>
   : false
@@ -104,7 +122,17 @@ type MissingUpdateGuard<
 > = Path extends `${infer Head}.${infer Tail}`
   ? Head extends keyof S & string
     ? S[Head] extends { readonly kind: "array" }
-      ? never
+      ? Tail extends `$${string}.${string}`
+        ? (
+            S[Head] extends { readonly isOptional: true }
+              ? FilterHasGuard<F, `${Prefix}${Head}`, false>
+              : S[Head] extends { readonly isNullable: true }
+                ? FilterHasGuard<F, `${Prefix}${Head}`, true>
+                : true
+          ) extends true
+          ? never
+          : `Update path '${FullPath}' requires an unconditional value condition on '${Prefix}${Head}'`
+        : never
       : S[Head] extends { readonly kind: "object"; readonly children?: infer Children }
         ? Children extends FieldShape
           ? (
@@ -140,22 +168,33 @@ export type UpdateGuardsValid<S extends FieldShape, F, U> = [UpdateGuardErrors<S
 function collectUnconditionalParentGuards(
   mappedFilter: Record<string, unknown>,
   operation: "updateOne" | "updateMany",
-): Set<string> {
-  const guards = new Set<string>()
-  const visit = (filter: Record<string, unknown>) => {
+): { value: Set<string>; exists: Set<string> } {
+  const guards = { value: new Set<string>(), exists: new Set<string>() }
+  const visit = (filter: Record<string, unknown>, prefix = "") => {
     const entries = ownDataSnapshot(filter, operation, "filter", "input")
     for (const [path, condition] of Object.entries(entries)) {
       if (path === "$or") continue
       if (path === "$and") {
         if (Array.isArray(condition))
           for (const branch of condition)
-            if (plainRecord(branch)) visit(branch as Record<string, unknown>)
+            if (plainRecord(branch)) visit(branch as Record<string, unknown>, prefix)
         continue
       }
       if (!plainRecord(condition)) continue
       const operators = ownDataSnapshot(condition, operation, `filter.${path}`, "input")
+      const storedPath = joinPath(prefix, path)
       // mapFilter validates nullable-only $ne and lowers $hasValue:true to $exists + $ne.
-      if (operators.$ne === null) guards.add(path)
+      if (
+        operators.$ne === null ||
+        operators.$elemMatch !== undefined ||
+        operators.$contains !== undefined ||
+        operators.$all !== undefined ||
+        operators.$size !== undefined ||
+        (Array.isArray(operators.$in) && operators.$in.length > 0)
+      )
+        guards.value.add(storedPath)
+      if (operators.$exists === true) guards.exists.add(storedPath)
+      if (plainRecord(operators.$elemMatch)) visit(operators.$elemMatch, joinPath(storedPath, "$"))
     }
   }
   visit(mappedFilter)
@@ -188,6 +227,8 @@ export function createUpdatePathResolver(
   fields: FieldShape,
   mappedFilter: Record<string, unknown>,
   operation: "updateOne" | "updateMany",
+  arrayFilterBindings: ReadonlySet<string> = new Set(),
+  arrayFilterGuards: ReadonlyMap<string, ReadonlySet<string>> = new Map(),
 ) {
   const unconditionalGuards = collectUnconditionalParentGuards(mappedFilter, operation)
   const usedPaths: string[] = []
@@ -213,6 +254,15 @@ export function createUpdatePathResolver(
           )
         storedPath = joinPath(storedPath, part)
         arrayElement = undefined
+        const identifier = part.match(/^\$\[([a-z][A-Za-z0-9]*)\]$/)?.[1]
+        if (identifier && arrayFilterBindings.has(identifier))
+          unconditionalGuards.value.add(storedPath)
+        if ((field!.isOptional || field!.isNullable) && index < parts.length - 1)
+          parents.push({
+            field: field!,
+            path: parts.slice(0, index + 1).join("."),
+            storedPath,
+          })
         if (field!.kind === "object" && field!.children) current = field!.children
         else if (index !== parts.length - 1)
           inputError(
@@ -289,9 +339,17 @@ export function createUpdatePathResolver(
       )
     usedPaths.push(path)
     for (const parent of resolved.parents) {
+      const namedParent = parent.path.match(/\.\$\[([a-z][A-Za-z0-9]*)\](?:\.(.*))?$/)
+      const namedIdentifier = namedParent?.[1]
+      const namedFieldPath = namedParent?.[2] ?? ""
+      if (namedIdentifier && arrayFilterGuards.get(namedIdentifier)?.has(namedFieldPath))
+        unconditionalGuards.value.add(parent.storedPath)
       if (
-        (parent.field.isOptional || parent.field.isNullable) &&
-        !unconditionalGuards.has(parent.storedPath)
+        (parent.field.isNullable && !unconditionalGuards.value.has(parent.storedPath)) ||
+        (!parent.field.isNullable &&
+          parent.field.isOptional &&
+          !unconditionalGuards.value.has(parent.storedPath) &&
+          !unconditionalGuards.exists.has(parent.storedPath))
       )
         inputError(
           path,

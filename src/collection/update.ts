@@ -7,10 +7,11 @@ import {
   type RootKey,
 } from "../field-model.js"
 import type { AtLeastOne } from "./constraints.js"
-import { joinPath } from "./field-path.js"
+import { joinPath, resolveFieldPath } from "./field-path.js"
 import {
   mapElementCondition,
   mapFilter,
+  type ElementCondition,
   type ElementConditionFor,
   type Filter,
   type ScalarElementCondition,
@@ -237,31 +238,65 @@ export type UpdateContext<S extends FieldShape> = {
   }>
 }
 export type UpdateArgument<S extends FieldShape> = NonEmpty<UpdateContext<S>>
-type PositionalArrayFilterForElement<E> = E extends {
+type PrefixElementCondition<C extends FieldShape, Id extends string> = {
+  readonly [
+    K in keyof ElementCondition<C> & string as K extends `$${string}` ? K : `${Id}.${K}`
+  ]?: K extends `$and` | `$or` | `$nor`
+    ? readonly PrefixElementCondition<C, Id>[]
+    : ElementCondition<C>[K]
+}
+type PositionalParentFilterCondition<F> =
+  | { readonly $hasValue: true }
+  | (F extends { readonly isNullable: true } ? { readonly $ne: null } : { readonly $exists: true })
+type PositionalParentFilters<C extends FieldShape, Id extends string> = {
+  readonly [
+    K in keyof C & string as C[K] extends { readonly kind: "object" } ? `${Id}.${K}` : never
+  ]?: PositionalParentFilterCondition<C[K]>
+}
+type PositionalArrayFilterForElement<E, Id extends string> = E extends {
   readonly kind: "object"
   readonly children?: infer C
 }
   ? C extends FieldShape
-    ? {
-        readonly [
-          P in keyof Filter<C> & string as P extends `$${string}` ? never : `${string}.${P}`
-        ]?: Filter<C>[P]
-      }
+    ? PrefixElementCondition<C, Id> & PositionalParentFilters<C, Id>
     : never
   : E extends FieldShape[string]
-    ? { readonly [identifier: string]: ScalarElementCondition<E> }
+    ? { readonly [K in Id]?: ScalarElementCondition<E> } & {
+        readonly $and?: readonly PositionalArrayFilterForElement<E, Id>[]
+        readonly $or?: readonly PositionalArrayFilterForElement<E, Id>[]
+        readonly $nor?: readonly PositionalArrayFilterForElement<E, Id>[]
+      }
     : never
-type PositionalArrayFilter<S extends FieldShape> = {
-  [K in keyof S & string]: S[K] extends { readonly kind: "array"; readonly element?: infer E }
-    ? PositionalArrayFilterForElement<E>
-    : S[K] extends { readonly kind: "object"; readonly children?: infer C }
-      ? C extends FieldShape
-        ? PositionalArrayFilter<C>
-        : never
+type PositionalArrayFilterForPath<
+  S extends FieldShape,
+  P extends string,
+  Prefix extends string = "",
+> = P extends `${infer Head}.${infer Tail}`
+  ? Head extends `$[${infer Id}]`
+    ? Id extends ""
+      ? PositionalArrayFilterForPath<S, Tail, `${Prefix}${Head}.`>
+      : | PositionalArrayFilterForElement<PositionalFieldAtPath<S, `${Prefix}${Head}`>, Id>
+        | PositionalArrayFilterForPath<S, Tail, `${Prefix}${Head}.`>
+    : PositionalArrayFilterForPath<S, Tail, `${Prefix}${Head}.`>
+  : P extends `$[${infer Id}]`
+    ? Id extends ""
+      ? never
+      : PositionalArrayFilterForElement<PositionalFieldAtPath<S, `${Prefix}${P}`>, Id>
+    : never
+type PositionalPathsIn<U> = U extends object
+  ? { [K in keyof U]: U[K] extends object ? keyof U[K] & string : never }[keyof U]
+  : never
+type PositionalArrayFilter<S extends FieldShape, U> =
+  PositionalPathsIn<U> extends infer P
+    ? P extends string
+      ? PositionalArrayFilterForPath<S, P>
       : never
-}[keyof S & string]
-export type UpdateOptions<S extends FieldShape> = DriverOperationOptions<S> & {
-  readonly arrayFilters?: readonly PositionalArrayFilter<S>[]
+    : never
+export type UpdateOptions<
+  S extends FieldShape,
+  U = UpdateContext<S>,
+> = DriverOperationOptions<S> & {
+  readonly arrayFilters?: readonly PositionalArrayFilter<S, U>[]
 }
 
 export type UpdateResult = { matchedCount: number; modifiedCount: number }
@@ -271,8 +306,18 @@ function mapUpdate(
   update: Record<string, unknown>,
   operation: "updateOne" | "updateMany",
   mappedFilter: Record<string, unknown>,
+  positionalArrays: Map<string, { arrayPath: string; field: FieldShape[string][] }>,
+  firstPositionPathMap: Map<string, string>,
+  arrayFilterBindings: ReadonlySet<string>,
+  arrayFilterGuards: ReadonlyMap<string, ReadonlySet<string>>,
 ): Record<string, unknown> {
-  const resolvePath = createUpdatePathResolver(fields, mappedFilter, operation)
+  const resolvePath = createUpdatePathResolver(
+    fields,
+    mappedFilter,
+    operation,
+    arrayFilterBindings,
+    arrayFilterGuards,
+  )
   if (!plainRecord(update))
     inputError(
       "update",
@@ -333,6 +378,17 @@ function mapUpdate(
     const mappedValues: Record<string, unknown> = Object.create(null) as Record<string, unknown>
     for (const [path, value] of Object.entries(snapshot)) {
       const resolved = resolvePath(operator, path)
+      for (const parent of resolved.parents) {
+        if (parent.field.kind !== "array") continue
+        const marker = path.slice(parent.path.length + 1).split(".")[0]!
+        if (marker === "$") firstPositionPathMap.set(parent.storedPath, parent.path)
+        const identifier = marker.match(/^\$\[([a-z][A-Za-z0-9]*)\]$/)?.[1]
+        if (identifier) {
+          const bindings = positionalArrays.get(identifier) ?? { arrayPath: parent.path, field: [] }
+          bindings.field.push(parent.field)
+          positionalArrays.set(identifier, bindings)
+        }
+      }
       const field = resolved.field
       const fieldStoredPath = resolved.storedPath === path ? undefined : resolved.storedPath
       if (operator === "$unset") {
@@ -610,6 +666,19 @@ function assertUpdateResult(
   return { matchedCount: result.matchedCount, modifiedCount: result.modifiedCount }
 }
 
+function snapshotUpdateInput(value: unknown, operation: string, path: string): unknown {
+  if (Array.isArray(value))
+    return arrayItems(value, operation, "input", path, path).map((item, index) =>
+      snapshotUpdateInput(item, operation, `${path}.${index}`),
+    )
+  if (!plainRecord(value)) return value
+  const entries = ownDataSnapshot(value, operation, path, "input")
+  const snapshot: Record<string, unknown> = Object.create(null) as Record<string, unknown>
+  for (const [key, nested] of Object.entries(entries))
+    snapshot[key] = snapshotUpdateInput(nested, operation, `${path}.${key}`)
+  return snapshot
+}
+
 export async function executeUpdate(
   fields: FieldShape,
   native: Pick<DriverCollection, "updateOne" | "updateMany" | "writeConcern">,
@@ -629,8 +698,39 @@ export async function executeUpdate(
   ])
   const session = driverOptions.session as import("mongodb").ClientSession | undefined
   assertAcknowledgedConcern(native.writeConcern, session, operation)
-  const mappedFilter = mapFilter(fields, filter, operation, false)
-  const mappedUpdate = mapUpdate(fields, update as Record<string, unknown>, operation, mappedFilter)
+  const filterSnapshot = snapshotUpdateInput(filter, operation, "filter") as Record<string, unknown>
+  const mappedFilter = mapFilter(fields, filterSnapshot, operation, false)
+  const positionalArrays = new Map<string, { arrayPath: string; field: FieldShape[string][] }>()
+  const firstPositionPathMap = new Map<string, string>()
+  const rawArrayFilters = driverOptions.arrayFilters
+  const rawArrayFilterItems = Array.isArray(rawArrayFilters)
+    ? arrayItems(rawArrayFilters, operation, "input", "arrayFilters", "arrayFilters")
+    : []
+  const arrayFilterEntries = rawArrayFilterItems.map((entry, index) =>
+    plainRecord(entry)
+      ? (snapshotUpdateInput(entry, operation, `arrayFilters.${index}`) as Record<string, unknown>)
+      : entry,
+  )
+  const arrayFilterBindings = new Set(
+    arrayFilterEntries.flatMap((entry) =>
+      plainRecord(entry) ? collectSafeArrayFilterBindings(entry, operation) : [],
+    ),
+  )
+  const arrayFilterGuards = new Map<string, Set<string>>()
+  arrayFilterEntries.forEach((entry, index) => {
+    if (!plainRecord(entry)) return
+    collectNamedArrayFilterGuards(entry, arrayFilterGuards, operation, `arrayFilters.${index}`)
+  })
+  const mappedUpdate = mapUpdate(
+    fields,
+    update as Record<string, unknown>,
+    operation,
+    mappedFilter,
+    positionalArrays,
+    firstPositionPathMap,
+    arrayFilterBindings,
+    arrayFilterGuards,
+  )
   const positionalIds = [
     ...new Set(
       Object.keys(mappedUpdate).flatMap((operator) =>
@@ -646,7 +746,9 @@ export async function executeUpdate(
   const firstPositionPaths = positionalPaths
     .map((path) => path.match(/^(.*)\.\$(?:\.|$)/)?.[1])
     .filter((path): path is string => path !== undefined)
-  const firstPositionArrays = [...new Set(firstPositionPaths)]
+  const firstPositionArrays = [
+    ...new Set(firstPositionPaths.map((path) => firstPositionPathMap.get(path) ?? path)),
+  ]
   if (
     firstPositionArrays.length > 1 ||
     positionalPaths.some((path) => (path.match(/\.\$(?:\.|$)/g)?.length ?? 0) > 1)
@@ -660,20 +762,21 @@ export async function executeUpdate(
       operation,
     )
   if (firstPositionArrays.length > 0) {
-    const otherArrayConditions = collectArrayConditionPaths(fields, mappedFilter, operation).filter(
-      (path) => path !== firstPositionArrays[0],
-    )
-    if (otherArrayConditions.length > 0)
+    const arrayConditions = collectArrayConditionPaths(fields, filterSnapshot, operation)
+    const otherArrayConditions = arrayConditions.filter((path) => path !== firstPositionArrays[0])
+    const targetArrayConditions = arrayConditions.filter((path) => path === firstPositionArrays[0])
+    if (otherArrayConditions.length > 0 || targetArrayConditions.length > 1)
       inputError(
         "filter",
         "ambiguousPositionalBinding",
-        `only the ${firstPositionArrays[0]} array may bind $`,
-        otherArrayConditions.join(", "),
+        `one unambiguous condition on ${firstPositionArrays[0]}`,
+        [...otherArrayConditions, ...targetArrayConditions.slice(1)].join(", "),
         undefined,
         operation,
       )
     const arrayPath = firstPositionArrays[0]!
-    if (!filterHasElemMatch(mappedFilter, arrayPath))
+    const storedArrayPath = firstPositionPaths[0]!
+    if (!filterHasElemMatch(mappedFilter, storedArrayPath, operation))
       inputError(
         "filter",
         "missingPositionalBinding",
@@ -684,6 +787,22 @@ export async function executeUpdate(
       )
   }
   if (positionalIds.length > 0) {
+    for (const identifier of positionalIds) {
+      const identifierArrays = new Set(
+        positionalPaths
+          .filter((path) => path.includes(`.$[${identifier}]`))
+          .map((path) => path.split(`.$[${identifier}]`)[0]!),
+      )
+      if (identifierArrays.size > 1)
+        inputError(
+          "update",
+          "incompatibleArrayFilterBinding",
+          `one array path for identifier ${identifier}`,
+          [...identifierArrays].join(", "),
+          undefined,
+          operation,
+        )
+    }
     const rawFilters = driverOptions.arrayFilters
     if (!Array.isArray(rawFilters))
       inputError(
@@ -695,7 +814,8 @@ export async function executeUpdate(
         operation,
       )
     const used = new Set<string>()
-    const mappedFilters = (rawFilters as unknown[]).map((entry: unknown, index: number) => {
+    const filterItems = arrayFilterEntries
+    const mappedFilters = filterItems.map((entry: unknown, index: number) => {
       if (!plainRecord(entry))
         inputError(
           `arrayFilters.${index}`,
@@ -705,13 +825,8 @@ export async function executeUpdate(
           undefined,
           operation,
         )
-      const entries = ownDataSnapshot(
-        entry as Record<string, unknown>,
-        operation,
-        `arrayFilters.${index}`,
-        "input",
-      )
-      const ids = [...new Set(Object.keys(entries).map((key) => key.split(".")[0]!))]
+      const entries = entry as Record<string, unknown>
+      const ids = [...new Set(collectArrayFilterIdentifiers(entries))]
       if (ids.length !== 1 || !positionalIds.includes(ids[0]!))
         inputError(
           `arrayFilters.${index}`,
@@ -732,48 +847,40 @@ export async function executeUpdate(
           operation,
         )
       used.add(identifier)
-      const arrayPath = positionalPaths
-        .find((path) => path.includes(`.$[${identifier}]`))!
-        .split(`.$[${identifier}]`)[0]!
-      const resolved = resolvePositionalArray(fields, arrayPath, operation)
-      if (resolved.kind !== "array" || !resolved.element)
+      const binding = positionalArrays.get(identifier)
+      const arrayPath = binding?.arrayPath
+      const resolved = binding?.field[0]
+      if (!arrayPath || !resolved || resolved.kind !== "array" || !resolved.element)
         inputError(
-          arrayPath,
+          arrayPath ?? "arrayFilters",
           "unsupportedArrayFilter",
           "array field",
-          resolved.kind,
+          resolved?.kind ?? "missing array binding",
           undefined,
           operation,
         )
-      const element = resolved.element!
+      const resolvedField = resolved!
+      const resolvedArrayPath = arrayPath!
+      const element = resolvedField.element!
       if (element.kind !== "object" || !element.children) {
-        if (Object.keys(entries).length !== 1 || !Object.hasOwn(entries, identifier))
-          inputError(
-            `arrayFilters.${index}`,
-            "unsupportedArrayFilter",
-            "one scalar element condition",
-            "nested scalar field path",
-            undefined,
-            operation,
-          )
-        return {
-          [identifier]: mapElementCondition(
-            resolved,
-            entries[identifier],
-            `arrayFilters.${index}.${identifier}`,
-            `${arrayPath}.${identifier}`,
-            operation,
-            false,
-          ),
-        }
+        return mapScalarArrayFilter(
+          resolvedField,
+          entries,
+          identifier,
+          operation,
+          `arrayFilters.${index}`,
+          resolvedArrayPath,
+        )
       }
-      const stripped: Record<string, unknown> = Object.create(null) as Record<string, unknown>
-      for (const [key, value] of Object.entries(entries))
-        stripped[key.slice(identifier.length + 1)] = value
-      return Object.fromEntries(
-        Object.entries(mapFilter(element.children, stripped, operation, false)).map(
-          ([key, value]) => [`${identifier}.${key}`, value],
-        ),
+      const stripped = stripArrayFilterIdentifier(
+        entries,
+        identifier,
+        operation,
+        `arrayFilters.${index}`,
+      )
+      return prefixMappedArrayFilter(
+        mapFilter(element.children, stripped, operation, false),
+        identifier,
       )
     })
     if (
@@ -819,15 +926,24 @@ function collectArrayConditionPaths(
 ): string[] {
   const paths: string[] = []
   for (const [path, condition] of Object.entries(filter)) {
-    if (path === "$and" && Array.isArray(condition)) {
-      for (const branch of condition)
+    if (["$and", "$or", "$nor"].includes(path) && Array.isArray(condition)) {
+      for (const branch of arrayItems(
+        condition,
+        operation,
+        "input",
+        `filter.${path}`,
+        `filter.${path}`,
+      ))
         if (plainRecord(branch))
           paths.push(...collectArrayConditionPaths(fields, branch, operation))
       continue
     }
     if (path.startsWith("$")) continue
     try {
-      if (resolvePositionalArray(fields, path, operation).kind === "array") paths.push(path)
+      if (
+        resolveFieldPath(fields, path, operation, `filter.${path}`, "string").field.kind === "array"
+      )
+        paths.push(path)
     } catch (error) {
       if (!(error instanceof MongoShapeValidationError)) throw error
     }
@@ -835,46 +951,318 @@ function collectArrayConditionPaths(
   return paths
 }
 
-function filterHasElemMatch(filter: Record<string, unknown>, arrayPath: string): boolean {
+function filterHasElemMatch(
+  filter: Record<string, unknown>,
+  arrayPath: string,
+  operation: "updateOne" | "updateMany",
+): boolean {
   for (const [path, condition] of Object.entries(filter)) {
-    if (path === arrayPath && plainRecord(condition) && Object.hasOwn(condition, "$elemMatch"))
-      return true
+    if (path === arrayPath && plainRecord(condition)) {
+      if (Object.hasOwn(condition, "$elemMatch")) return true
+      const membership = condition.$in
+      if (
+        Array.isArray(membership) &&
+        membership.length > 0 &&
+        membership.every((value) => value !== null && value !== undefined)
+      )
+        return true
+    }
     if (path === "$and" && Array.isArray(condition))
-      if (condition.some((branch) => plainRecord(branch) && filterHasElemMatch(branch, arrayPath)))
+      if (
+        arrayItems(condition, operation, "input", `filter.${path}`, `filter.${path}`).some(
+          (branch) => plainRecord(branch) && filterHasElemMatch(branch, arrayPath, operation),
+        )
+      )
         return true
   }
   return false
 }
 
-function resolvePositionalArray(
-  fields: FieldShape,
-  path: string,
+function collectArrayFilterIdentifiers(
+  entries: Record<string, unknown>,
+  operation: "updateOne" | "updateMany" = "updateOne",
+): string[] {
+  const identifiers: string[] = []
+  const visit = (filter: Record<string, unknown>) => {
+    for (const [key, condition] of Object.entries(filter)) {
+      if (["$and", "$or", "$nor"].includes(key)) {
+        if (!Array.isArray(condition)) continue
+        for (const branch of arrayItems(
+          condition,
+          operation,
+          "input",
+          `arrayFilters.${key}`,
+          `arrayFilters.${key}`,
+        ))
+          if (plainRecord(branch)) visit(branch)
+        continue
+      }
+      if (key.startsWith("$")) continue
+      identifiers.push(key.split(".")[0]!)
+    }
+  }
+  visit(entries)
+  return identifiers
+}
+
+function conditionSelectsNonNullValue(condition: unknown, allowExists = true): boolean {
+  if (condition === null || condition === undefined) return false
+  if (!plainRecord(condition)) return true
+  if (condition.$hasValue === true || (allowExists && condition.$exists === true)) return true
+  if (
+    ["$eq", "$gt", "$gte", "$lt", "$lte"].some(
+      (operator) => Object.hasOwn(condition, operator) && condition[operator] !== null,
+    )
+  )
+    return true
+  if (Array.isArray(condition.$in))
+    return condition.$in.length > 0 && condition.$in.every((value) => value !== null)
+  if (Array.isArray(condition.$all)) return condition.$all.length > 0
+  if (Array.isArray(condition.$and))
+    return condition.$and.some(
+      (branch) =>
+        plainRecord(branch) &&
+        Object.values(branch).some((nested) => conditionSelectsNonNullValue(nested)),
+    )
+  if (Array.isArray(condition.$or))
+    return (
+      condition.$or.length > 0 &&
+      condition.$or.every(
+        (branch) =>
+          plainRecord(branch) &&
+          Object.values(branch).some((nested) => conditionSelectsNonNullValue(nested)),
+      )
+    )
+  return false
+}
+
+function collectSafeArrayFilterBindings(
+  entries: Record<string, unknown>,
   operation: "updateOne" | "updateMany",
-): FieldShape[string] {
-  let current = fields
-  let result: FieldShape[string] | undefined
-  const parts = path.split(".")
-  for (let index = 0; index < parts.length; index++) {
-    const part = parts[index]!
-    if (part === "$" || part === "$[]" || /^\$\[[a-z][A-Za-z0-9]*\]$/.test(part)) {
-      const element = result?.element
-      if (!element)
+): string[] {
+  const safe = new Set<string>()
+  for (const [key, condition] of Object.entries(entries)) {
+    if (key === "$and" && Array.isArray(condition)) {
+      for (const branch of arrayItems(
+        condition,
+        operation,
+        "input",
+        "arrayFilters.$and",
+        "arrayFilters.$and",
+      ))
+        if (plainRecord(branch))
+          for (const identifier of collectSafeArrayFilterBindings(branch, operation))
+            safe.add(identifier)
+      continue
+    }
+    if (key === "$or" && Array.isArray(condition) && condition.length > 0) {
+      const branches = arrayItems(
+        condition,
+        operation,
+        "input",
+        "arrayFilters.$or",
+        "arrayFilters.$or",
+      )
+      const branchBindings = branches.map((branch) =>
+        plainRecord(branch)
+          ? new Set(collectSafeArrayFilterBindings(branch, operation))
+          : new Set<string>(),
+      )
+      for (const identifier of branchBindings[0] ?? [])
+        if (branchBindings.every((branch) => branch.has(identifier))) safe.add(identifier)
+      continue
+    }
+    if (key.startsWith("$") || !conditionSelectsNonNullValue(condition, key.includes("."))) continue
+    safe.add(key.split(".")[0]!)
+  }
+  return [...safe]
+}
+
+function collectNamedArrayFilterGuards(
+  entries: Record<string, unknown>,
+  guards: Map<string, Set<string>>,
+  operation: "updateOne" | "updateMany",
+  path: string,
+): void {
+  for (const [key, condition] of Object.entries(entries)) {
+    if (key === "$and") {
+      if (!Array.isArray(condition)) continue
+      for (const [index, branch] of arrayItems(
+        condition,
+        operation,
+        "input",
+        `${path}.${key}`,
+        `${path}.${key}`,
+      ).entries())
+        if (plainRecord(branch))
+          collectNamedArrayFilterGuards(
+            ownDataSnapshot(branch, operation, `${path}.${key}.${index}`, "input"),
+            guards,
+            operation,
+            `${path}.${key}.${index}`,
+          )
+      continue
+    }
+    if (key === "$or" || key === "$nor") continue
+    const dot = key.indexOf(".")
+    if (dot <= 0 || !plainRecord(condition)) continue
+    const identifier = key.slice(0, dot)
+    const fieldPath = key.slice(dot + 1)
+    const conditionEntries = ownDataSnapshot(condition, operation, `${path}.${key}`, "input")
+    if (conditionEntries.$hasValue !== true && conditionEntries.$ne !== null) continue
+    const identifierGuards = guards.get(identifier) ?? new Set<string>()
+    identifierGuards.add(fieldPath)
+    guards.set(identifier, identifierGuards)
+  }
+}
+
+function stripArrayFilterIdentifier(
+  entries: Record<string, unknown>,
+  identifier: string,
+  operation: "updateOne" | "updateMany",
+  path: string,
+): Record<string, unknown> {
+  const stripped: Record<string, unknown> = Object.create(null) as Record<string, unknown>
+  for (const [key, value] of Object.entries(entries)) {
+    if (["$and", "$or", "$nor"].includes(key)) {
+      if (!Array.isArray(value))
         inputError(
-          path,
-          "unsupportedArrayFilter",
-          "array element path",
-          "non-array path",
+          `${path}.${key}`,
+          "invalidFilter",
+          "array of filter branches",
+          actualKind(value),
           undefined,
           operation,
         )
-      current = element!.kind === "object" && element!.children ? element!.children : current
-      result = element
+      stripped[key] = arrayItems(
+        value as readonly unknown[],
+        operation,
+        "input",
+        `${path}.${key}`,
+        `${path}.${key}`,
+      ).map((branch, index) => {
+        if (!plainRecord(branch))
+          inputError(
+            `${path}.${key}.${index}`,
+            "invalidFilter",
+            "plain object",
+            actualKind(branch),
+            undefined,
+            operation,
+          )
+        return stripArrayFilterIdentifier(
+          branch as Record<string, unknown>,
+          identifier,
+          operation,
+          `${path}.${key}.${index}`,
+        )
+      })
       continue
     }
-    result = current[part] ?? Object.values(current).find((field) => field.storedName === part)
-    if (!result)
-      inputError(path, "unknownField", "declared array path", "unknown field", undefined, operation)
-    if (result!.kind === "object" && result!.children) current = result!.children
+    const prefix = `${identifier}.`
+    if (!key.startsWith(prefix))
+      inputError(
+        `${path}.${key}`,
+        "invalidArrayFilterIdentifier",
+        `${prefix}<field>`,
+        key,
+        undefined,
+        operation,
+      )
+    stripped[key.slice(prefix.length)] = value
   }
-  return result!
+  return stripped
+}
+
+function prefixMappedArrayFilter(
+  filter: Record<string, unknown>,
+  identifier: string,
+): Record<string, unknown> {
+  return Object.fromEntries(
+    Object.entries(filter).map(([key, value]) => [
+      key.startsWith("$") ? key : `${identifier}.${key}`,
+      key.startsWith("$") && Array.isArray(value)
+        ? value.map((branch) =>
+            plainRecord(branch) ? prefixMappedArrayFilter(branch, identifier) : branch,
+          )
+        : value,
+    ]),
+  )
+}
+
+function mapScalarArrayFilter(
+  field: FieldShape[string],
+  entries: Record<string, unknown>,
+  identifier: string,
+  operation: "updateOne" | "updateMany",
+  path: string,
+  arrayPath: string,
+): Record<string, unknown> {
+  const mapped: Record<string, unknown> = Object.create(null) as Record<string, unknown>
+  for (const [key, value] of Object.entries(entries)) {
+    if (["$and", "$or", "$nor"].includes(key)) {
+      if (!Array.isArray(value))
+        inputError(
+          `${path}.${key}`,
+          "invalidFilter",
+          "array of filter branches",
+          actualKind(value),
+          undefined,
+          operation,
+        )
+      mapped[key] = arrayItems(
+        value as readonly unknown[],
+        operation,
+        "input",
+        `${path}.${key}`,
+        `${path}.${key}`,
+      ).map((branch, index) => {
+        if (!plainRecord(branch))
+          inputError(
+            `${path}.${key}.${index}`,
+            "invalidFilter",
+            "plain object",
+            actualKind(branch),
+            undefined,
+            operation,
+          )
+        return mapScalarArrayFilter(
+          field,
+          branch as Record<string, unknown>,
+          identifier,
+          operation,
+          `${path}.${key}.${index}`,
+          arrayPath,
+        )
+      })
+      continue
+    }
+    if (key !== identifier)
+      inputError(
+        `${path}.${key}`,
+        "invalidArrayFilterIdentifier",
+        identifier,
+        key,
+        undefined,
+        operation,
+      )
+    mapped[identifier] = mapElementCondition(
+      field,
+      value,
+      `${path}.${identifier}`,
+      `${arrayPath}.${identifier}`,
+      operation,
+      false,
+    )
+  }
+  if (Object.keys(mapped).length === 0)
+    inputError(
+      path,
+      "invalidFilter",
+      "non-empty scalar element condition",
+      "empty object",
+      undefined,
+      operation,
+    )
+  return mapped
 }

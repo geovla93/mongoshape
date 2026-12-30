@@ -76,7 +76,7 @@ export type Collection<
   updateOne<
     const F extends Filter<S>,
     const U extends UpdateContext<S>,
-    const Args extends [] | [UpdateOptions<S>] = [],
+    const Args extends [] | [UpdateOptions<S, U>] = [],
   >(
     filter: F & AtLeastOne<Filter<S>> & NoInfer<ExactFilter<F, Filter<S>>>,
     update: UpdateGuardsValid<S, F, U> &
@@ -85,12 +85,12 @@ export type Collection<
       NoInfer<Exact<U, UpdateArgument<S>>> &
       UpdateArgument<S> &
       UpdatePathsValid<U>,
-    ...options: Args & NoInfer<ExactOptions<Args, UpdateOptions<S>, S>>
+    ...options: Args & NoInfer<ExactOptions<Args, UpdateOptions<S, U>, S>>
   ): Promise<UpdateResult>
   updateMany<
     const F extends Filter<S>,
     const U extends UpdateContext<S>,
-    const Args extends [] | [UpdateOptions<S>] = [],
+    const Args extends [] | [UpdateOptions<S, U>] = [],
   >(
     filter: F & NoInfer<ExactFilter<F, Filter<S>>>,
     update: UpdateGuardsValid<S, F, U> &
@@ -99,7 +99,7 @@ export type Collection<
       NoInfer<Exact<U, UpdateArgument<S>>> &
       UpdateArgument<S> &
       UpdatePathsValid<U>,
-    ...options: Args & NoInfer<ExactOptions<Args, UpdateOptions<S>, S>>
+    ...options: Args & NoInfer<ExactOptions<Args, UpdateOptions<S, U>, S>>
   ): Promise<UpdateResult>
   deleteOne<const F extends Filter<S>, const Args extends [] | [DriverOperationOptions<S>] = []>(
     filter: F & AtLeastOne<Filter<S>> & NoInfer<ExactFilter<F, Filter<S>>>,

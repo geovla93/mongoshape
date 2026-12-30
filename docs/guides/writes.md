@@ -110,7 +110,9 @@ await db.shopOrders.updateOne({ id: orderId }, { $min: { amount: 100 } })
 
 Array additions accept nullable elements when declared. `$pull` uses the same typed field conditions as `$elemMatch`, maps embedded field names, and removes every matching element. `$push`, `$addToSet` and `$each` accept complete embedded documents without running insert defaults. Invalid elements prevent execution. Partial updates preserve unnamed fields and cannot change root IDs. A malformed field outside the update can still fail validation on a later read.
 
-Use `$` for the first element matched by the update filter, `$[]` for every element, or `$[identifier]` with an `arrayFilters` condition for every element matching that condition. Array filters use application field names and are mapped to stored names. `$` requires an `$elemMatch` condition for the target array so one element establishes the binding.
+Use `$` for the first element matched by the update filter, `$[]` for every element, or `$[identifier]` with an `arrayFilters` condition for every element matching that condition. Array filters use application field names and are mapped to stored names. `$` requires a supported matching condition on its target array, such as `$elemMatch` or scalar-array `$contains`. Keep that binding unambiguous by avoiding competing array conditions in other filter branches.
+
+Array filters accept typed scalar comparisons, membership, mapped embedded paths, and `$and`, `$or` or `$nor` combinations. Each identifier must appear in an update path and have exactly one filter. Reusing an identifier for different array paths is rejected because those arrays may have different element shapes.
 
 ```ts
 await db.shopOrders.updateOne(
