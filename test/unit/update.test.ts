@@ -105,3 +105,54 @@ it("maps a pull element condition and rejects invalid batch elements before exec
   ).rejects.toMatchObject({ reason: "typeMismatch" })
   expect(updateOne).toHaveBeenCalledTimes(1)
 })
+
+it("keeps single value validation paths and rejects malformed array modifiers before execution", async () => {
+  const updateOne = vi
+    .fn()
+    .mockResolvedValue({ acknowledged: true, matchedCount: 1, modifiedCount: 1 })
+  const definition = collection("orders", {
+    id: objectId("_id"),
+    addresses: array("address_list", object({ postalCode: string("postal_code") })),
+    tags: array(string()),
+  })
+  const bound = mongoshape(driverDb({ updateOne }), { schema: { orders: definition } }).orders
+
+  await expect(
+    bound.updateOne(
+      { id: new ObjectId() },
+      // @ts-expect-error Invalid single elements are rejected before driver work.
+      { $push: { addresses: { postalCode: 2 } } },
+    ),
+  ).rejects.toMatchObject({ path: "addresses.postalCode", reason: "typeMismatch" })
+  expect(updateOne).not.toHaveBeenCalled()
+
+  await expect(
+    bound.updateOne(
+      { id: new ObjectId() },
+      // @ts-expect-error Invalid scalar values are rejected before driver work.
+      { $push: { tags: 5 } },
+    ),
+  ).rejects.toMatchObject({ path: "tags", reason: "typeMismatch" })
+  expect(updateOne).not.toHaveBeenCalled()
+
+  for (const modifier of [
+    { $each: [{ postalCode: "10558" }], postalCode: "11527" },
+    { $each: [{ postalCode: "10558" }], extra: true },
+  ]) {
+    await expect(
+      bound.updateOne(
+        { id: new ObjectId() },
+        // @ts-expect-error Malformed $each modifier objects are rejected before driver work.
+        { $push: { addresses: modifier } },
+      ),
+    ).rejects.toMatchObject({ path: "addresses", reason: "invalidArrayUpdate" })
+  }
+  await expect(
+    bound.updateOne(
+      { id: new ObjectId() },
+      // @ts-expect-error Invalid $pull conditions are rejected before driver work.
+      { $pull: { addresses: { postalCode: { $gte: 2 } } } },
+    ),
+  ).rejects.toMatchObject({ path: "addresses.postalCode.$gte", reason: "typeMismatch" })
+  expect(updateOne).not.toHaveBeenCalled()
+})

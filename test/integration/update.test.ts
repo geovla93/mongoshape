@@ -184,10 +184,16 @@ it("adds batches of embedded values and pulls matching mapped elements", async (
       }),
     ),
     tags: api.array(api.string().nullable()),
+    nullableAddresses: api.array(api.object({ postalCode: api.string("postal_code") }).nullable()),
   })
   const native = first.collection("partial_update_array_mutations")
   const id = new api.ObjectId()
-  await native.insertOne({ _id: id, address_list: [{ postal_code: "10558" }], tags: ["old", null] })
+  await native.insertOne({
+    _id: id,
+    address_list: [{ postal_code: "10558" }],
+    tags: ["old", "old", null],
+    nullableAddresses: [null, { postal_code: "20558" }],
+  })
   const bound = api.mongoshape(first, { schema: { orders: definition } }).orders
   const updateOneSpy = vi.spyOn(api.Collection.prototype, "updateOne")
 
@@ -197,17 +203,26 @@ it("adds batches of embedded values and pulls matching mapped elements", async (
   )
   await bound.updateOne({ id }, { $addToSet: { addresses: { postalCode: "13564" } } })
   await bound.updateOne({ id }, { $addToSet: { tags: { $each: [null, "new"] } } })
+  await bound.updateOne({ id }, { $push: { tags: "old" } })
+  await bound.updateOne({ id }, { $addToSet: { tags: "old" } })
+  await bound.updateOne({ id }, { $push: { nullableAddresses: null } })
+  await bound.updateOne({ id }, { $pull: { nullableAddresses: null } })
   await bound.updateOne(
     { id },
     { $pull: { addresses: { postalCode: { $in: ["10558", "17564"] } } } },
   )
 
-  expect(await native.findOne({ _id: id })).toMatchObject({
+  const updated = (await native.findOne({ _id: id }))!
+  expect(updated).toMatchObject({
     address_list: [{ postal_code: "11527" }, { postal_code: "13564" }],
-    tags: ["old", null, "new"],
+    nullableAddresses: [{ postal_code: "20558" }],
   })
+  expect(updated.tags).toHaveLength(5)
+  expect(updated.tags.filter((tag: unknown) => tag === "old")).toHaveLength(3)
+  expect(updated.tags.filter((tag: unknown) => tag === null)).toHaveLength(1)
+  expect(updated.tags.filter((tag: unknown) => tag === "new")).toHaveLength(1)
   expect(defaultCalls).toBe(0)
-  expect(updateOneSpy).toHaveBeenCalledTimes(4)
+  expect(updateOneSpy).toHaveBeenCalledTimes(8)
   await expect(
     bound.updateOne(
       { id },
@@ -215,7 +230,7 @@ it("adds batches of embedded values and pulls matching mapped elements", async (
       { $push: { addresses: { $each: [{ postalCode: 2 }] } } },
     ),
   ).rejects.toMatchObject({ reason: "typeMismatch" })
-  expect(updateOneSpy).toHaveBeenCalledTimes(4)
+  expect(updateOneSpy).toHaveBeenCalledTimes(8)
 })
 
 it("increments required numeric fields with the matching numeric value type", async () => {

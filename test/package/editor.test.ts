@@ -221,6 +221,51 @@ it("completes scalar update operators and diagnoses invalid update operands", ()
   expect(actualLines).toEqual(expectedLines.sort())
 }, 120_000)
 
+it("completes array mutation values and diagnoses malformed modifiers and pull conditions", () => {
+  const consumerRequire = createRequire(join(shopApp.consumerDirectory, "package.json"))
+  const ts: typeof tsApi = consumerRequire("typescript")
+  const fileName = join(shopApp.consumerDirectory, "array-update-editor-probe.ts")
+  const source = [
+    'import { array, collection, object, objectId, string, mongoshape } from "mongoshape"',
+    'import type { Db } from "mongodb"',
+    'import { ObjectId } from "mongodb"',
+    'const definition = collection("orders", { id: objectId("_id"), addresses: array(object({ postalCode: string("postal_code") }).nullable()) })',
+    "declare const native: Db",
+    "const bound = mongoshape(native, { schema: { orders: definition } }).orders",
+    "bound.updateOne({ id: new ObjectId() }, {  })",
+    'bound.updateOne({ id: new ObjectId() }, { $push: { addresses: { $each: [{ postalCode: "10558" }], postalCode: "11527" } } })',
+    "bound.updateOne({ id: new ObjectId() }, { $pull: { addresses: { postalCode: { $gte: 2 } } } })",
+  ].join("\n")
+  const options = ts.getParsedCommandLineOfConfigFile(
+    join(shopApp.consumerDirectory, "tsconfig.json"),
+    {},
+    {
+      ...ts.sys,
+      onUnRecoverableConfigFileDiagnostic: (diagnostic) => {
+        throw new Error(ts.flattenDiagnosticMessageText(diagnostic.messageText, "\n"))
+      },
+    },
+  )!.options
+  const probe = createCompletionProbe(
+    ts,
+    { [fileName]: source },
+    options,
+    shopApp.consumerDirectory,
+  )
+  const position = source.indexOf("{  }") + 2
+  expect(probe.entriesAt(fileName, position)).toEqual(
+    expect.arrayContaining(["$push", "$addToSet", "$pull"]),
+  )
+  const diagnosticSource = source.replace("bound.updateOne({ id: new ObjectId() }, {  })\n", "")
+  probe.setSource(diagnosticSource)
+  const diagnostics = probe.diagnostics()
+  expect(diagnostics).toHaveLength(2)
+  const lines = diagnostics
+    .map((diagnostic) => diagnostic.file!.getLineAndCharacterOfPosition(diagnostic.start!).line)
+    .sort()
+  expect(lines).toEqual([6, 7])
+}, 120_000)
+
 it("keeps custom root identifier inference and diagnoses missing IDs and mixed-kind joins", () => {
   const consumerRequire = createRequire(join(shopApp.consumerDirectory, "package.json"))
   const ts: typeof tsApi = consumerRequire("typescript")

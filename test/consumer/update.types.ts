@@ -84,6 +84,7 @@ const partialUpdateShape = collection("partial-update-shape", {
   tags: array(oneOf(["sale", "paid"])),
   addresses: array(object({ postalCode: string("postal_code") })),
   nullableNote: string().nullable(),
+  nullableAddresses: array(object({ postalCode: string("postal_code") }).nullable()),
 })
 const partialUpdateBound = mongoshape(nativeDb, {
   schema: { partialUpdateShape },
@@ -215,10 +216,29 @@ void partialUpdateBound.updateOne(
   { $push: { addresses: { $each: [{ postalCode: "10558" }, { postalCode: "11527" }] } } },
 )
 void partialUpdateBound.updateMany({}, { $addToSet: { tags: { $each: ["sale", "paid"] } } })
+void partialUpdateBound.updateOne({ amount: 1 }, { $push: { nullableAddresses: null } })
+void partialUpdateBound.updateOne({ amount: 1 }, { $pull: { nullableAddresses: null } })
 void partialUpdateBound.updateOne({ amount: 1 }, { $pull: { tags: { $in: ["sale", "paid"] } } })
 void partialUpdateBound.updateOne(
   { amount: 1 },
   { $pull: { addresses: { postalCode: { $in: ["10558", "11527"] } } } },
+)
+void partialUpdateBound.updateOne(
+  { amount: 1 },
+  // @ts-expect-error Batch members must match the declared array element type.
+  { $push: { addresses: { $each: [{ postalCode: 2 }] } } },
+)
+void partialUpdateBound.updateOne(
+  { amount: 1 },
+  // @ts-expect-error $each modifiers cannot include document fields or other keys.
+  { $push: { addresses: { $each: [{ postalCode: "10558" }], postalCode: "11527" } } },
+)
+// @ts-expect-error $each modifiers require an array payload.
+void partialUpdateBound.updateOne({ amount: 1 }, { $addToSet: { tags: { $each: "sale" } } })
+void partialUpdateBound.updateOne(
+  { amount: 1 },
+  // @ts-expect-error Embedded $pull operands must be valid element conditions.
+  { $pull: { addresses: { postalCode: { $gte: 2 } } } },
 )
 void partialUpdateBound.updateOne(
   { amount: 1 },

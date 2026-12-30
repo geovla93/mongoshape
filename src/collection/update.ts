@@ -94,11 +94,19 @@ type UpdatePushPath<S extends FieldShape> = {
     : never
 }[UpdateSetPath<S>]
 type UpdatePushValue<F> = F extends { readonly kind: "array"; readonly element?: infer E }
-  ? UpdateArrayElement<E> | { readonly $each: readonly UpdateArrayElement<E>[] }
+  ? UpdateArrayElement<E> | UpdateEachValue<E>
   : never
+type UpdateEachValue<E> = E extends { readonly kind: "object"; readonly children?: infer C }
+  ? NonNullable<C> extends FieldShape
+    ? {
+        readonly $each: readonly UpdateArrayElement<E>[]
+      } & { readonly [K in keyof DocumentOf<NonNullable<C>>]?: never }
+    : { readonly $each: readonly UpdateArrayElement<E>[] }
+  : { readonly $each: readonly UpdateArrayElement<E>[] }
 type UpdateArrayElement<E> = E extends { readonly kind: "object"; readonly children?: infer C }
   ? NonNullable<C> extends FieldShape
-    ? DocumentOf<NonNullable<C>>
+    ? | (DocumentOf<NonNullable<C>> & { readonly $each?: never })
+      | (E extends { readonly isNullable: true } ? null : never)
     : never
   : E extends { readonly kind: "array" }
     ? never
@@ -108,7 +116,7 @@ type UpdatePullPath<S extends FieldShape> = {
 }[UpdateSetPath<S>]
 type UpdatePullValue<F> = F extends { readonly element?: infer E }
   ? E extends { readonly kind: "object" }
-    ? ElementConditionFor<F>
+    ? ElementConditionFor<F> | (E extends { readonly isNullable: true } ? null : never)
     : E extends FieldShape[string]
       ? | ScalarElementCondition<E>
         | FieldValueOf<E>
@@ -360,8 +368,8 @@ function mapUpdate(
           prepareUpdateFieldValue(
             field.element!,
             item,
-            `${path}.${index}`,
-            `${resolved.storedPath}.${index}`,
+            items ? `${path}.${index}` : path,
+            items ? `${resolved.storedPath}.${index}` : resolved.storedPath,
             operation,
           ),
         )
@@ -370,7 +378,7 @@ function mapUpdate(
       }
       if (operator === "$pull") {
         const element = field.kind === "array" ? field.element : undefined
-        if (!element)
+        if (!element || element.kind === "array")
           return inputError(
             path,
             "unsupportedPull",
@@ -379,16 +387,9 @@ function mapUpdate(
             fieldStoredPath,
             operation,
           )
-        if (element.kind === "array")
-          return inputError(
-            path,
-            "unsupportedPull",
-            "array field with scalar or embedded document elements",
-            actualKind(value),
-            fieldStoredPath,
-            operation,
-          )
-        if (element.kind === "object" || plainRecord(value)) {
+        if (value === null && element.isNullable) {
+          mappedValues[resolved.storedPath] = null
+        } else if (element.kind === "object" || plainRecord(value)) {
           mappedValues[resolved.storedPath] = mapElementCondition(
             field,
             value,
