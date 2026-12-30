@@ -22,6 +22,8 @@ console.log(order?.status, order?.tags) // open []
 
 `insertOne` returns the supplied ID or the new ID it generated. An ObjectId root ID may be omitted, while custom string and UUID root IDs are required. Fields with insert defaults and optional fields may also be omitted. The ID type carries through filters, insert results, and equality joins. Use `InferCollectionInput` to name the input type. Narrow untrusted request data before passing it to a typed operation.
 
+Both insert methods accept `maxTimeMS` with the optional session. The value is a nonnegative integer, including `0`.
+
 ```ts
 import { collection, mongoshape, string } from "mongoshape"
 
@@ -94,7 +96,7 @@ await db.shopOrders.updateOne({ id: orderId }, { $addToSet: { tags: "priority" }
 
 Both array operators accept nullable elements when declared. Array element paths are unsupported. Partial updates preserve unnamed fields, skip insert defaults, and cannot change root IDs. A malformed field outside the update can still fail validation on a later read.
 
-`updateOne` rejects an empty filter. **An empty filter on `updateMany` can change every document.** A multi-document update can leave some changes applied when the driver reports an error. Inspect any attached partial result before deciding whether to retry. Even `$addToSet` only prevents adding another equal value.
+`updateOne` and `updateMany` accept `maxTimeMS`, `hint` and `collation` with the optional session. Hints can use a literal index name or a key document in application names; MongoShape maps key paths to stored names. Invalid and unsupported options fail before the driver call. An empty filter on `updateMany` can change every document. A multi-document update can leave some changes applied when the driver reports an error. Inspect any attached partial result before deciding whether to retry. Even `$addToSet` only prevents adding another equal value.
 
 ## Update a nested field
 
@@ -118,7 +120,7 @@ const removedCustomerOrders = await db.shopOrders.deleteMany({ customerId: "c1",
 const removedOne = await db.shopOrders.deleteOne({ id: orderId })
 ```
 
-A condition can disappear from a filter at runtime, leaving `{}`. Callers targeting one customer must check that the customer condition is present before `deleteMany`. Otherwise, it can delete every document. An empty `deleteOne` filter fails before the driver call. Delete options support only `session`.
+A condition can disappear from a filter at runtime, leaving `{}`. Callers targeting one customer must check that the customer condition is present before `deleteMany`. Otherwise, it can delete every document. An empty `deleteOne` filter fails before the driver call. Delete operations accept `session`, `maxTimeMS`, `hint` and `collation`.
 
 ## Share a transaction with the driver
 

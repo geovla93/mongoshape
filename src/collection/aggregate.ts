@@ -1,4 +1,4 @@
-import type { ClientSession, Collection as DriverCollection, Document } from "mongodb"
+import type { Collection as DriverCollection, Document } from "mongodb"
 import {
   Field,
   type DocumentOf,
@@ -26,6 +26,7 @@ import { resolveFieldPath } from "./field-path.js"
 import { mapFilter, type ExactFilter, type FieldFilterValue, type Filter } from "./filter.js"
 import { mapProjection } from "./projection.js"
 import { mapSort, type SortWidthValid } from "./read-options.js"
+import { validateDriverOptions, type DriverOperationOptions } from "./driver-options.js"
 import { validatedCursorRows } from "./cursor.js"
 import {
   actualKind,
@@ -33,7 +34,6 @@ import {
   plainRecord,
   ownDataSnapshot,
   readOptionValues,
-  validateSessionOptions,
 } from "./validation.js"
 
 declare const invalidSortArgument: unique symbol
@@ -702,6 +702,10 @@ export interface AggregateQuery<
   lookup<const A>(
     specification: LookupStageArgument<S, Registry, A>,
   ): AggregateQuery<LookupShape<S, Registry, A>, Registry>
+}
+export type AggregateOptions<S extends FieldShape> = DriverOperationOptions<S> & {
+  readonly batchSize?: number
+  readonly allowDiskUse?: boolean
 }
 type FieldConditionValid<F, V> = F extends FieldDefinition
   ? [V] extends [FieldFilterValue<F>]
@@ -1691,14 +1695,22 @@ function createFacetBranch<S extends FieldShape>(
 export function createAggregate<S extends FieldShape, Registry extends Record<string, FieldShape>>(
   initial: S,
   native: DriverAggregate,
-  options?: { readonly session?: ClientSession },
+  options?: AggregateOptions<S>,
   registry: Readonly<{
     [K in keyof Registry]: { readonly name: string; readonly fields: Registry[K] }
   }> = {} as Readonly<{
     [K in keyof Registry]: { readonly name: string; readonly fields: Registry[K] }
   }>,
 ): AggregateQuery<S, Registry> {
-  const session = validateSessionOptions(options, "aggregate")
+  const driverOptions = validateDriverOptions(initial, options, "aggregate", [
+    "session",
+    "maxTimeMS",
+    "hint",
+    "collation",
+    "batchSize",
+    "allowDiskUse",
+  ])
+  const { batchSize, ...commandOptions } = driverOptions
   const origin = {}
   const executable = (
     builder: AggregateStageBuilder<FieldShape>,
@@ -1706,7 +1718,8 @@ export function createAggregate<S extends FieldShape, Registry extends Record<st
     const state = builderStates.get(builder)!
     const consume = async function* (): AsyncIterableIterator<DocumentOf<FieldShape>> {
       const cursor = native.aggregate(state.stages as Document[], {
-        ...(session ? { session } : {}),
+        ...commandOptions,
+        ...(batchSize === undefined ? {} : { cursor: { batchSize: batchSize as number } }),
         ...bsonReadOptions,
       })
       yield* validatedCursorRows(cursor, (raw) =>

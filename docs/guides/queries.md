@@ -114,7 +114,7 @@ With a declared optional or nullable address, selecting the whole address keeps 
 
 ## Sort and page a read
 
-Both `find` and `findOne` accept a sort with 1 to 32 declared scalar field paths. Sort keys use application names and keep the caller's order. Sort fields do not become part of the projected result. A direction of `1` sorts ascending and `-1` sorts descending. Only `find` accepts `skip` and `limit`. Skip is a nonnegative integer, and limit is a positive integer.
+Both `find` and `findOne` accept a sort with 1 to 32 declared scalar field paths. Sort keys use application names and keep the caller's order. Sort fields do not become part of the projected result. A direction of `1` sorts ascending and `-1` sorts descending. Only `find` accepts `skip`, `limit` and `batchSize`. Skip and batch size are nonnegative integers; limit is positive. Both reads accept `maxTimeMS`, `hint`, `collation` and `allowDiskUse`. A hint can be a literal index name or a key document using declared application field names; key documents are mapped to stored names. `allowDiskUse` applies to blocking find sorts. Invalid and unsupported combinations fail before the driver call.
 
 ```ts
 const customerPage = await db.shopOrders
@@ -137,6 +137,8 @@ MongoShape maps each sort path to its stored field name and adds no implicit tie
 ## Count matches and list distinct values
 
 Counts and distinct scalar values use their own filter across the full selection. They do not inherit `find` paging options. Paths and filters use application names, and MongoShape maps them before calling the driver.
+
+Both operations accept `maxTimeMS`, `hint` and `collation`. Count also accepts `allowDiskUse`; distinct does not. Key document hints use application field names and are mapped to stored names. Literal index names pass through unchanged.
 
 ```ts
 const paidCount = await db.shopOrders.countDocuments({ status: "paid" })

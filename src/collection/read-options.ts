@@ -4,15 +4,8 @@ import type { KeysOfUnion, ValuesAtKey } from "./constraints.js"
 import { fieldEntries, resolveFieldPath, type ScalarFieldPath } from "./field-path.js"
 import { mapFilter, type Filter } from "./filter.js"
 import { mapProjection, type Projection, type ProjectionOptionConstraint } from "./projection.js"
-import {
-  actualKind,
-  inputError,
-  plainRecord,
-  ownKeys,
-  readOptionValues,
-  validateSessionOptions,
-  type SessionOptions,
-} from "./validation.js"
+import { validateDriverOptions, type Hint } from "./driver-options.js"
+import { actualKind, inputError, plainRecord, ownKeys } from "./validation.js"
 
 type OperationOptions<S extends FieldShape, P extends Projection<S> = Projection<S>> = {
   readonly session?: ClientSession
@@ -44,6 +37,10 @@ export type SortWidthValid<A> = AtMostThirtyTwoSortKeys<SortKeys<A>>
 
 export type FindOneOptions<S extends FieldShape, P extends Projection<S> = Projection<S>> = {
   readonly session?: ClientSession
+  readonly maxTimeMS?: number
+  readonly hint?: Hint<S>
+  readonly collation?: import("mongodb").CollationOptions
+  readonly allowDiskUse?: boolean
   readonly sort?: Sort<S>
 } & (
   | { readonly projection?: never; readonly includeUndeclared?: boolean }
@@ -56,6 +53,8 @@ export type FindOptions<
 > = FindOneOptions<S, P> & {
   readonly skip?: number
   readonly limit?: number
+  readonly batchSize?: number
+  readonly allowDiskUse?: boolean
 }
 type SortOptionConstraint<Option, S extends FieldShape> = false extends (
   Option extends unknown ? SortValueValid<ValuesAtKey<Option, "sort">, S> : never
@@ -136,24 +135,34 @@ export function validateReadOptions(
     sort?: Map<string, 1 | -1>
     skip?: number
     limit?: number
+    maxTimeMS?: number
+    hint?: string | Record<string, 1 | -1>
+    collation?: import("mongodb").CollationOptions
+    batchSize?: number
+    allowDiskUse?: boolean
   }
   selectedFields: FieldShape
   includeUndeclared: boolean
 } {
-  const values = readOptionValues(options, operation, [
+  const driver = validateDriverOptions(fields, options, operation, [
     "session",
     "projection",
     "includeUndeclared",
     "sort",
-    ...(operation === "find" ? ["skip", "limit"] : []),
+    "maxTimeMS",
+    "hint",
+    "collation",
+    "allowDiskUse",
+    ...(operation === "find" ? ["batchSize", "skip", "limit"] : []),
   ])
+  const values = options === undefined ? undefined : driver
   if (values === undefined)
     return {
       driverOptions: {},
       selectedFields: fields,
       includeUndeclared: inheritedIncludeUndeclared,
     }
-  const session = values.session as ClientSession | undefined
+  const session = driver.session as ClientSession | undefined
   const includeUndeclared = Object.hasOwn(values, "includeUndeclared")
     ? values.includeUndeclared
     : Object.hasOwn(values, "projection")
@@ -194,6 +203,17 @@ export function validateReadOptions(
       ...(sort ? { sort } : {}),
       ...(skip === undefined ? {} : { skip }),
       ...(limit === undefined ? {} : { limit }),
+      ...(driver.maxTimeMS === undefined ? {} : { maxTimeMS: driver.maxTimeMS as number }),
+      ...(driver.hint === undefined
+        ? {}
+        : { hint: driver.hint as string | Record<string, 1 | -1> }),
+      ...(driver.collation === undefined
+        ? {}
+        : { collation: driver.collation as import("mongodb").CollationOptions }),
+      ...(driver.batchSize === undefined ? {} : { batchSize: driver.batchSize as number }),
+      ...(driver.allowDiskUse === undefined
+        ? {}
+        : { allowDiskUse: driver.allowDiskUse as boolean }),
     },
     selectedFields: projection?.selectedFields ?? fields,
     includeUndeclared,
@@ -297,12 +317,23 @@ export function mapSort(
 export function prepareFilteredRead(
   fields: FieldShape,
   filter: Filter<FieldShape>,
-  options: SessionOptions | undefined,
+  options: import("./driver-options.js").DriverOperationOptions<FieldShape> | undefined,
   operation: "countDocuments" | "distinct",
-): { session: ClientSession | undefined; mappedFilter: Record<string, unknown> } {
+): {
+  session: ClientSession | undefined
+  mappedFilter: Record<string, unknown>
+  driverOptions: Record<string, unknown>
+} {
   if (!plainRecord(filter))
     inputError("filter", "invalidFilter", "plain object", actualKind(filter), undefined, operation)
-  const session = validateSessionOptions(options, operation)
+  const driverOptions = validateDriverOptions(fields, options, operation, [
+    "session",
+    "maxTimeMS",
+    "hint",
+    "collation",
+    ...(operation === "countDocuments" ? ["allowDiskUse"] : []),
+  ])
+  const session = driverOptions.session as ClientSession | undefined
   const mappedFilter = mapFilter(fields, filter, operation, false)
-  return { session, mappedFilter }
+  return { session, mappedFilter, driverOptions }
 }

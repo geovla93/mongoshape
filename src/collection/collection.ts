@@ -35,11 +35,14 @@ import {
   inputError,
   plainRecord,
   arrayItems,
-  validateSessionOptions,
-  type SessionOptions,
 } from "./validation.js"
 import { assertAcknowledgedConcern, assertAcknowledgedResult } from "./write-concern.js"
-import { createAggregate, type AggregateQuery } from "./aggregate.js"
+import { createAggregate, type AggregateOptions, type AggregateQuery } from "./aggregate.js"
+import {
+  validateDriverOptions,
+  type DriverOperationOptions,
+  type InsertOptions,
+} from "./driver-options.js"
 
 type DistinctValues<S extends FieldShape, Path extends string> = Path extends unknown
   ? ScalarValue<FieldAtPath<S, Path>>[]
@@ -54,24 +57,24 @@ export type Collection<
   Registry extends Record<string, FieldShape> = Record<string, FieldShape>,
   IncludeUndeclared extends boolean = false,
 > = {
-  aggregate<const Args extends [] | [SessionOptions] = []>(
-    ...options: Args & NoInfer<ExactOptions<Args, SessionOptions>>
+  aggregate<const Args extends [] | [AggregateOptions<S>] = []>(
+    ...options: Args & NoInfer<ExactOptions<Args, AggregateOptions<S>, S>>
   ): AggregateQuery<S, Registry>
-  insertOne<const I extends InsertDocument<S>, const Args extends [] | [SessionOptions] = []>(
+  insertOne<const I extends InsertDocument<S>, const Args extends [] | [InsertOptions] = []>(
     input: InsertDocument<S> & I & NoInfer<Exact<I, InsertDocument<S>>>,
-    ...options: Args & NoInfer<ExactOptions<Args, SessionOptions>>
+    ...options: Args & NoInfer<ExactOptions<Args, InsertOptions>>
   ): Promise<RootIdValue<S>>
   insertMany<
     const I extends readonly InsertDocument<S>[],
-    const Args extends [] | [SessionOptions] = [],
+    const Args extends [] | [InsertOptions] = [],
   >(
     inputs: readonly InsertDocument<S>[] & I & ValidInsertBatch<I, S>,
-    ...options: Args & NoInfer<ExactOptions<Args, SessionOptions>>
+    ...options: Args & NoInfer<ExactOptions<Args, InsertOptions>>
   ): Promise<RootIdValue<S>[]>
   updateOne<
     const F extends Filter<S>,
     const U extends UpdateContext<S>,
-    const Args extends [] | [SessionOptions] = [],
+    const Args extends [] | [DriverOperationOptions<S>] = [],
   >(
     filter: F & AtLeastOne<Filter<S>> & NoInfer<ExactFilter<F, Filter<S>>>,
     update: UpdateGuardsValid<S, F, U> &
@@ -80,12 +83,12 @@ export type Collection<
       NoInfer<Exact<U, UpdateArgument<S>>> &
       UpdateArgument<S> &
       UpdatePathsValid<U>,
-    ...options: Args & NoInfer<ExactOptions<Args, SessionOptions>>
+    ...options: Args & NoInfer<ExactOptions<Args, DriverOperationOptions<S>, S>>
   ): Promise<UpdateResult>
   updateMany<
     const F extends Filter<S>,
     const U extends UpdateContext<S>,
-    const Args extends [] | [SessionOptions] = [],
+    const Args extends [] | [DriverOperationOptions<S>] = [],
   >(
     filter: F & NoInfer<ExactFilter<F, Filter<S>>>,
     update: UpdateGuardsValid<S, F, U> &
@@ -94,15 +97,15 @@ export type Collection<
       NoInfer<Exact<U, UpdateArgument<S>>> &
       UpdateArgument<S> &
       UpdatePathsValid<U>,
-    ...options: Args & NoInfer<ExactOptions<Args, SessionOptions>>
+    ...options: Args & NoInfer<ExactOptions<Args, DriverOperationOptions<S>, S>>
   ): Promise<UpdateResult>
-  deleteOne<const F extends Filter<S>, const Args extends [] | [SessionOptions] = []>(
+  deleteOne<const F extends Filter<S>, const Args extends [] | [DriverOperationOptions<S>] = []>(
     filter: F & AtLeastOne<Filter<S>> & NoInfer<ExactFilter<F, Filter<S>>>,
-    ...options: Args & NoInfer<ExactOptions<Args, SessionOptions>>
+    ...options: Args & NoInfer<ExactOptions<Args, DriverOperationOptions<S>, S>>
   ): Promise<number>
-  deleteMany<const F extends Filter<S>, const Args extends [] | [SessionOptions] = []>(
+  deleteMany<const F extends Filter<S>, const Args extends [] | [DriverOperationOptions<S>] = []>(
     filter: F & NoInfer<ExactFilter<F, Filter<S>>>,
-    ...options: Args & NoInfer<ExactOptions<Args, SessionOptions>>
+    ...options: Args & NoInfer<ExactOptions<Args, DriverOperationOptions<S>, S>>
   ): Promise<number>
   findOne<const F extends Filter<S>, const Args extends [] | [FindOneOptions<S>] = []>(
     filter: F & NoInfer<ExactFilter<F, Filter<S>>>,
@@ -113,18 +116,24 @@ export type Collection<
     filter: F & NoInfer<ExactFilter<F, Filter<S>>>,
     ...options: Args & NoInfer<ExactOptions<Args, FindOptions<S>, S>>
   ): FindQuery<S, QueryDocument<S, Args, IncludeUndeclared>>
-  countDocuments<const F, const Args extends [] | [SessionOptions] = []>(
+  countDocuments<
+    const F,
+    const Args extends [] | [DriverOperationOptions<S> & { readonly allowDiskUse?: boolean }] = [],
+  >(
     filter: F & Filter<S> & NoInfer<ExactFilter<F, Filter<S>>>,
-    ...options: Args & NoInfer<ExactOptions<Args, SessionOptions>>
+    ...options: Args &
+      NoInfer<
+        ExactOptions<Args, DriverOperationOptions<S> & { readonly allowDiskUse?: boolean }, S>
+      >
   ): Promise<number>
   distinct<
     const Path extends ScalarFieldPath<S>,
     const F,
-    const Args extends [] | [SessionOptions] = [],
+    const Args extends [] | [DriverOperationOptions<S>] = [],
   >(
     path: Path,
     filter: F & Filter<S> & NoInfer<ExactFilter<F, Filter<S>>>,
-    ...options: Args & NoInfer<ExactOptions<Args, SessionOptions>>
+    ...options: Args & NoInfer<ExactOptions<Args, DriverOperationOptions<S>, S>>
   ): Promise<DistinctValues<S, Path>>
 }
 
@@ -170,14 +179,14 @@ export function createCollection<S extends FieldShape, Registry extends Record<s
   inheritedIncludeUndeclared = false,
 ): Collection<S, Registry, boolean> {
   return {
-    aggregate(options?: SessionOptions): AggregateQuery<S, Registry> {
+    aggregate(options?: AggregateOptions<S>): AggregateQuery<S, Registry> {
       assertArgumentCount(arguments, 1, "options", "aggregate")
       return createAggregate<S, Registry>(fields, native, options, registry) as AggregateQuery<
         S,
         Registry
       >
     },
-    async insertOne(input: InsertDocument<S>, options?: SessionOptions): Promise<RootIdValue<S>> {
+    async insertOne(input: InsertDocument<S>, options?: InsertOptions): Promise<RootIdValue<S>> {
       assertArgumentCount(arguments, 2, "input and options", "insertOne")
       if (!plainRecord(input))
         return inputError(
@@ -188,18 +197,23 @@ export function createCollection<S extends FieldShape, Registry extends Record<s
           undefined,
           "insertOne",
         )
-      const session = validateSessionOptions(options, "insertOne")
+      const driverOptions = validateDriverOptions(fields, options, "insertOne", [
+        "session",
+        "maxTimeMS",
+      ])
+      const session = driverOptions.session as import("mongodb").ClientSession | undefined
       assertAcknowledgedConcern(native.writeConcern, session, "insertOne")
       const { document, rootId } = prepareInsert(fields, input)
-      const result = session
-        ? await native.insertOne(document, { session })
-        : await native.insertOne(document)
+      const result =
+        Object.keys(driverOptions).length === 0
+          ? await native.insertOne(document)
+          : await native.insertOne(document, driverOptions)
       assertAcknowledgedResult(result, "insertOne")
       return rootId as RootIdValue<S>
     },
     async insertMany(
       inputs: readonly InsertDocument<S>[],
-      options?: SessionOptions,
+      options?: InsertOptions,
     ): Promise<RootIdValue<S>[]> {
       assertArgumentCount(arguments, 2, "inputs and options", "insertMany")
       if (!Array.isArray(inputs))
@@ -213,19 +227,21 @@ export function createCollection<S extends FieldShape, Registry extends Record<s
         )
       if (inputs.length === 0)
         inputError("inputs", "emptyBatch", "nonempty array", "empty array", undefined, "insertMany")
-      const session = validateSessionOptions(options, "insertMany")
+      const driverOptions = validateDriverOptions(fields, options, "insertMany", [
+        "session",
+        "maxTimeMS",
+      ])
+      const session = driverOptions.session as import("mongodb").ClientSession | undefined
       assertAcknowledgedConcern(native.writeConcern, session, "insertMany")
       const documents = prepareInsertBatch(fields, inputs)
-      const result = session
-        ? await native.insertMany(documents, { session, ordered: true })
-        : await native.insertMany(documents, { ordered: true })
+      const result = await native.insertMany(documents, { ...driverOptions, ordered: true })
       assertAcknowledgedResult(result, "insertMany")
       return documents.map((_, index) => result.insertedIds[index]!) as RootIdValue<S>[]
     },
     async updateOne(
       filter: Filter<S>,
       update: UpdateArgument<S>,
-      options?: SessionOptions,
+      options?: DriverOperationOptions<S>,
     ): Promise<UpdateResult> {
       assertArgumentCount(arguments, 3, "filter, update and options", "updateOne")
       return executeUpdate(fields, native, filter, update, options, "updateOne")
@@ -233,16 +249,16 @@ export function createCollection<S extends FieldShape, Registry extends Record<s
     async updateMany(
       filter: Filter<S>,
       update: UpdateArgument<S>,
-      options?: SessionOptions,
+      options?: DriverOperationOptions<S>,
     ): Promise<UpdateResult> {
       assertArgumentCount(arguments, 3, "filter, update and options", "updateMany")
       return executeUpdate(fields, native, filter, update, options, "updateMany")
     },
-    async deleteOne(filter: Filter<S>, options?: SessionOptions): Promise<number> {
+    async deleteOne(filter: Filter<S>, options?: DriverOperationOptions<S>): Promise<number> {
       assertArgumentCount(arguments, 2, "filter and options", "deleteOne")
       return executeDelete(fields, native, filter, options, "deleteOne")
     },
-    async deleteMany(filter: Filter<S>, options?: SessionOptions): Promise<number> {
+    async deleteMany(filter: Filter<S>, options?: DriverOperationOptions<S>): Promise<number> {
       assertArgumentCount(arguments, 2, "filter and options", "deleteMany")
       return executeDelete(fields, native, filter, options, "deleteMany")
     },
@@ -270,16 +286,16 @@ export function createCollection<S extends FieldShape, Registry extends Record<s
         includeUndeclared,
       ) as DocumentOf<S>
     },
-    async countDocuments(filter: Filter<S>, options?: SessionOptions): Promise<number> {
+    async countDocuments(filter: Filter<S>, options?: DriverOperationOptions<S>): Promise<number> {
       assertArgumentCount(arguments, 2, "filter and options", "countDocuments")
-      const { session, mappedFilter } = prepareFilteredRead(
+      const { mappedFilter, driverOptions } = prepareFilteredRead(
         fields,
         filter,
         options,
         "countDocuments",
       )
       const result = await native.countDocuments(mappedFilter, {
-        ...(session ? { session } : {}),
+        ...driverOptions,
         ...bsonReadOptions,
       })
       if (typeof result !== "number") {
@@ -294,7 +310,11 @@ export function createCollection<S extends FieldShape, Registry extends Record<s
       }
       return result
     },
-    async distinct(path: string, filter: Filter<S>, options?: SessionOptions): Promise<unknown[]> {
+    async distinct(
+      path: string,
+      filter: Filter<S>,
+      options?: DriverOperationOptions<S>,
+    ): Promise<unknown[]> {
       assertArgumentCount(arguments, 3, "path, filter and options", "distinct")
       if (typeof path !== "string")
         inputError(
@@ -322,9 +342,14 @@ export function createCollection<S extends FieldShape, Registry extends Record<s
           resolved.storedPath === path ? undefined : resolved.storedPath,
           "distinct",
         )
-      const { session, mappedFilter } = prepareFilteredRead(fields, filter, options, "distinct")
+      const { mappedFilter, driverOptions } = prepareFilteredRead(
+        fields,
+        filter,
+        options,
+        "distinct",
+      )
       const values = await native.distinct(resolved.storedPath, mappedFilter, {
-        ...(session ? { session } : {}),
+        ...driverOptions,
         ...bsonReadOptions,
       })
       if (!Array.isArray(values))

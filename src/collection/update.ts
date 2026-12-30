@@ -17,10 +17,9 @@ import {
   plainRecord,
   arrayItems,
   ownDataSnapshot,
-  validateSessionOptions,
-  type SessionOptions,
 } from "./validation.js"
 import { assertAcknowledgedConcern, assertAcknowledgedResult } from "./write-concern.js"
+import { validateDriverOptions, type DriverOperationOptions } from "./driver-options.js"
 
 type UpdateSetPathName<
   S extends FieldShape,
@@ -357,24 +356,30 @@ export async function executeUpdate(
   native: Pick<DriverCollection, "updateOne" | "updateMany" | "writeConcern">,
   filter: Filter<FieldShape>,
   update: unknown,
-  options: SessionOptions | undefined,
+  options: DriverOperationOptions<FieldShape> | undefined,
   operation: "updateOne" | "updateMany",
 ): Promise<UpdateResult> {
   if (!plainRecord(filter))
     inputError("filter", "invalidFilter", "plain object", actualKind(filter), undefined, operation)
-  const session = validateSessionOptions(options, operation)
+  const driverOptions = validateDriverOptions(fields, options, operation, [
+    "session",
+    "maxTimeMS",
+    "hint",
+    "collation",
+  ])
+  const session = driverOptions.session as import("mongodb").ClientSession | undefined
   assertAcknowledgedConcern(native.writeConcern, session, operation)
   const mappedFilter = mapFilter(fields, filter, operation, false)
   const mappedUpdate = mapUpdate(fields, update as Record<string, unknown>, operation, mappedFilter)
   if (operation === "updateOne" && !hasFilterCondition(mappedFilter, operation))
     inputError("filter", "emptyFilter", "non-empty filter", "empty object", undefined, operation)
   const result =
-    operation === "updateOne"
-      ? session
-        ? await native.updateOne(mappedFilter, mappedUpdate, { session })
-        : await native.updateOne(mappedFilter, mappedUpdate)
-      : session
-        ? await native.updateMany(mappedFilter, mappedUpdate, { session })
+    Object.keys(driverOptions).length === 0
+      ? operation === "updateOne"
+        ? await native.updateOne(mappedFilter, mappedUpdate)
         : await native.updateMany(mappedFilter, mappedUpdate)
+      : operation === "updateOne"
+        ? await native.updateOne(mappedFilter, mappedUpdate, driverOptions)
+        : await native.updateMany(mappedFilter, mappedUpdate, driverOptions)
   return assertUpdateResult(result, operation)
 }
