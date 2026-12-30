@@ -170,6 +170,51 @@ it("completes string filter operators and diagnoses a pattern on an ObjectId fie
   }
 }, 120_000)
 
+it("completes upsert update operators and types custom root IDs", async () => {
+  const consumerRequire = createRequire(join(shopApp.consumerDirectory, "package.json"))
+  const ts: typeof tsApi = consumerRequire("typescript")
+  const fileName = join(shopApp.consumerDirectory, "upsert-editor-probe.ts")
+  const source = [
+    'import { collection, number, objectId, string, mongoshape } from "mongoshape"',
+    'import type { Db } from "mongodb"',
+    'import { ObjectId } from "mongodb"',
+    'const definition = collection("orders", { id: objectId("_id"), customerId: string(), amount: number() })',
+    "declare const native: Db",
+    "const bound = mongoshape(native, { schema: { orders: definition } }).orders",
+    'bound.updateOne({ customerId: "c1" }, {  }, {  })',
+    'bound.updateOne({ customerId: "c1" }, { $setOnInsert: { id: new ObjectId(), amount: 1 } }, { upsert: true })',
+    'bound.updateOne({ customerId: "c1" }, { $setOnInsert: { id: "wrong", amount: 1 } }, { upsert: true })',
+  ].join("\n")
+  const options = ts.getParsedCommandLineOfConfigFile(
+    join(shopApp.consumerDirectory, "tsconfig.json"),
+    {},
+    {
+      ...ts.sys,
+      onUnRecoverableConfigFileDiagnostic: (diagnostic) => {
+        throw new Error(ts.flattenDiagnosticMessageText(diagnostic.messageText, "\n"))
+      },
+    },
+  )!.options
+  const probe = createCompletionProbe(
+    ts,
+    { [fileName]: source },
+    options,
+    shopApp.consumerDirectory,
+  )
+  const operatorPosition = source.indexOf("{  }") + 2
+  expect(probe.entriesAt(fileName, operatorPosition)).toContain("$setOnInsert")
+  const optionPosition = source.indexOf("{  })") + 2
+  expect(probe.entriesAt(fileName, optionPosition)).toContain("upsert")
+  const diagnosticSource = source.replace('bound.updateOne({ customerId: "c1" }, {  }, {  })\n', "")
+  probe.setSource(diagnosticSource)
+  await writeFile(fileName, diagnosticSource)
+  const diagnostics = ts.getPreEmitDiagnostics(ts.createProgram([fileName], options))
+  expect(diagnostics).toHaveLength(1)
+  const invalidCallStart = diagnosticSource.lastIndexOf("bound.updateOne")
+  expect(diagnostics[0]!.start).toBeGreaterThanOrEqual(invalidCallStart)
+  expect(diagnostics[0]!.start).toBeLessThan(diagnosticSource.length)
+})
+
 it("completes scalar update operators and diagnoses invalid update operands", () => {
   const consumerRequire = createRequire(join(shopApp.consumerDirectory, "package.json"))
   const ts: typeof tsApi = consumerRequire("typescript")

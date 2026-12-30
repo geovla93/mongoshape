@@ -22,6 +22,21 @@ const updateResultExact: Equal<
   { matchedCount: number; modifiedCount: number }
 > = true
 void updateResultExact
+const paymentUpsert = paymentOrdersBound.updateOne(
+  { customerId: "c1" },
+  { $set: { status: "paid" } },
+  { upsert: true },
+)
+const paymentUpsertId: ObjectId | null = (await paymentUpsert).upsertedId
+void paymentUpsertId
+const paymentUpsertCount: number = (await paymentUpsert).upsertedCount
+void paymentUpsertCount
+void paymentOrdersBound.updateOne(
+  { customerId: "c1" },
+  // @ts-expect-error A custom root ID in $setOnInsert must match the declared identifier type.
+  { $setOnInsert: { id: "wrong", status: "open" } },
+  { upsert: true },
+)
 void paymentOrdersBound.updateOne({ customerId: "c1" }, { $set: { status: "paid" } })
 void paymentOrdersBound.updateMany({}, { $set: { status: "paid" } })
 const deleteOneCount: Equal<Awaited<ReturnType<typeof paymentOrdersBound.deleteOne>>, number> = true

@@ -33,6 +33,128 @@ it("rejects an acknowledged update with a missing modified count", async () => {
   })
 })
 
+it("validates an update upsert before forwarding it and returns its typed ID", async () => {
+  const updateOne = vi.fn().mockResolvedValue({
+    acknowledged: true,
+    matchedCount: 0,
+    modifiedCount: 0,
+    upsertedCount: 1,
+    upsertedId: new ObjectId("507f1f77bcf86cd799439011"),
+  })
+  const bound = mongoshape(driverDb({ updateOne }), { schema: { orders } }).orders
+  await expect(
+    bound.updateOne(
+      { customerId: "c1" },
+      { $set: { amount: 25 }, $setOnInsert: { id: new ObjectId() } },
+      { upsert: true },
+    ),
+  ).resolves.toStrictEqual({
+    matchedCount: 0,
+    modifiedCount: 0,
+    upsertedCount: 1,
+    upsertedId: new ObjectId("507f1f77bcf86cd799439011"),
+  })
+  expect(updateOne).toHaveBeenCalledWith(
+    { customer_id: "c1" },
+    { $set: { total_amount: 25 }, $setOnInsert: { _id: expect.any(ObjectId) } },
+    { upsert: true },
+  )
+})
+
+it("rejects an incomplete possible insert before driver work", async () => {
+  const updateOne = vi.fn().mockResolvedValue({
+    acknowledged: true,
+    matchedCount: 0,
+    modifiedCount: 0,
+    upsertedCount: 0,
+    upsertedId: null,
+  })
+  const bound = mongoshape(driverDb({ updateOne }), { schema: { orders } }).orders
+  await expect(
+    bound.updateOne({ amount: { $gt: 10 } }, { $set: { customerId: "c1" } }, { upsert: true }),
+  ).rejects.toMatchObject({ operation: "updateOne", phase: "input", reason: "missingField" })
+  expect(updateOne).not.toHaveBeenCalled()
+})
+
+it("rejects set-on-insert without upsert and conflicting custom IDs locally", async () => {
+  const updateOne = vi.fn().mockResolvedValue({
+    acknowledged: true,
+    matchedCount: 0,
+    modifiedCount: 0,
+    upsertedCount: 0,
+    upsertedId: null,
+  })
+  const bound = mongoshape(driverDb({ updateOne }), { schema: { orders } }).orders
+  await expect(
+    bound.updateOne({ customerId: "c1" }, { $setOnInsert: { amount: 25 } }, {}),
+  ).rejects.toMatchObject({ reason: "upsertRequired" })
+  const filterId = new ObjectId()
+  await expect(
+    bound.updateOne(
+      { id: filterId, customerId: "c1" },
+      { $setOnInsert: { id: new ObjectId(), amount: 25 } },
+      { upsert: true },
+    ),
+  ).rejects.toMatchObject({ reason: "incompatibleUpsertId" })
+  expect(updateOne).not.toHaveBeenCalled()
+})
+
+it("does not infer required values from disjunctions and requires custom upsert IDs", async () => {
+  const updateOne = vi.fn()
+  const bound = mongoshape(driverDb({ updateOne }), { schema: { orders } }).orders
+  await expect(
+    bound.updateOne(
+      { $or: [{ customerId: "c1" }, { customerId: "c2" }] },
+      { $set: { amount: 25 } },
+      { upsert: true },
+    ),
+  ).rejects.toMatchObject({ reason: "missingField" })
+
+  const stringIdOrders = collection("string-id-orders", {
+    id: string("_id"),
+    label: string(),
+  })
+  const stringIdBound = mongoshape(driverDb({ updateOne }), {
+    schema: { orders: stringIdOrders },
+  }).orders
+  await expect(
+    stringIdBound.updateOne({ label: "new" }, { $set: { label: "new" } }, { upsert: true }),
+  ).rejects.toMatchObject({ reason: "missingField", path: "id" })
+  expect(updateOne).not.toHaveBeenCalled()
+})
+
+it("prepares untouched insert defaults in $setOnInsert and checks factories early", async () => {
+  const updateOne = vi.fn().mockResolvedValue({
+    acknowledged: true,
+    matchedCount: 1,
+    modifiedCount: 1,
+    upsertedCount: 0,
+    upsertedId: null,
+  })
+  const factory = vi.fn(() => "open")
+  const definition = collection("orders", {
+    id: objectId("_id"),
+    customerId: string("customer_id"),
+    status: string().default(factory),
+    amount: number(),
+  })
+  const bound = mongoshape(driverDb({ updateOne }), { schema: { orders: definition } }).orders
+  await expect(
+    bound.updateOne({ customerId: "c1" }, { $set: { amount: 25 } }, { upsert: true }),
+  ).resolves.toStrictEqual({
+    matchedCount: 1,
+    modifiedCount: 1,
+    upsertedCount: 0,
+    upsertedId: null,
+  })
+  expect(factory).toHaveBeenCalledExactlyOnceWith()
+  expect(updateOne).toHaveBeenCalledWith(
+    { customer_id: "c1" },
+    { $set: { amount: 25 }, $setOnInsert: { status: "open", _id: expect.any(ObjectId) } },
+    { upsert: true },
+  )
+})
+
 it("maps each pushed embedded value without applying insert defaults", async () => {
   const updateOne = vi
     .fn()

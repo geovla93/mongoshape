@@ -1,4 +1,4 @@
-import type { Collection as DriverCollection } from "mongodb"
+import { ObjectId, type Collection as DriverCollection } from "mongodb"
 import {
   matchesField,
   type DocumentOf,
@@ -27,6 +27,7 @@ import {
 } from "./validation.js"
 import { assertAcknowledgedConcern, assertAcknowledgedResult } from "./write-concern.js"
 import { validateDriverOptions, type DriverOperationOptions } from "./driver-options.js"
+import { prepareUpdateUpsert } from "./insert.js"
 
 type UpdateSetPathName<
   S extends FieldShape,
@@ -196,6 +197,7 @@ type UpdatePullValue<F> = F extends { readonly element?: infer E }
   : never
 const UPDATE_OPERATORS = [
   "$set",
+  "$setOnInsert",
   "$unset",
   "$inc",
   "$mul",
@@ -210,6 +212,11 @@ const UPDATE_OPERATORS = [
 export type UpdateContext<S extends FieldShape> = {
   readonly $set?: NonEmpty<{
     readonly [P in UpdateSetPath<S>]: UpdateValue<PositionalFieldAtPath<S, P>>
+  }>
+  readonly $setOnInsert?: NonEmpty<{
+    readonly [P in UpdateSetPath<S> | Extract<RootKey<S>, string>]: UpdateValue<
+      PositionalFieldAtPath<S, P>
+    >
   }>
   readonly $unset?: NonEmpty<{ readonly [P in UpdateDescendantPaths<S>]: 1 }>
   readonly $inc?: NonEmpty<{
@@ -296,10 +303,14 @@ export type UpdateOptions<
   S extends FieldShape,
   U = UpdateContext<S>,
 > = DriverOperationOptions<S> & {
+  readonly upsert?: boolean
   readonly arrayFilters?: readonly PositionalArrayFilter<S, U>[]
 }
 
-export type UpdateResult = { matchedCount: number; modifiedCount: number }
+export type UpdateResult<Id = unknown, Upsert extends boolean = false> = {
+  matchedCount: number
+  modifiedCount: number
+} & (Upsert extends true ? { upsertedCount: number; upsertedId: Id | null } : {})
 
 function mapUpdate(
   fields: FieldShape,
@@ -310,7 +321,7 @@ function mapUpdate(
   firstPositionPathMap: Map<string, string>,
   arrayFilterBindings: ReadonlySet<string>,
   arrayFilterGuards: ReadonlyMap<string, ReadonlySet<string>>,
-): Record<string, unknown> {
+): Record<string, Record<string, unknown>> {
   const resolvePath = createUpdatePathResolver(
     fields,
     mappedFilter,
@@ -650,8 +661,15 @@ function prepareUpdateFieldValue(
 }
 
 function assertUpdateResult(
-  result: { acknowledged: boolean; matchedCount: number; modifiedCount: number },
+  result: {
+    acknowledged: boolean
+    matchedCount: number
+    modifiedCount: number
+    upsertedCount?: number
+    upsertedId?: unknown
+  },
   operation: "updateOne" | "updateMany",
+  upsert: boolean,
 ): UpdateResult {
   assertAcknowledgedResult(result, operation)
   if (typeof result.matchedCount !== "number" || typeof result.modifiedCount !== "number")
@@ -662,6 +680,21 @@ function assertUpdateResult(
       reason: "invalidUpdateResult",
       expected: "numeric matchedCount and modifiedCount",
       actual: "invalid counts",
+    })
+  if (
+    upsert &&
+    ((result.upsertedCount !== 0 && result.upsertedCount !== 1) ||
+      (result.upsertedCount === 1 &&
+        (result.upsertedId === undefined || result.upsertedId === null)) ||
+      (result.upsertedCount === 0 && result.upsertedId != null))
+  )
+    throw new MongoShapeValidationError({
+      operation,
+      phase: "result",
+      path: "result",
+      reason: "invalidUpdateResult",
+      expected: "upsertedCount 0 or 1 with a matching upsertedId",
+      actual: "invalid upsert result",
     })
   return { matchedCount: result.matchedCount, modifiedCount: result.modifiedCount }
 }
@@ -679,14 +712,147 @@ function snapshotUpdateInput(value: unknown, operation: string, path: string): u
   return snapshot
 }
 
-export async function executeUpdate(
+function applicationPath(fields: FieldShape, storedPath: string): string {
+  let shape = fields
+  const result: string[] = []
+  for (const part of storedPath.split(".")) {
+    const entry = Object.entries(shape).find(([key, field]) => (field.storedName ?? key) === part)
+    if (!entry) return storedPath
+    const [key, field] = entry
+    result.push(key)
+    if (field.kind === "object" && field.children) shape = field.children
+    else if (field.kind === "array" && field.element?.kind === "object" && field.element.children)
+      shape = field.element.children
+    else shape = {}
+  }
+  return result.join(".")
+}
+
+function writePath(target: Record<string, unknown>, path: string, value: unknown): void {
+  const parts = path.split(".")
+  let current = target
+  for (const part of parts.slice(0, -1)) {
+    const child = current[part]
+    if (!plainRecord(child)) current[part] = Object.create(null) as Record<string, unknown>
+    current = current[part] as Record<string, unknown>
+  }
+  current[parts.at(-1)!] = value
+}
+
+function removePath(target: Record<string, unknown>, path: string): void {
+  const parts = path.split(".")
+  let current = target
+  for (const part of parts.slice(0, -1)) {
+    const child = current[part]
+    if (!plainRecord(child)) return
+    current = child
+  }
+  delete current[parts.at(-1)!]
+}
+
+function readPath(target: Record<string, unknown>, path: string): unknown {
+  let current: unknown = target
+  for (const part of path.split(".")) current = plainRecord(current) ? current[part] : undefined
+  return current
+}
+
+function sameRootId(left: unknown, right: unknown): boolean {
+  if (left === right) return true
+  if (left instanceof ObjectId && right instanceof ObjectId) return left.equals(right)
+  return false
+}
+
+function collectInsertEqualities(
   fields: FieldShape,
+  filter: Record<string, unknown>,
+  candidate: Record<string, unknown>,
+  operation: "updateOne" | "updateMany",
+): void {
+  for (const [path, condition] of Object.entries(filter)) {
+    if (path === "$and" && Array.isArray(condition)) {
+      for (const branch of condition)
+        if (plainRecord(branch)) collectInsertEqualities(fields, branch, candidate, operation)
+      continue
+    }
+    if (path.startsWith("$")) continue
+    let value = condition
+    if (plainRecord(condition)) {
+      const entries = ownDataSnapshot(condition, operation, `filter.${path}`, "input")
+      if (Object.hasOwn(entries, "$eq")) value = entries.$eq
+      else if (Object.keys(entries).some((key) => key.startsWith("$"))) continue
+    }
+    writePath(candidate, applicationPath(fields, path), value)
+  }
+}
+
+function addDefaultsForUpsert(
+  fields: FieldShape,
+  candidate: Record<string, unknown>,
+  mappedUpdate: Record<string, unknown>,
+  operation: "updateOne" | "updateMany",
+): void {
+  const prepared = prepareUpdateUpsert(fields, candidate, operation)
+  const touched = new Set<string>()
+  const removed = new Set<string>()
+  for (const [operator, rawValues] of Object.entries(mappedUpdate)) {
+    if (!plainRecord(rawValues)) continue
+    for (const path of Object.keys(rawValues)) {
+      const app = applicationPath(fields, path)
+      touched.add(app)
+      if (operator === "$unset") removed.add(app)
+    }
+  }
+  const addMissing = (
+    shape: FieldShape,
+    source: Record<string, unknown>,
+    appPrefix = "",
+    storedPrefix = "",
+  ) => {
+    for (const [key, field] of Object.entries(shape)) {
+      const stored = field.storedName ?? key
+      const appPath = appPrefix ? `${appPrefix}.${key}` : key
+      const storedPath = storedPrefix ? `${storedPrefix}.${stored}` : stored
+      const value = source[stored]
+      if (field.kind === "object" && field.children && plainRecord(value)) {
+        addMissing(field.children, value, appPath, storedPath)
+        continue
+      }
+      if (!field.hasDefault || touched.has(appPath) || removed.has(appPath)) continue
+      const current = mappedUpdate.$setOnInsert
+      const setOnInsert = plainRecord(current)
+        ? current
+        : ((mappedUpdate.$setOnInsert = Object.create(null) as Record<string, unknown>) as Record<
+            string,
+            unknown
+          >)
+      setOnInsert[storedPath] = value
+    }
+  }
+  addMissing(fields, prepared)
+  const rootId = Object.entries(fields).find(([key, field]) => (field.storedName ?? key) === "_id")
+  if (rootId && !Object.hasOwn(candidate, rootId[0])) {
+    const setOnInsert = mappedUpdate.$setOnInsert
+    const target = plainRecord(setOnInsert)
+      ? setOnInsert
+      : ((mappedUpdate.$setOnInsert = Object.create(null) as Record<string, unknown>) as Record<
+          string,
+          unknown
+        >)
+    target._id = prepared._id
+  }
+}
+
+export async function executeUpdate<S extends FieldShape>(
+  fields: S,
   native: Pick<DriverCollection, "updateOne" | "updateMany" | "writeConcern">,
   filter: Filter<FieldShape>,
   update: unknown,
   options: UpdateOptions<FieldShape> | undefined,
   operation: "updateOne" | "updateMany",
-): Promise<UpdateResult> {
+): Promise<
+  | UpdateResult<import("../field-model.js").RootIdValue<S>, true>
+  | UpdateResult<import("../field-model.js").RootIdValue<S>>
+> {
   if (!plainRecord(filter))
     inputError("filter", "invalidFilter", "plain object", actualKind(filter), undefined, operation)
   const driverOptions = validateDriverOptions(fields, options, operation, [
@@ -695,6 +861,7 @@ export async function executeUpdate(
     "hint",
     "collation",
     "arrayFilters",
+    "upsert",
   ])
   const session = driverOptions.session as import("mongodb").ClientSession | undefined
   assertAcknowledgedConcern(native.writeConcern, session, operation)
@@ -731,6 +898,82 @@ export async function executeUpdate(
     arrayFilterBindings,
     arrayFilterGuards,
   )
+  if (driverOptions.upsert === true) {
+    const positional = Object.values(mappedUpdate).some((values) =>
+      Object.keys(values).some((path) => path.includes(".$")),
+    )
+    if (positional)
+      inputError(
+        "update",
+        "positionalUpsert",
+        "non-positional update paths",
+        "positional update path",
+        undefined,
+        operation,
+      )
+    const candidate: Record<string, unknown> = Object.create(null) as Record<string, unknown>
+    collectInsertEqualities(fields, mappedFilter, candidate, operation)
+    for (const [operator, values] of Object.entries(mappedUpdate)) {
+      for (const [storedPath, value] of Object.entries(values)) {
+        const path = applicationPath(fields, storedPath)
+        const rootIdKey = Object.entries(fields).find(
+          ([key, field]) => (field.storedName ?? key) === "_id",
+        )?.[0]
+        if (
+          operator === "$setOnInsert" &&
+          path === rootIdKey &&
+          readPath(candidate, path) !== undefined &&
+          !sameRootId(readPath(candidate, path), value)
+        )
+          inputError(
+            path,
+            "incompatibleUpsertId",
+            "same ID as the filter equality",
+            "different ID",
+            storedPath,
+            operation,
+          )
+        if (operator === "$unset") {
+          removePath(candidate, path)
+          continue
+        }
+        if (operator === "$pull") continue
+        if (operator === "$inc" || operator === "$mul") {
+          const current = readPath(candidate, path)
+          if (typeof current === "number" && typeof value === "number")
+            writePath(candidate, path, operator === "$inc" ? current + value : current * value)
+          else if (operator === "$inc") writePath(candidate, path, value)
+          else writePath(candidate, path, 0)
+          continue
+        }
+        if (operator === "$currentDate") {
+          writePath(candidate, path, new Date())
+          continue
+        }
+        if (operator === "$push" || operator === "$addToSet") {
+          const each = plainRecord(value) && Array.isArray(value.$each) ? value.$each : [value]
+          const current = readPath(candidate, path)
+          writePath(candidate, path, [...(Array.isArray(current) ? current : []), ...each])
+          continue
+        }
+        if (operator === "$min" || operator === "$max") {
+          writePath(candidate, path, value)
+          continue
+        }
+        writePath(candidate, path, value)
+      }
+    }
+    addDefaultsForUpsert(fields, candidate, mappedUpdate, operation)
+  }
+  if (Object.hasOwn(mappedUpdate, "$setOnInsert") && driverOptions.upsert !== true)
+    inputError(
+      "update.$setOnInsert",
+      "upsertRequired",
+      "upsert: true",
+      "upsert disabled",
+      undefined,
+      operation,
+    )
   const positionalIds = [
     ...new Set(
       Object.keys(mappedUpdate).flatMap((operator) =>
@@ -916,7 +1159,34 @@ export async function executeUpdate(
       : operation === "updateOne"
         ? await native.updateOne(mappedFilter, mappedUpdate, driverOptions)
         : await native.updateMany(mappedFilter, mappedUpdate, driverOptions)
-  return assertUpdateResult(result, operation)
+  const checked = assertUpdateResult(result, operation, driverOptions.upsert === true)
+  const idField = Object.entries(fields).find(
+    ([key, field]) => (field.storedName ?? key) === "_id",
+  )?.[1]
+  if (
+    driverOptions.upsert === true &&
+    result.upsertedCount === 1 &&
+    (!idField || !matchesField(idField.kind, result.upsertedId, idField.choices))
+  )
+    throw new MongoShapeValidationError({
+      operation,
+      phase: "result",
+      path: "upsertedId",
+      reason: "typeMismatch",
+      expected: idField?.kind ?? "declared root ID",
+      actual: actualKind(result.upsertedId),
+    })
+  return (
+    driverOptions.upsert === true
+      ? {
+          ...checked,
+          upsertedCount: result.upsertedCount,
+          upsertedId: (result.upsertedId ?? null) as never,
+        }
+      : checked
+  ) as
+    | UpdateResult<import("../field-model.js").RootIdValue<S>, true>
+    | UpdateResult<import("../field-model.js").RootIdValue<S>>
 }
 
 function collectArrayConditionPaths(

@@ -86,7 +86,13 @@ export type Collection<
       UpdateArgument<S> &
       UpdatePathsValid<U>,
     ...options: Args & NoInfer<ExactOptions<Args, UpdateOptions<S, U>, S>>
-  ): Promise<UpdateResult>
+  ): Promise<
+    Args extends [UpdateOptions<S, U>]
+      ? Args[0] extends { readonly upsert: true }
+        ? UpdateResult<RootIdValue<S>, true>
+        : UpdateResult<RootIdValue<S>>
+      : UpdateResult<RootIdValue<S>>
+  >
   updateMany<
     const F extends Filter<S>,
     const U extends UpdateContext<S>,
@@ -100,7 +106,13 @@ export type Collection<
       UpdateArgument<S> &
       UpdatePathsValid<U>,
     ...options: Args & NoInfer<ExactOptions<Args, UpdateOptions<S, U>, S>>
-  ): Promise<UpdateResult>
+  ): Promise<
+    Args extends [UpdateOptions<S, U>]
+      ? Args[0] extends { readonly upsert: true }
+        ? UpdateResult<RootIdValue<S>, true>
+        : UpdateResult<RootIdValue<S>>
+      : UpdateResult<RootIdValue<S>>
+  >
   deleteOne<const F extends Filter<S>, const Args extends [] | [DriverOperationOptions<S>] = []>(
     filter: F & AtLeastOne<Filter<S>> & NoInfer<ExactFilter<F, Filter<S>>>,
     ...options: Args & NoInfer<ExactOptions<Args, DriverOperationOptions<S>, S>>
@@ -238,17 +250,17 @@ export function createCollection<S extends FieldShape, Registry extends Record<s
       filter: Filter<S>,
       update: UpdateArgument<S>,
       options?: UpdateOptions<S>,
-    ): Promise<UpdateResult> {
+    ): Promise<UpdateResult<RootIdValue<S>, true> | UpdateResult<RootIdValue<S>>> {
       assertArgumentCount(arguments, 3, "filter, update and options", "updateOne")
-      return executeUpdate(fields, native, filter, update, options, "updateOne")
+      return executeUpdate(fields, native, filter, update, options, "updateOne") as never
     },
     async updateMany(
       filter: Filter<S>,
       update: UpdateArgument<S>,
       options?: UpdateOptions<S>,
-    ): Promise<UpdateResult> {
+    ): Promise<UpdateResult<RootIdValue<S>, true> | UpdateResult<RootIdValue<S>>> {
       assertArgumentCount(arguments, 3, "filter, update and options", "updateMany")
-      return executeUpdate(fields, native, filter, update, options, "updateMany")
+      return executeUpdate(fields, native, filter, update, options, "updateMany") as never
     },
     async deleteOne(filter: Filter<S>, options?: DriverOperationOptions<S>): Promise<number> {
       assertArgumentCount(arguments, 2, "filter and options", "deleteOne")

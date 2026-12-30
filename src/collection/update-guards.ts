@@ -36,6 +36,7 @@ type UpdateMapWithinPathConflict<U, K extends PropertyKey> = U extends unknown
   : never
 type UpdateOperator =
   | "$set"
+  | "$setOnInsert"
   | "$unset"
   | "$inc"
   | "$mul"
@@ -311,7 +312,7 @@ export function createUpdatePathResolver(
     }
     const resolved = { field: field!, storedPath, parents }
     const fieldStoredPath = resolved.storedPath === path ? undefined : resolved.storedPath
-    if (resolved.storedPath === "_id")
+    if (resolved.storedPath === "_id" && operator !== "$setOnInsert")
       inputError(
         path,
         "immutableField",

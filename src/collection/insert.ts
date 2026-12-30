@@ -234,6 +234,34 @@ export function prepareInsert<S extends FieldShape>(fields: S, input: Record<str
   }
 }
 
+export function prepareUpdateUpsert(
+  fields: FieldShape,
+  input: Record<string, unknown>,
+  operation: "updateOne" | "updateMany",
+) {
+  const supplied = preflightDocument(fields, input, operation, "input")
+  const document = prepareDocument(fields, supplied, operation)
+  const key = rootIdKey(fields)
+  const rootField = fields[key]!
+  if (!Object.hasOwn(supplied, key)) {
+    if (rootField.kind === "objectId") document._id = new ObjectId()
+    else
+      throw new MongoShapeValidationError({
+        operation,
+        phase: "input",
+        path: key,
+        reason: "missingField",
+        expected: rootField.kind,
+        actual: "missing",
+        ...(rootField.storedName && rootField.storedName !== key
+          ? { storedPath: rootField.storedName }
+          : {}),
+      })
+  }
+  validateStoredDocument(fields, document, operation, "input")
+  return document
+}
+
 export function prepareInsertBatch(fields: FieldShape, inputs: readonly unknown[]) {
   // Validate every caller supplied value before invoking any insert default.
   const supplied: Record<string, unknown>[] = []
