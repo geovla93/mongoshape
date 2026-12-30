@@ -45,26 +45,12 @@ type UpdateValue<F> = F extends { readonly kind: "object"; readonly children?: i
     ? DocumentOf<C> | (F extends { readonly isNullable: true } ? null : never)
     : FieldValueOf<F> | (F extends { readonly isNullable: true } ? null : never)
   : FieldValueOf<F> | (F extends { readonly isNullable: true } ? null : never)
-type UpdateDescendantPaths<
-  S extends FieldShape,
-  Kind extends "unset" | "inc",
-  Prefix extends string = "",
-> = {
+type UpdateDescendantPaths<S extends FieldShape, Prefix extends string = ""> = {
   [K in keyof S & string]:
-    | (Kind extends "unset"
-        ? S[K] extends { readonly isOptional: true }
-          ? `${Prefix}${K}`
-          : never
-        : S[K] extends {
-              readonly kind: "number" | "decimal128"
-              readonly isOptional: false
-              readonly isNullable: false
-            }
-          ? `${Prefix}${K}`
-          : never)
+    | (S[K] extends { readonly isOptional: true } ? `${Prefix}${K}` : never)
     | (S[K] extends { readonly kind: "object"; readonly children?: infer C }
         ? C extends FieldShape
-          ? UpdateDescendantPaths<C, Kind, `${Prefix}${K}.`>
+          ? UpdateDescendantPaths<C, `${Prefix}${K}.`>
           : never
         : never)
 }[keyof S & string]
@@ -106,14 +92,25 @@ type UpdatePushValue<F> = F extends { readonly kind: "array"; readonly element?:
     ? FieldValueOf<E> | (E extends { readonly isNullable: true } ? null : never)
     : never
   : never
+const UPDATE_OPERATORS = [
+  "$set",
+  "$unset",
+  "$inc",
+  "$mul",
+  "$min",
+  "$max",
+  "$currentDate",
+  "$push",
+  "$addToSet",
+] as const
 
 export type UpdateContext<S extends FieldShape> = {
   readonly $set?: NonEmpty<{
     readonly [P in UpdateSetPath<S>]: UpdateValue<FieldAtPath<S, P>>
   }>
-  readonly $unset?: NonEmpty<{ readonly [P in UpdateDescendantPaths<S, "unset">]: 1 }>
+  readonly $unset?: NonEmpty<{ readonly [P in UpdateDescendantPaths<S>]: 1 }>
   readonly $inc?: NonEmpty<{
-    readonly [P in UpdateDescendantPaths<S, "inc">]: FieldValueOf<FieldAtPath<S, P>>
+    readonly [P in UpdateNumericPath<S>]: FieldValueOf<FieldAtPath<S, P>>
   }>
   readonly $mul?: NonEmpty<{
     readonly [P in UpdateNumericPath<S>]: FieldValueOf<FieldAtPath<S, P>>
@@ -169,21 +166,11 @@ function mapUpdate(
     Record<string, unknown>
   >
   for (const [operator, values] of Object.entries(entries)) {
-    if (
-      operator !== "$set" &&
-      operator !== "$unset" &&
-      operator !== "$inc" &&
-      operator !== "$mul" &&
-      operator !== "$min" &&
-      operator !== "$max" &&
-      operator !== "$currentDate" &&
-      operator !== "$push" &&
-      operator !== "$addToSet"
-    )
+    if (!UPDATE_OPERATORS.includes(operator as (typeof UPDATE_OPERATORS)[number]))
       inputError(
         `update.${operator}`,
         "unsupportedOperator",
-        "$set, $unset, $inc, $mul, $min, $max, $currentDate, $push or $addToSet",
+        UPDATE_OPERATORS.join(", "),
         "string",
         undefined,
         operation,
@@ -230,7 +217,8 @@ function mapUpdate(
         mappedValues[resolved.storedPath] = ""
         continue
       }
-      if (operator === "$inc") {
+      if (operator === "$inc" || operator === "$mul") {
+        const reason = operator === "$inc" ? "unsupportedIncrement" : "unsupportedMultiply"
         if (
           (field.kind !== "number" && field.kind !== "decimal128") ||
           field.isNullable ||
@@ -238,33 +226,7 @@ function mapUpdate(
         )
           inputError(
             path,
-            "unsupportedIncrement",
-            "required non-nullable number or Decimal128 field",
-            actualKind(value),
-            fieldStoredPath,
-            operation,
-          )
-        if (!matchesField(field.kind, value))
-          inputError(
-            path,
-            "typeMismatch",
-            field.kind,
-            actualKind(value),
-            fieldStoredPath,
-            operation,
-          )
-        mappedValues[resolved.storedPath] = value
-        continue
-      }
-      if (operator === "$mul") {
-        if (
-          (field.kind !== "number" && field.kind !== "decimal128") ||
-          field.isNullable ||
-          field.isOptional
-        )
-          inputError(
-            path,
-            "unsupportedMultiply",
+            reason,
             "required non-nullable number or Decimal128 field",
             actualKind(value),
             fieldStoredPath,
@@ -302,12 +264,19 @@ function mapUpdate(
         continue
       }
       if (operator === "$currentDate") {
-        const validDateForm =
-          value === true ||
-          (plainRecord(value) &&
-            Object.keys(ownDataSnapshot(value, operation, `update.${operator}.${path}`, "input"))
-              .length === 1 &&
-            (value as Record<string, unknown>).$type === "date")
+        let currentDateValue: unknown = value
+        let validDateForm = value === true
+        if (plainRecord(value)) {
+          const currentDateSnapshot = ownDataSnapshot(
+            value,
+            operation,
+            `update.${operator}.${path}`,
+            "input",
+          )
+          validDateForm =
+            Object.keys(currentDateSnapshot).length === 1 && currentDateSnapshot.$type === "date"
+          currentDateValue = currentDateSnapshot
+        }
         if (field.kind !== "date" || !validDateForm)
           inputError(
             path,
@@ -317,7 +286,7 @@ function mapUpdate(
             fieldStoredPath,
             operation,
           )
-        mappedValues[resolved.storedPath] = value
+        mappedValues[resolved.storedPath] = currentDateValue
         continue
       }
       if (operator === "$push" || operator === "$addToSet") {

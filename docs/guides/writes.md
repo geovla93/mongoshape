@@ -97,7 +97,7 @@ await db.shopOrders.updateOne({ id: orderId }, { $min: { amount: 100 } })
 | `$unset` | Remove an optional field, including one with an insert default. |
 | `$inc` | Increment a required, non-nullable number or Decimal128 field with the matching numeric type. |
 | `$mul` | Multiply a required, non-nullable number or Decimal128 field with the matching numeric type. |
-| `$min` / `$max` | Replace a scalar field only when the supplied value is lower or higher. Values must match the declared field type. |
+| `$min` / `$max` | Replace a scalar field only when the supplied value is lower or higher. If the field is absent, create it with the supplied value. Values must match the declared field type. |
 | `$currentDate` | Set a declared Date field to the current date. Use `true` or `{ $type: "date" }`. |
 | `$push` | Append one scalar to a required, non-nullable array of scalars. Duplicates are allowed. |
 | `$addToSet` | Append a scalar only if absent. Existing duplicates remain and order is unspecified. |
@@ -125,7 +125,7 @@ await db.shopOrders.updateOne(
 )
 ```
 
-The same parent condition applies to dotted `$unset`, `$inc`, `$push`, and `$addToSet` paths. If the order has no address, set the whole field with `$set: { shipping: { postalCode: "11527", country: "GR" } }`.
+The same parent condition applies to dotted `$unset`, `$inc`, `$mul`, `$min`, `$max`, `$currentDate`, `$push`, and `$addToSet` paths. If the order has no address, set the whole field with `$set: { shipping: { postalCode: "11527", city: "Athens" } }`.
 
 ## Delete matching documents
 

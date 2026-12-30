@@ -219,6 +219,10 @@ void partialUpdateBound.updateOne(
     $currentDate: { updatedAt: true },
   },
 )
+// @ts-expect-error Comparison operators cannot change the immutable root ID.
+void partialUpdateBound.updateOne({ amount: 1 }, { $min: { id: new ObjectId() } })
+// @ts-expect-error Comparison operands must match the declared scalar field type.
+void partialUpdateBound.updateOne({ amount: 1 }, { $max: { amount: "4" } })
 // @ts-expect-error Multiplication operands must match a required numeric field.
 void partialUpdateBound.updateOne({ amount: 1 }, { $mul: { amount: "2" } })
 // @ts-expect-error Optional numbers are not safe multiplication targets.

@@ -170,6 +170,57 @@ it("completes string filter operators and diagnoses a pattern on an ObjectId fie
   }
 }, 120_000)
 
+it("completes scalar update operators and diagnoses invalid update operands", () => {
+  const consumerRequire = createRequire(join(shopApp.consumerDirectory, "package.json"))
+  const ts: typeof tsApi = consumerRequire("typescript")
+  const fileName = join(shopApp.consumerDirectory, "scalar-update-editor-probe.ts")
+  const source = [
+    'import { collection, date, number, objectId, mongoshape } from "mongoshape"',
+    'import type { Db } from "mongodb"',
+    'import { ObjectId } from "mongodb"',
+    'const definition = collection("orders", { id: objectId("_id"), amount: number(), updatedAt: date("updated_at") })',
+    "declare const native: Db",
+    "const bound = mongoshape(native, { schema: { orders: definition } }).orders",
+    "bound.updateOne({ id: new ObjectId() }, {  })",
+    'bound.updateOne({ id: new ObjectId() }, { $mul: { amount: "bad" } })',
+    'bound.updateOne({ id: new ObjectId() }, { $min: { amount: "bad" } })',
+    "bound.updateOne({ id: new ObjectId() }, { $currentDate: { amount: true } })",
+    "bound.updateOne({ id: new ObjectId() }, { $max: { id: new ObjectId() } })",
+  ].join("\n")
+  const options = ts.getParsedCommandLineOfConfigFile(
+    join(shopApp.consumerDirectory, "tsconfig.json"),
+    {},
+    {
+      ...ts.sys,
+      onUnRecoverableConfigFileDiagnostic: (diagnostic) => {
+        throw new Error(ts.flattenDiagnosticMessageText(diagnostic.messageText, "\n"))
+      },
+    },
+  )!.options
+  const probe = createCompletionProbe(
+    ts,
+    { [fileName]: source },
+    options,
+    shopApp.consumerDirectory,
+  )
+  const operatorPosition = source.indexOf("{  }") + 2
+  expect(probe.entriesAt(fileName, operatorPosition)).toEqual(
+    expect.arrayContaining(["$mul", "$min", "$max", "$currentDate"]),
+  )
+  const diagnosticSource = source.replace("bound.updateOne({ id: new ObjectId() }, {  })\n", "")
+  probe.setSource(diagnosticSource)
+  const diagnostics = probe.diagnostics()
+  expect(diagnostics).toHaveLength(4)
+  expect(diagnostics.map((diagnostic) => diagnostic.start)).toEqual(
+    expect.arrayContaining([
+      diagnosticSource.indexOf('amount: "bad"'),
+      diagnosticSource.lastIndexOf('amount: "bad"'),
+      diagnosticSource.indexOf("$currentDate: { amount"),
+      diagnosticSource.indexOf("$max: { id"),
+    ]),
+  )
+}, 120_000)
+
 it("keeps custom root identifier inference and diagnoses missing IDs and mixed-kind joins", () => {
   const consumerRequire = createRequire(join(shopApp.consumerDirectory, "package.json"))
   const ts: typeof tsApi = consumerRequire("typescript")

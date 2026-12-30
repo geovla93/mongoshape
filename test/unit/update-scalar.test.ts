@@ -77,7 +77,67 @@ it("rejects incompatible scalar update operands before driver work", async () =>
     // @ts-expect-error currentDate only accepts date paths
     bound.updateOne({ amount: 1 }, { $currentDate: { amount: true } }),
   ).rejects.toMatchObject({ reason: "unsupportedCurrentDate", path: "amount" })
+  await expect(
+    bound.updateOne({ amount: 1 }, { $min: { amount: "2" } } as never),
+  ).rejects.toMatchObject({ reason: "typeMismatch", path: "amount" })
+  await expect(
+    bound.updateOne({ amount: 1 }, { $max: { box: { value: 2 } } } as never),
+  ).rejects.toMatchObject({ reason: "unsupportedComparison", path: "box" })
   expect(updateOne).not.toHaveBeenCalled()
+})
+
+it("validates current-date forms from their own data snapshot", async () => {
+  const updateOne = vi
+    .fn()
+    .mockResolvedValue({ acknowledged: true, matchedCount: 0, modifiedCount: 0 })
+  const bound = mongoshape(driverDb({ updateOne }), { schema: { scalarUpdates } }).scalarUpdates
+  const malformedForms = [
+    [{ $type: "timestamp" }, "unsupportedCurrentDate"],
+    [{ $type: "date", extra: true }, "unsupportedCurrentDate"],
+    [Object.defineProperty({}, "$type", { get: () => "date", enumerable: true }), "invalidInput"],
+  ] as const
+  for (const [value, reason] of malformedForms) {
+    await expect(
+      bound.updateOne({ amount: 1 }, { $currentDate: { updatedAt: value } } as never),
+    ).rejects.toMatchObject({ reason })
+  }
+  const snapshot = new Proxy(
+    { $type: "date" },
+    {
+      get: (target, key, receiver) =>
+        key === "$type" ? "timestamp" : Reflect.get(target, key, receiver),
+    },
+  )
+  await expect(
+    bound.updateOne({ amount: 1 }, { $currentDate: { updatedAt: snapshot } } as never),
+  ).resolves.toStrictEqual({ matchedCount: 0, modifiedCount: 0 })
+  expect(updateOne).toHaveBeenCalledExactlyOnceWith(
+    { total_amount: 1 },
+    { $currentDate: { updated_at: { $type: "date" } } },
+  )
+})
+
+it("maps a guarded nested scalar update and keeps root IDs immutable", async () => {
+  const updateOne = vi
+    .fn()
+    .mockResolvedValue({ acknowledged: true, matchedCount: 1, modifiedCount: 1 })
+  const bound = mongoshape(driverDb({ updateOne }), { schema: { scalarUpdates } }).scalarUpdates
+  await expect(
+    bound.updateOne(
+      { amount: 1, shipping: { $hasValue: true } },
+      { $min: { "shipping.value": 3 } },
+    ),
+  ).resolves.toStrictEqual({ matchedCount: 1, modifiedCount: 1 })
+  expect(updateOne).toHaveBeenCalledExactlyOnceWith(
+    {
+      $and: [{ total_amount: 1 }, { shipping: { $exists: true, $ne: null } }],
+    },
+    { $min: { "shipping.value": 3 } },
+  )
+  await expect(
+    bound.updateOne({ amount: 1 }, { $max: { id: "root-id" } } as never),
+  ).rejects.toMatchObject({ reason: "immutableField", path: "id" })
+  expect(updateOne).toHaveBeenCalledTimes(1)
 })
 
 it("keeps parent guards and cross-operator path conflicts for scalar updates", async () => {
