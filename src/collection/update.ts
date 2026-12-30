@@ -585,12 +585,12 @@ function mapUpdate(
   return mapped
 }
 
-function prepareUpdateFieldValue(
+export function prepareUpdateFieldValue(
   field: FieldShape[string],
   value: unknown,
   path: string,
   storedPath: string,
-  operation: "updateOne" | "updateMany",
+  operation: "updateOne" | "updateMany" | "replaceOne",
 ): unknown {
   const errorStoredPath = storedPath === path ? undefined : storedPath
   if (value === null && field.isNullable) return null
@@ -660,6 +660,57 @@ function prepareUpdateFieldValue(
   return value
 }
 
+export function prepareReplacement(fields: FieldShape, input: Record<string, unknown>) {
+  const operation = "replaceOne"
+  const root = Object.entries(fields).find(
+    ([key, field]) => (field.storedName ?? key) === "_id",
+  )?.[0]
+  const replacementFields = Object.fromEntries(
+    Object.entries(fields).filter(([key]) => key !== root),
+  ) as FieldShape
+  const snapshot = ownDataSnapshot(
+    input,
+    operation,
+    "replacement",
+    "input",
+    undefined,
+    replacementFields,
+  )
+  for (const key of Object.keys(snapshot))
+    if (!Object.hasOwn(replacementFields, key))
+      throw new MongoShapeValidationError({
+        operation,
+        phase: "input",
+        path: key,
+        reason: "unknownField",
+        expected: "declared field",
+        actual: actualKind(snapshot[key]),
+      })
+  const output: Record<string, unknown> = Object.create(null) as Record<string, unknown>
+  for (const [key, field] of Object.entries(replacementFields)) {
+    if (!Object.hasOwn(snapshot, key)) {
+      if (field.isOptional) continue
+      throw new MongoShapeValidationError({
+        operation,
+        phase: "input",
+        path: key,
+        reason: "missingField",
+        expected: field.kind,
+        actual: "missing",
+        ...(field.storedName && field.storedName !== key ? { storedPath: field.storedName } : {}),
+      })
+    }
+    output[field.storedName ?? key] = prepareUpdateFieldValue(
+      field,
+      snapshot[key],
+      key,
+      field.storedName ?? key,
+      operation,
+    )
+  }
+  return output
+}
+
 export function assertUpdateResult(
   result: {
     acknowledged: boolean
@@ -697,6 +748,52 @@ export function assertUpdateResult(
       actual: "invalid upsert result",
     })
   return { matchedCount: result.matchedCount, modifiedCount: result.modifiedCount }
+}
+
+export function assertTypedUpdateResult<S extends FieldShape>(
+  fields: S,
+  result: {
+    acknowledged: boolean
+    matchedCount: number
+    modifiedCount: number
+    upsertedCount?: number
+    upsertedId?: unknown
+  },
+  operation: "updateOne" | "updateMany" | "replaceOne",
+  upsert: boolean,
+):
+  | UpdateResult<import("../field-model.js").RootIdValue<S>, true>
+  | UpdateResult<import("../field-model.js").RootIdValue<S>> {
+  const checked = assertUpdateResult(result, operation, upsert)
+  const idField = Object.entries(fields).find(
+    ([key, field]) => (field.storedName ?? key) === "_id",
+  )?.[1]
+  if (
+    upsert &&
+    result.upsertedCount === 1 &&
+    (!idField || !matchesField(idField.kind, result.upsertedId, idField.choices))
+  )
+    throw new MongoShapeValidationError({
+      operation,
+      phase: "result",
+      path: "upsertedId",
+      reason: "typeMismatch",
+      expected: idField?.kind ?? "declared root ID",
+      actual: actualKind(result.upsertedId),
+    })
+  return (
+    upsert
+      ? {
+          ...checked,
+          upsertedCount: result.upsertedCount!,
+          upsertedId: (result.upsertedId ?? null) as
+            | import("../field-model.js").RootIdValue<S>
+            | null,
+        }
+      : checked
+  ) as
+    | UpdateResult<import("../field-model.js").RootIdValue<S>, true>
+    | UpdateResult<import("../field-model.js").RootIdValue<S>>
 }
 
 function snapshotUpdateInput(value: unknown, operation: string, path: string): unknown {
@@ -1294,36 +1391,7 @@ export async function executeUpdate<S extends FieldShape>(
       : operation === "updateOne"
         ? await native.updateOne(mappedFilter, mappedUpdate, driverOptions)
         : await native.updateMany(mappedFilter, mappedUpdate, driverOptions)
-  const checked = assertUpdateResult(result, operation, driverOptions.upsert === true)
-  const idField = Object.entries(fields).find(
-    ([key, field]) => (field.storedName ?? key) === "_id",
-  )?.[1]
-  if (
-    driverOptions.upsert === true &&
-    result.upsertedCount === 1 &&
-    (!idField || !matchesField(idField.kind, result.upsertedId, idField.choices))
-  )
-    throw new MongoShapeValidationError({
-      operation,
-      phase: "result",
-      path: "upsertedId",
-      reason: "typeMismatch",
-      expected: idField?.kind ?? "declared root ID",
-      actual: actualKind(result.upsertedId),
-    })
-  return (
-    driverOptions.upsert === true
-      ? {
-          ...checked,
-          upsertedCount: result.upsertedCount,
-          upsertedId: (result.upsertedId ?? null) as
-            | import("../field-model.js").RootIdValue<S>
-            | null,
-        }
-      : checked
-  ) as
-    | UpdateResult<import("../field-model.js").RootIdValue<S>, true>
-    | UpdateResult<import("../field-model.js").RootIdValue<S>>
+  return assertTypedUpdateResult(fields, result, operation, driverOptions.upsert === true)
 }
 
 function collectArrayConditionPaths(

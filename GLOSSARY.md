@@ -76,7 +76,7 @@ An **Element condition** that selects which elements of an array a **Partial upd
 
 **Replacement**
 
-A new set of fields and values that takes the place of an existing **Document** while keeping its identifier. Omitted fields, including **Undeclared fields**, are removed.
+A complete set of fields and values that takes the place of an existing **Document** while keeping its root identifier. Its body includes each required declared field except that root identifier. Optional fields may be omitted. Omitted fields, including **Undeclared fields**, are removed. A replacement upsert uses the body as supplied and does not apply **Insert defaults**.
 
 **Upsert**
 

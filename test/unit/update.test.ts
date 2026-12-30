@@ -59,6 +59,7 @@ it("rejects incomplete replacements and replacement upserts without an ID equali
     id: string("_id"),
     customerId: string("customer_id"),
     amount: number(),
+    address: object("shipping_address", { city: string(), note: string().optional() }),
   })
   const bound = mongoshape(driverDb({ replaceOne }), {
     schema: { replacementShape },
@@ -74,13 +75,59 @@ it("rejects incomplete replacements and replacement upserts without an ID equali
     path: "amount",
   })
   await expect(
-    replaceAtRuntime({ customerId: "c1" }, { customerId: "c1", amount: 25 }, { upsert: true }),
+    replaceAtRuntime(
+      { amount: 25 },
+      { customerId: "c1", amount: 25, address: { note: "incomplete" } },
+    ),
+  ).rejects.toMatchObject({ operation: "replaceOne", reason: "missingField", path: "address.city" })
+  await expect(
+    replaceAtRuntime(
+      { amount: 25 },
+      { id: "mutated", customerId: "c1", amount: 25, address: { city: "Athens" } },
+    ),
+  ).rejects.toMatchObject({ operation: "replaceOne", reason: "unknownField", path: "id" })
+  await expect(
+    replaceAtRuntime({ amount: 25 }, { customerId: "c1", address: { city: "Athens" } }),
+  ).rejects.toMatchObject({ operation: "replaceOne", reason: "missingField", path: "amount" })
+  await expect(
+    replaceAtRuntime(
+      { customerId: "c1" },
+      { customerId: "c1", amount: 25, address: { city: "Athens" } },
+      { upsert: true },
+    ),
+  ).rejects.toMatchObject({ operation: "replaceOne", reason: "missingUpsertId" })
+  await expect(
+    replaceAtRuntime(
+      { id: { $gte: "order-1" } },
+      { customerId: "c1", amount: 25, address: { city: "Athens" } },
+      { upsert: true },
+    ),
   ).rejects.toMatchObject({ operation: "replaceOne", reason: "missingUpsertId" })
   await expect(replaceAtRuntime({}, { customerId: "c1", amount: 25 })).rejects.toMatchObject({
     operation: "replaceOne",
     reason: "emptyFilter",
   })
   expect(replaceOne).not.toHaveBeenCalled()
+})
+
+it("accepts a mapped ID equality alongside predicates and validates result IDs", async () => {
+  const replaceOne = vi.fn().mockResolvedValue({
+    acknowledged: true,
+    matchedCount: 0,
+    modifiedCount: 0,
+    upsertedCount: 1,
+    upsertedId: 42,
+  })
+  const stringOrders = collection("orders", { id: string("_id"), amount: number() })
+  const bound = mongoshape(driverDb({ replaceOne }), { schema: { stringOrders } }).stringOrders
+  await expect(
+    bound.replaceOne({ id: { $eq: "created", $ne: "other" } }, { amount: 25 }, { upsert: true }),
+  ).rejects.toMatchObject({ operation: "replaceOne", phase: "result", reason: "typeMismatch" })
+  expect(replaceOne).toHaveBeenCalledExactlyOnceWith(
+    { _id: { $eq: "created", $ne: "other" } },
+    { amount: 25 },
+    { upsert: true },
+  )
 })
 
 it("returns a typed ID for a replacement upsert from an unconditional ID equality", async () => {

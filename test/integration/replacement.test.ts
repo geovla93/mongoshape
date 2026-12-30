@@ -31,6 +31,11 @@ it("keeps IDs while replacements remove omitted declared and undeclared fields",
     legacyValue: 7,
   })
 
+  await bound.updateOne({ id }, { $set: { profile: { city: "Thessaloniki" } } })
+  const parentReplaced = await native.findOne({ _id: id })
+  expect(parentReplaced?.profile_data).toStrictEqual({ city: "Thessaloniki" })
+  expect(parentReplaced?.legacyValue).toBe(7)
+
   const replaced = await bound.replaceOne(
     { id },
     { customerId: "c1", status: "open", profile: { city: "Patras" } },
@@ -53,6 +58,13 @@ it("supports both replacement upsert outcomes without applying insert defaults",
       defaultCalls++
       return "defaulted"
     }),
+    reviewToken: api
+      .string()
+      .optional()
+      .default(() => {
+        defaultCalls++
+        return "generated"
+      }),
   })
   const native = first.collection<{ _id: string; label: string; status: string }>(
     "replacement_upserts",
@@ -64,6 +76,7 @@ it("supports both replacement upsert outcomes without applying insert defaults",
     { label: "updated", status: "complete" },
     { upsert: true },
   )
+  expect(defaultCalls).toBe(0)
   expect(matched).toStrictEqual({
     matchedCount: 1,
     modifiedCount: 1,
@@ -75,6 +88,7 @@ it("supports both replacement upsert outcomes without applying insert defaults",
     { label: "new", status: "complete" },
     { upsert: true },
   )
+  expect(defaultCalls).toBe(0)
   expect(inserted).toMatchObject({ matchedCount: 0, upsertedCount: 1, upsertedId: "created" })
   expect(await native.findOne({ _id: "created" })).toStrictEqual({
     _id: "created",

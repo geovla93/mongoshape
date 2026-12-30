@@ -258,8 +258,7 @@ it("completes replacement fields and diagnoses incomplete custom-ID upserts", as
     'bound.replaceOne({ label: "new" }, { label: "new", status: "open" }, { upsert: true })\nbound.replaceOne({ id: "known" }, { label: "new" }, { upsert: true })',
   )
   probe.setSource(invalidSource)
-  await writeFile(fileName, invalidSource)
-  const diagnostics = ts.getPreEmitDiagnostics(ts.createProgram([fileName], options))
+  const diagnostics = probe.diagnostics()
   expect(diagnostics).toHaveLength(2)
   for (const diagnostic of diagnostics)
     expect(diagnostic.start).toBeGreaterThan(invalidSource.indexOf("bound.replaceOne"))

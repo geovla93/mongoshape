@@ -69,16 +69,33 @@ const generatedIdReplacement = collection("generated-id-replacement", {
   _id: objectId(),
   label: string(),
 })
-void mongoshape(nativeDb, { schema: { generatedIdReplacement } }).generatedIdReplacement.replaceOne(
-  { label: "new" },
+const generatedIdResult = await mongoshape(nativeDb, {
+  schema: { generatedIdReplacement },
+}).generatedIdReplacement.replaceOne({ label: "new" }, { label: "new" }, { upsert: true })
+const generatedId: ObjectId | null = generatedIdResult.upsertedId
+void generatedId
+const uuidReplacement = collection("uuid-replacement", { id: uuid("_id"), label: string() })
+const uuidReplacementBound = mongoshape(nativeDb, { schema: { uuidReplacement } }).uuidReplacement
+const uuidResult = await uuidReplacementBound.replaceOne(
+  { id: new UUID() },
   { label: "new" },
   { upsert: true },
 )
-const uuidReplacement = collection("uuid-replacement", { id: uuid("_id"), label: string() })
-const uuidReplacementBound = mongoshape(nativeDb, { schema: { uuidReplacement } }).uuidReplacement
-void uuidReplacementBound.replaceOne({ id: new UUID() }, { label: "new" }, { upsert: true })
+const uuidResultId: UUID | null = uuidResult.upsertedId
+void uuidResultId
 // @ts-expect-error UUID replacement upserts need an ID equality filter.
 void uuidReplacementBound.replaceOne({ label: "new" }, { label: "new" }, { upsert: true })
+void replacementBound.replaceOne(
+  // @ts-expect-error A range on a custom ID cannot determine the upserted ID.
+  { id: { $gte: "order-1" } },
+  { label: "new", status: "open" },
+  { upsert: true },
+)
+void replacementBound.replaceOne(
+  { $and: [{ id: { $eq: "order-1", $ne: "order-2" } }] },
+  { label: "new", status: "open" },
+  { upsert: true },
+)
 void replacementBound.replaceOne(
   // @ts-expect-error Replacement upserts require an equality on the declared root ID.
   { label: "New" },

@@ -2,6 +2,7 @@ import type { Collection as DriverCollection, FindCursor } from "mongodb"
 import {
   matchesField,
   type DocumentOf,
+  type FieldValueOf,
   type FieldShape,
   type InsertDocument,
   type ReplacementDocument,
@@ -13,12 +14,7 @@ import { bsonReadOptions, validateStoredDocument, type ScalarValue } from "./doc
 import { validatedCursorRows } from "./cursor.js"
 import { resolveFieldPath, type ScalarFieldPath, type FieldAtPath } from "./field-path.js"
 import { mapFilter, type Filter, type ExactFilter } from "./filter.js"
-import {
-  prepareInsert,
-  prepareInsertBatch,
-  prepareReplacement,
-  type ValidInsertBatch,
-} from "./insert.js"
+import { prepareInsert, prepareInsertBatch, type ValidInsertBatch } from "./insert.js"
 import type { QueryDocument } from "./projection.js"
 import {
   validateReadOptions,
@@ -28,7 +24,8 @@ import {
   type ExactOptions,
 } from "./read-options.js"
 import {
-  assertUpdateResult,
+  assertTypedUpdateResult,
+  prepareReplacement,
   executeUpdate,
   type UpdateArgument,
   type UpdateContext,
@@ -80,21 +77,22 @@ type UpdateRequiresUpsert<U, Args> =
 export type ReplaceOptions<S extends FieldShape> = DriverOperationOptions<S> & {
   readonly upsert?: boolean
 }
-type HasReplacementId<F, Id extends PropertyKey> = Id extends keyof F
-  ? true
-  : "$and" extends keyof F
-    ? F extends { readonly $and: readonly (infer Branch)[] }
-      ? Branch extends unknown
-        ? HasReplacementId<Branch, Id>
-        : never
+type HasReplacementId<F, Id extends PropertyKey, Value> =
+  F extends Record<Id, Value | { readonly $eq: Value }>
+    ? true
+    : "$and" extends keyof F
+      ? F extends { readonly $and: readonly (infer Branch)[] }
+        ? true extends HasReplacementId<Branch, Id, Value>
+          ? true
+          : false
+        : false
       : false
-    : false
 type ReplacementUpsertConstraint<S extends FieldShape, F, Args> = Args extends [
   { readonly upsert: true },
 ]
   ? S[RootKey<S>] extends { readonly kind: "objectId" }
     ? unknown
-    : true extends HasReplacementId<F, RootKey<S>>
+    : true extends HasReplacementId<F, RootKey<S>, FieldValueOf<S[RootKey<S>]>>
       ? unknown
       : never
   : unknown
@@ -248,7 +246,8 @@ function replacementIdEqualities(filter: Record<string, unknown>, idKey: string)
     if (path !== idKey) continue
     if (plainRecord(condition)) {
       const entries = Object.entries(condition)
-      if (entries.length === 1 && entries[0]![0] === "$eq") found.push(entries[0]![1])
+      const equality = entries.find(([operator]) => operator === "$eq")
+      if (equality) found.push(equality[1])
     } else found.push(condition)
   }
   return found
@@ -364,15 +363,6 @@ export function createCollection<S extends FieldShape, Registry extends Record<s
           undefined,
           "replaceOne",
         )
-      if (!hasFilterCondition(filter, "replaceOne"))
-        inputError(
-          "filter",
-          "emptyFilter",
-          "non-empty filter",
-          "empty object",
-          undefined,
-          "replaceOne",
-        )
       if (!plainRecord(replacement))
         return inputError(
           "replacement",
@@ -401,6 +391,15 @@ export function createCollection<S extends FieldShape, Registry extends Record<s
       const session = driverOptions.session as import("mongodb").ClientSession | undefined
       assertAcknowledgedConcern(native.writeConcern, session, "replaceOne")
       const mappedFilter = mapFilter(fields, filter, "replaceOne", false)
+      if (!hasFilterCondition(mappedFilter, "replaceOne"))
+        inputError(
+          "filter",
+          "emptyFilter",
+          "non-empty filter",
+          "empty object",
+          undefined,
+          "replaceOne",
+        )
       const document = prepareReplacement(fields, replacement)
       const idEntry = Object.entries(fields).find(
         ([key, field]) => (field.storedName ?? key) === "_id",
@@ -408,9 +407,7 @@ export function createCollection<S extends FieldShape, Registry extends Record<s
       if (driverOptions.upsert === true) {
         const idField = idEntry?.[1]
         const idKey = idEntry?.[0]
-        const equalities = idKey
-          ? replacementIdEqualities(filter as Record<string, unknown>, idKey)
-          : []
+        const equalities = idKey ? replacementIdEqualities(mappedFilter, "_id") : []
         if (equalities.length > 1)
           inputError(
             "filter",
@@ -438,27 +435,7 @@ export function createCollection<S extends FieldShape, Registry extends Record<s
         Object.keys(driverOptions).length === 0
           ? await native.replaceOne(mappedFilter, document)
           : await native.replaceOne(mappedFilter, document, driverOptions)
-      const checked = assertUpdateResult(result, "replaceOne", driverOptions.upsert === true)
-      if (
-        driverOptions.upsert === true &&
-        result.upsertedCount === 1 &&
-        (!idEntry || !matchesField(idEntry[1].kind, result.upsertedId, idEntry[1].choices))
-      )
-        throw new MongoShapeValidationError({
-          operation: "replaceOne",
-          phase: "result",
-          path: "upsertedId",
-          reason: "typeMismatch",
-          expected: idEntry?.[1].kind ?? "declared root ID",
-          actual: actualKind(result.upsertedId),
-        })
-      return driverOptions.upsert === true
-        ? {
-            ...checked,
-            upsertedCount: result.upsertedCount,
-            upsertedId: (result.upsertedId ?? null) as RootIdValue<S> | null,
-          }
-        : checked
+      return assertTypedUpdateResult(fields, result, "replaceOne", driverOptions.upsert === true)
     },
     async deleteOne(filter: Filter<S>, options?: DriverOperationOptions<S>): Promise<number> {
       assertArgumentCount(arguments, 2, "filter and options", "deleteOne")
