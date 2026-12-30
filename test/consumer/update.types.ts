@@ -215,6 +215,24 @@ void partialUpdateBound.updateOne(
   { amount: 1 },
   { $push: { addresses: { $each: [{ postalCode: "10558" }, { postalCode: "11527" }] } } },
 )
+void partialUpdateBound.updateOne(
+  { addresses: { $elemMatch: { postalCode: "10558" } } },
+  { $set: { "addresses.$.postalCode": "10001" } },
+)
+void partialUpdateBound.updateMany({}, { $set: { "addresses.$[].postalCode": "10001" } })
+void partialUpdateBound.updateMany(
+  {},
+  { $set: { "addresses.$[address].postalCode": "10001" } },
+  { arrayFilters: [{ "address.postalCode": "10558" }] },
+)
+void partialUpdateBound.updateMany(
+  {},
+  { $set: { "addresses.$[address].postalCode": "10001" } },
+  // @ts-expect-error Array filter values use the declared array element field type.
+  { arrayFilters: [{ "address.postalCode": 10558 }] },
+)
+// @ts-expect-error Positional child paths retain the embedded field type.
+void partialUpdateBound.updateMany({}, { $set: { "addresses.$[].postalCode": 10558 } })
 void partialUpdateBound.updateMany({}, { $addToSet: { tags: { $each: ["sale", "paid"] } } })
 void partialUpdateBound.updateOne({ amount: 1 }, { $push: { nullableAddresses: null } })
 void partialUpdateBound.updateOne({ amount: 1 }, { $pull: { nullableAddresses: null } })

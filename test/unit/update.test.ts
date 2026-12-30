@@ -106,6 +106,107 @@ it("maps a pull element condition and rejects invalid batch elements before exec
   expect(updateOne).toHaveBeenCalledTimes(1)
 })
 
+it("maps positional update paths and named array filters at the driver boundary", async () => {
+  const updateOne = vi
+    .fn()
+    .mockResolvedValue({ acknowledged: true, matchedCount: 1, modifiedCount: 1 })
+  const definition = collection("orders", {
+    id: objectId("_id"),
+    addresses: array(
+      "address_list",
+      object({ postalCode: string("postal_code"), score: number() }),
+    ),
+  })
+  const bound = mongoshape(driverDb({ updateOne }), { schema: { orders: definition } }).orders
+
+  await bound.updateOne(
+    { addresses: { $elemMatch: { postalCode: "10558" } } },
+    { $set: { "addresses.$.postalCode": "10001" } },
+  )
+  expect(updateOne).toHaveBeenLastCalledWith(
+    { address_list: { $elemMatch: { postal_code: "10558" } } },
+    { $set: { "address_list.$.postal_code": "10001" } },
+  )
+  await bound.updateOne(
+    { id: new ObjectId() },
+    { $set: { "addresses.$[target].postalCode": "10001" } },
+    { arrayFilters: [{ "target.postalCode": "10558", "target.score": { $gte: 2 } }] },
+  )
+  expect(updateOne).toHaveBeenLastCalledWith(
+    { _id: expect.anything() },
+    { $set: { "address_list.$[target].postal_code": "10001" } },
+    { arrayFilters: [{ "target.postal_code": "10558", "target.score": { $gte: 2 } }] },
+  )
+})
+
+it("supports scalar array elements and rejects ambiguous first-element bindings", async () => {
+  const updateOne = vi
+    .fn()
+    .mockResolvedValue({ acknowledged: true, matchedCount: 1, modifiedCount: 1 })
+  const definition = collection("orders", {
+    id: objectId("_id"),
+    tags: array("tag_list", string()),
+  })
+  const bound = mongoshape(driverDb({ updateOne }), { schema: { orders: definition } }).orders
+  await bound.updateOne(
+    { tags: { $elemMatch: { $eq: "priority" } } },
+    { $set: { "tags.$": "urgent" } },
+  )
+  expect(updateOne).toHaveBeenLastCalledWith(
+    { tag_list: { $elemMatch: { $eq: "priority" } } },
+    { $set: { "tag_list.$": "urgent" } },
+  )
+  await bound.updateOne(
+    { id: new ObjectId() },
+    { $set: { "tags.$[tag]": "urgent" } },
+    { arrayFilters: [{ tag: { $eq: "priority" } }] },
+  )
+  expect(updateOne).toHaveBeenLastCalledWith(
+    { _id: expect.anything() },
+    { $set: { "tag_list.$[tag]": "urgent" } },
+    { arrayFilters: [{ tag: { $eq: "priority" } }] },
+  )
+  await expect(
+    bound.updateOne({ id: new ObjectId() }, { $set: { "tags.$": "urgent" } }),
+  ).rejects.toMatchObject({ reason: "missingPositionalBinding" })
+  await expect(
+    bound.updateOne({ tags: { $elemMatch: { $eq: "priority" } } }, {
+      $set: { "tags.$.invalid": "urgent" },
+    } as never),
+  ).rejects.toMatchObject({ reason: "unsupportedUpdatePath" })
+  expect(updateOne).toHaveBeenCalledTimes(2)
+})
+
+it("rejects missing, unused, and invalid array filters before driver work", async () => {
+  const updateOne = vi
+    .fn()
+    .mockResolvedValue({ acknowledged: true, matchedCount: 1, modifiedCount: 1 })
+  const definition = collection("orders", {
+    id: objectId("_id"),
+    addresses: array("address_list", object({ postalCode: string("postal_code") })),
+  })
+  const bound = mongoshape(driverDb({ updateOne }), { schema: { orders: definition } }).orders
+  const filter = { id: new ObjectId() }
+  await expect(
+    bound.updateOne(filter, { $set: { "addresses.$[address].postalCode": "10001" } }),
+  ).rejects.toMatchObject({ reason: "missingArrayFilter" })
+  await expect(
+    bound.updateOne(
+      filter,
+      { $set: { "addresses.$[address].postalCode": "10001" } },
+      { arrayFilters: [{ "other.postalCode": "10558" }] },
+    ),
+  ).rejects.toMatchObject({ reason: "invalidArrayFilterIdentifier" })
+  await expect(
+    bound.updateOne(
+      filter,
+      { $set: { "addresses.$[].postalCode": "10001" } },
+      { arrayFilters: [{ "address.postalCode": "10558" }] },
+    ),
+  ).rejects.toMatchObject({ reason: "unusedArrayFilter" })
+  expect(updateOne).not.toHaveBeenCalled()
+})
+
 it("keeps single value validation paths and rejects malformed array modifiers before execution", async () => {
   const updateOne = vi
     .fn()

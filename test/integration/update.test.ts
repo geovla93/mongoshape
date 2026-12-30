@@ -130,6 +130,43 @@ it("maps nested changes and replaces complete embedded and array values", async 
   expect(defaultCalls()).toBe(0)
 })
 
+it("updates the first, every, and filtered matching array element", async () => {
+  const { bound, ids, native } = await makePartialUpdateFixture("partial_update_positional")
+  await native.updateOne(
+    { _id: ids[0] },
+    {
+      $set: {
+        addresses: [{ postal_code: "10001" }, { postal_code: "10001" }, { postal_code: "10002" }],
+      },
+    },
+  )
+  await bound.updateOne(
+    { id: ids[0], addresses: { $elemMatch: { postalCode: "10001" } } },
+    { $set: { "addresses.$.postalCode": "first" } },
+  )
+  expect((await native.findOne({ _id: ids[0] }))?.addresses).toStrictEqual([
+    { postal_code: "first" },
+    { postal_code: "10001" },
+    { postal_code: "10002" },
+  ])
+  await bound.updateOne(
+    { id: ids[0] },
+    { $set: { "addresses.$[target].postalCode": "filtered" } },
+    { arrayFilters: [{ "target.postalCode": { $in: ["first", "10001"] } }] },
+  )
+  expect((await native.findOne({ _id: ids[0] }))?.addresses).toStrictEqual([
+    { postal_code: "filtered" },
+    { postal_code: "filtered" },
+    { postal_code: "10002" },
+  ])
+  await bound.updateOne({ id: ids[0] }, { $set: { "addresses.$[].postalCode": "all" } })
+  expect((await native.findOne({ _id: ids[0] }))?.addresses).toStrictEqual([
+    { postal_code: "all" },
+    { postal_code: "all" },
+    { postal_code: "all" },
+  ])
+})
+
 it("rejects invalid push targets and operands before driver work", async () => {
   const { bound } = await makePartialUpdateFixture("partial_update_push_invalid")
   const choiceDefinition = api.collection("partial_update_push_choices", {

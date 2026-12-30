@@ -7,7 +7,7 @@ import {
   type RootKey,
 } from "../field-model.js"
 import type { AtLeastOne } from "./constraints.js"
-import { joinPath, type FieldAtPath } from "./field-path.js"
+import { joinPath } from "./field-path.js"
 import {
   mapElementCondition,
   mapFilter,
@@ -33,6 +33,20 @@ type UpdateSetPathName<
   Prefix extends string,
   Root extends boolean,
 > = Root extends true ? (K extends RootKey<S> ? never : `${Prefix}${K}`) : `${Prefix}${K}`
+type PositionalSegment = "$" | "$[]" | `$[${string}]`
+type ElementUpdatePaths<E, Prefix extends string> = E extends {
+  readonly kind: "object"
+  readonly children?: infer C
+}
+  ? C extends FieldShape
+    ? | `${Prefix}$`
+      | `${Prefix}$[]`
+      | `${Prefix}$[${string}]`
+      | UpdateSetPath<C, `${Prefix}$.`, false>
+      | UpdateSetPath<C, `${Prefix}$[].`, false>
+      | UpdateSetPath<C, `${Prefix}$[${string}].`, false>
+    : never
+  : `${Prefix}$` | `${Prefix}$[]` | `${Prefix}$[${string}]`
 type UpdateSetPath<
   S extends FieldShape,
   Prefix extends string = "",
@@ -45,12 +59,61 @@ type UpdateSetPath<
           ? UpdateSetPath<C, `${Prefix}${K}.`, false>
           : never
         : never)
+    | (S[K] extends { readonly kind: "array"; readonly element?: infer E }
+        ? E extends FieldShape[string]
+          ? ElementUpdatePaths<E, `${Prefix}${K}.`>
+          : never
+        : never)
 }[keyof S & string]
+type PositionalFieldAtPath<
+  S extends FieldShape,
+  Path extends string,
+> = Path extends `${infer H}.${infer T}`
+  ? H extends keyof S
+    ? S[H] extends { readonly kind: "array"; readonly element?: infer E }
+      ? T extends `$.${infer Rest}` | `$[].${infer Rest}` | `$[${string}].${infer Rest}`
+        ? E extends { readonly kind: "object"; readonly children?: infer C }
+          ? C extends FieldShape
+            ? PositionalFieldAtPath<C, Rest>
+            : never
+          : never
+        : T extends PositionalSegment
+          ? E
+          : never
+      : S[H] extends { readonly kind: "object"; readonly children?: infer C }
+        ? C extends FieldShape
+          ? PositionalFieldAtPath<C, T>
+          : never
+        : never
+    : never
+  : Path extends keyof S
+    ? S[Path]
+    : never
 type UpdateValue<F> = F extends { readonly kind: "object"; readonly children?: infer C }
   ? C extends FieldShape
     ? DocumentOf<C> | (F extends { readonly isNullable: true } ? null : never)
     : FieldValueOf<F> | (F extends { readonly isNullable: true } ? null : never)
   : FieldValueOf<F> | (F extends { readonly isNullable: true } ? null : never)
+type PositionalDescendantPaths<E, Prefix extends string> = E extends {
+  readonly kind: "object"
+  readonly children?: infer C
+}
+  ? C extends FieldShape
+    ? {
+        [K in keyof C & string]:
+          | (C[K] extends { readonly isOptional: true }
+              ? `${Prefix}$.${K}` | `${Prefix}$[].${K}` | `${Prefix}$[${string}].${K}`
+              : never)
+          | (C[K] extends { readonly kind: "object"; readonly children?: infer Nested }
+              ? Nested extends FieldShape
+                ? | UpdateDescendantPaths<Nested, `${Prefix}$.${K}.`>
+                  | UpdateDescendantPaths<Nested, `${Prefix}$[].${K}.`>
+                  | UpdateDescendantPaths<Nested, `${Prefix}$[${string}].${K}.`>
+                : never
+              : never)
+      }[keyof C & string]
+    : never
+  : never
 type UpdateDescendantPaths<S extends FieldShape, Prefix extends string = ""> = {
   [K in keyof S & string]:
     | (S[K] extends { readonly isOptional: true } ? `${Prefix}${K}` : never)
@@ -59,10 +122,15 @@ type UpdateDescendantPaths<S extends FieldShape, Prefix extends string = ""> = {
           ? UpdateDescendantPaths<C, `${Prefix}${K}.`>
           : never
         : never)
+    | (S[K] extends { readonly kind: "array"; readonly element?: infer E }
+        ? E extends FieldShape[string]
+          ? PositionalDescendantPaths<E, `${Prefix}${K}.`>
+          : never
+        : never)
 }[keyof S & string]
 type NonEmpty<T> = AtLeastOne<T>
 type UpdateNumericPath<S extends FieldShape> = {
-  [P in UpdateSetPath<S>]: FieldAtPath<S, P> extends {
+  [P in UpdateSetPath<S>]: PositionalFieldAtPath<S, P> extends {
     readonly kind: "number" | "decimal128"
     readonly isOptional: false
     readonly isNullable: false
@@ -71,18 +139,18 @@ type UpdateNumericPath<S extends FieldShape> = {
     : never
 }[UpdateSetPath<S>]
 type UpdateComparisonPath<S extends FieldShape> = {
-  [P in UpdateSetPath<S>]: FieldAtPath<S, P> extends { readonly kind: "object" | "array" }
+  [P in UpdateSetPath<S>]: PositionalFieldAtPath<S, P> extends { readonly kind: "object" | "array" }
     ? never
     : P
 }[UpdateSetPath<S>]
 type UpdateCurrentDatePath<S extends FieldShape> = {
-  [P in UpdateSetPath<S>]: FieldAtPath<S, P> extends { readonly kind: "date" } ? P : never
+  [P in UpdateSetPath<S>]: PositionalFieldAtPath<S, P> extends { readonly kind: "date" } ? P : never
 }[UpdateSetPath<S>]
 type UpdateComparisonValue<F> =
   | FieldValueOf<F>
   | (F extends { readonly isNullable: true } ? null : never)
 type UpdatePushPath<S extends FieldShape> = {
-  [P in UpdateSetPath<S>]: FieldAtPath<S, P> extends {
+  [P in UpdateSetPath<S>]: PositionalFieldAtPath<S, P> extends {
     readonly kind: "array"
     readonly element?: infer E
     readonly isOptional: false
@@ -112,7 +180,9 @@ type UpdateArrayElement<E> = E extends { readonly kind: "object"; readonly child
     ? never
     : FieldValueOf<E> | (E extends { readonly isNullable: true } ? null : never)
 type UpdatePullPath<S extends FieldShape> = {
-  [P in UpdateSetPath<S>]: FieldAtPath<S, P> extends { readonly kind: "array" } ? P : never
+  [P in UpdateSetPath<S>]: PositionalFieldAtPath<S, P> extends { readonly kind: "array" }
+    ? P
+    : never
 }[UpdateSetPath<S>]
 type UpdatePullValue<F> = F extends { readonly element?: infer E }
   ? E extends { readonly kind: "object" }
@@ -138,35 +208,61 @@ const UPDATE_OPERATORS = [
 
 export type UpdateContext<S extends FieldShape> = {
   readonly $set?: NonEmpty<{
-    readonly [P in UpdateSetPath<S>]: UpdateValue<FieldAtPath<S, P>>
+    readonly [P in UpdateSetPath<S>]: UpdateValue<PositionalFieldAtPath<S, P>>
   }>
   readonly $unset?: NonEmpty<{ readonly [P in UpdateDescendantPaths<S>]: 1 }>
   readonly $inc?: NonEmpty<{
-    readonly [P in UpdateNumericPath<S>]: FieldValueOf<FieldAtPath<S, P>>
+    readonly [P in UpdateNumericPath<S>]: FieldValueOf<PositionalFieldAtPath<S, P>>
   }>
   readonly $mul?: NonEmpty<{
-    readonly [P in UpdateNumericPath<S>]: FieldValueOf<FieldAtPath<S, P>>
+    readonly [P in UpdateNumericPath<S>]: FieldValueOf<PositionalFieldAtPath<S, P>>
   }>
   readonly $min?: NonEmpty<{
-    readonly [P in UpdateComparisonPath<S>]: UpdateComparisonValue<FieldAtPath<S, P>>
+    readonly [P in UpdateComparisonPath<S>]: UpdateComparisonValue<PositionalFieldAtPath<S, P>>
   }>
   readonly $max?: NonEmpty<{
-    readonly [P in UpdateComparisonPath<S>]: UpdateComparisonValue<FieldAtPath<S, P>>
+    readonly [P in UpdateComparisonPath<S>]: UpdateComparisonValue<PositionalFieldAtPath<S, P>>
   }>
   readonly $currentDate?: NonEmpty<{
     readonly [P in UpdateCurrentDatePath<S>]: true | { readonly $type: "date" }
   }>
   readonly $push?: NonEmpty<{
-    readonly [P in UpdatePushPath<S>]: UpdatePushValue<FieldAtPath<S, P>>
+    readonly [P in UpdatePushPath<S>]: UpdatePushValue<PositionalFieldAtPath<S, P>>
   }>
   readonly $addToSet?: NonEmpty<{
-    readonly [P in UpdatePushPath<S>]: UpdatePushValue<FieldAtPath<S, P>>
+    readonly [P in UpdatePushPath<S>]: UpdatePushValue<PositionalFieldAtPath<S, P>>
   }>
   readonly $pull?: NonEmpty<{
-    readonly [P in UpdatePullPath<S>]: UpdatePullValue<FieldAtPath<S, P>>
+    readonly [P in UpdatePullPath<S>]: UpdatePullValue<PositionalFieldAtPath<S, P>>
   }>
 }
 export type UpdateArgument<S extends FieldShape> = NonEmpty<UpdateContext<S>>
+type PositionalArrayFilterForElement<E> = E extends {
+  readonly kind: "object"
+  readonly children?: infer C
+}
+  ? C extends FieldShape
+    ? {
+        readonly [
+          P in keyof Filter<C> & string as P extends `$${string}` ? never : `${string}.${P}`
+        ]?: Filter<C>[P]
+      }
+    : never
+  : E extends FieldShape[string]
+    ? { readonly [identifier: string]: ScalarElementCondition<E> }
+    : never
+type PositionalArrayFilter<S extends FieldShape> = {
+  [K in keyof S & string]: S[K] extends { readonly kind: "array"; readonly element?: infer E }
+    ? PositionalArrayFilterForElement<E>
+    : S[K] extends { readonly kind: "object"; readonly children?: infer C }
+      ? C extends FieldShape
+        ? PositionalArrayFilter<C>
+        : never
+      : never
+}[keyof S & string]
+export type UpdateOptions<S extends FieldShape> = DriverOperationOptions<S> & {
+  readonly arrayFilters?: readonly PositionalArrayFilter<S>[]
+}
 
 export type UpdateResult = { matchedCount: number; modifiedCount: number }
 
@@ -519,7 +615,7 @@ export async function executeUpdate(
   native: Pick<DriverCollection, "updateOne" | "updateMany" | "writeConcern">,
   filter: Filter<FieldShape>,
   update: unknown,
-  options: DriverOperationOptions<FieldShape> | undefined,
+  options: UpdateOptions<FieldShape> | undefined,
   operation: "updateOne" | "updateMany",
 ): Promise<UpdateResult> {
   if (!plainRecord(filter))
@@ -529,11 +625,180 @@ export async function executeUpdate(
     "maxTimeMS",
     "hint",
     "collation",
+    "arrayFilters",
   ])
   const session = driverOptions.session as import("mongodb").ClientSession | undefined
   assertAcknowledgedConcern(native.writeConcern, session, operation)
   const mappedFilter = mapFilter(fields, filter, operation, false)
   const mappedUpdate = mapUpdate(fields, update as Record<string, unknown>, operation, mappedFilter)
+  const positionalIds = [
+    ...new Set(
+      Object.keys(mappedUpdate).flatMap((operator) =>
+        Object.keys(mappedUpdate[operator]!).flatMap((path) =>
+          [...path.matchAll(/\.\$\[([a-z][A-Za-z0-9]*)\]/g)].map((match) => match[1]!),
+        ),
+      ),
+    ),
+  ]
+  const positionalPaths = Object.keys(mappedUpdate).flatMap((operator) =>
+    Object.keys(mappedUpdate[operator]!),
+  )
+  const firstPositionPaths = positionalPaths
+    .map((path) => path.match(/^(.*)\.\$(?:\.|$)/)?.[1])
+    .filter((path): path is string => path !== undefined)
+  const firstPositionArrays = [...new Set(firstPositionPaths)]
+  if (
+    firstPositionArrays.length > 1 ||
+    positionalPaths.some((path) => (path.match(/\.\$(?:\.|$)/g)?.length ?? 0) > 1)
+  )
+    inputError(
+      "update",
+      "ambiguousPositionalBinding",
+      "one positional array binding",
+      "multiple positional bindings",
+      undefined,
+      operation,
+    )
+  if (firstPositionArrays.length > 0) {
+    const otherArrayConditions = collectArrayConditionPaths(fields, mappedFilter, operation).filter(
+      (path) => path !== firstPositionArrays[0],
+    )
+    if (otherArrayConditions.length > 0)
+      inputError(
+        "filter",
+        "ambiguousPositionalBinding",
+        `only the ${firstPositionArrays[0]} array may bind $`,
+        otherArrayConditions.join(", "),
+        undefined,
+        operation,
+      )
+    const arrayPath = firstPositionArrays[0]!
+    if (!filterHasElemMatch(mappedFilter, arrayPath))
+      inputError(
+        "filter",
+        "missingPositionalBinding",
+        `matching $elemMatch condition on ${arrayPath}`,
+        "missing binding",
+        undefined,
+        operation,
+      )
+  }
+  if (positionalIds.length > 0) {
+    const rawFilters = driverOptions.arrayFilters
+    if (!Array.isArray(rawFilters))
+      inputError(
+        "arrayFilters",
+        "missingArrayFilter",
+        "one filter per positional identifier",
+        "missing",
+        undefined,
+        operation,
+      )
+    const used = new Set<string>()
+    const mappedFilters = (rawFilters as unknown[]).map((entry: unknown, index: number) => {
+      if (!plainRecord(entry))
+        inputError(
+          `arrayFilters.${index}`,
+          "invalidFilter",
+          "plain object",
+          actualKind(entry),
+          undefined,
+          operation,
+        )
+      const entries = ownDataSnapshot(
+        entry as Record<string, unknown>,
+        operation,
+        `arrayFilters.${index}`,
+        "input",
+      )
+      const ids = [...new Set(Object.keys(entries).map((key) => key.split(".")[0]!))]
+      if (ids.length !== 1 || !positionalIds.includes(ids[0]!))
+        inputError(
+          `arrayFilters.${index}`,
+          "invalidArrayFilterIdentifier",
+          positionalIds.join(", "),
+          ids.join(", "),
+          undefined,
+          operation,
+        )
+      const identifier = ids[0]!
+      if (used.has(identifier))
+        inputError(
+          `arrayFilters.${index}`,
+          "duplicateArrayFilter",
+          "one filter per identifier",
+          identifier,
+          undefined,
+          operation,
+        )
+      used.add(identifier)
+      const arrayPath = positionalPaths
+        .find((path) => path.includes(`.$[${identifier}]`))!
+        .split(`.$[${identifier}]`)[0]!
+      const resolved = resolvePositionalArray(fields, arrayPath, operation)
+      if (resolved.kind !== "array" || !resolved.element)
+        inputError(
+          arrayPath,
+          "unsupportedArrayFilter",
+          "array field",
+          resolved.kind,
+          undefined,
+          operation,
+        )
+      const element = resolved.element!
+      if (element.kind !== "object" || !element.children) {
+        if (Object.keys(entries).length !== 1 || !Object.hasOwn(entries, identifier))
+          inputError(
+            `arrayFilters.${index}`,
+            "unsupportedArrayFilter",
+            "one scalar element condition",
+            "nested scalar field path",
+            undefined,
+            operation,
+          )
+        return {
+          [identifier]: mapElementCondition(
+            resolved,
+            entries[identifier],
+            `arrayFilters.${index}.${identifier}`,
+            `${arrayPath}.${identifier}`,
+            operation,
+            false,
+          ),
+        }
+      }
+      const stripped: Record<string, unknown> = Object.create(null) as Record<string, unknown>
+      for (const [key, value] of Object.entries(entries))
+        stripped[key.slice(identifier.length + 1)] = value
+      return Object.fromEntries(
+        Object.entries(mapFilter(element.children, stripped, operation, false)).map(
+          ([key, value]) => [`${identifier}.${key}`, value],
+        ),
+      )
+    })
+    if (
+      used.size !== positionalIds.length ||
+      positionalIds.some((identifier) => !used.has(identifier))
+    )
+      inputError(
+        "arrayFilters",
+        "missingArrayFilter",
+        positionalIds.join(", "),
+        [...used].join(", "),
+        undefined,
+        operation,
+      )
+    driverOptions.arrayFilters = mappedFilters
+  } else if (driverOptions.arrayFilters !== undefined) {
+    inputError(
+      "arrayFilters",
+      "unusedArrayFilter",
+      "no arrayFilters without $[identifier]",
+      "arrayFilters supplied",
+      undefined,
+      operation,
+    )
+  }
   if (operation === "updateOne" && !hasFilterCondition(mappedFilter, operation))
     inputError("filter", "emptyFilter", "non-empty filter", "empty object", undefined, operation)
   const result =
@@ -545,4 +810,71 @@ export async function executeUpdate(
         ? await native.updateOne(mappedFilter, mappedUpdate, driverOptions)
         : await native.updateMany(mappedFilter, mappedUpdate, driverOptions)
   return assertUpdateResult(result, operation)
+}
+
+function collectArrayConditionPaths(
+  fields: FieldShape,
+  filter: Record<string, unknown>,
+  operation: "updateOne" | "updateMany",
+): string[] {
+  const paths: string[] = []
+  for (const [path, condition] of Object.entries(filter)) {
+    if (path === "$and" && Array.isArray(condition)) {
+      for (const branch of condition)
+        if (plainRecord(branch))
+          paths.push(...collectArrayConditionPaths(fields, branch, operation))
+      continue
+    }
+    if (path.startsWith("$")) continue
+    try {
+      if (resolvePositionalArray(fields, path, operation).kind === "array") paths.push(path)
+    } catch (error) {
+      if (!(error instanceof MongoShapeValidationError)) throw error
+    }
+  }
+  return paths
+}
+
+function filterHasElemMatch(filter: Record<string, unknown>, arrayPath: string): boolean {
+  for (const [path, condition] of Object.entries(filter)) {
+    if (path === arrayPath && plainRecord(condition) && Object.hasOwn(condition, "$elemMatch"))
+      return true
+    if (path === "$and" && Array.isArray(condition))
+      if (condition.some((branch) => plainRecord(branch) && filterHasElemMatch(branch, arrayPath)))
+        return true
+  }
+  return false
+}
+
+function resolvePositionalArray(
+  fields: FieldShape,
+  path: string,
+  operation: "updateOne" | "updateMany",
+): FieldShape[string] {
+  let current = fields
+  let result: FieldShape[string] | undefined
+  const parts = path.split(".")
+  for (let index = 0; index < parts.length; index++) {
+    const part = parts[index]!
+    if (part === "$" || part === "$[]" || /^\$\[[a-z][A-Za-z0-9]*\]$/.test(part)) {
+      const element = result?.element
+      if (!element)
+        inputError(
+          path,
+          "unsupportedArrayFilter",
+          "array element path",
+          "non-array path",
+          undefined,
+          operation,
+        )
+      current = element!.kind === "object" && element!.children ? element!.children : current
+      result = element
+      continue
+    }
+    result = current[part] ?? Object.values(current).find((field) => field.storedName === part)
+    if (!result)
+      inputError(path, "unknownField", "declared array path", "unknown field", undefined, operation)
+    if (result!.kind === "object" && result!.children) current = result!.children
+  }
+  return result!
 }
