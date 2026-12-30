@@ -69,6 +69,26 @@ type UpdateDescendantPaths<
         : never)
 }[keyof S & string]
 type NonEmpty<T> = AtLeastOne<T>
+type UpdateNumericPath<S extends FieldShape> = {
+  [P in UpdateSetPath<S>]: FieldAtPath<S, P> extends {
+    readonly kind: "number" | "decimal128"
+    readonly isOptional: false
+    readonly isNullable: false
+  }
+    ? P
+    : never
+}[UpdateSetPath<S>]
+type UpdateComparisonPath<S extends FieldShape> = {
+  [P in UpdateSetPath<S>]: FieldAtPath<S, P> extends { readonly kind: "object" | "array" }
+    ? never
+    : P
+}[UpdateSetPath<S>]
+type UpdateCurrentDatePath<S extends FieldShape> = {
+  [P in UpdateSetPath<S>]: FieldAtPath<S, P> extends { readonly kind: "date" } ? P : never
+}[UpdateSetPath<S>]
+type UpdateComparisonValue<F> =
+  | FieldValueOf<F>
+  | (F extends { readonly isNullable: true } ? null : never)
 type UpdatePushPath<S extends FieldShape> = {
   [P in UpdateSetPath<S>]: FieldAtPath<S, P> extends {
     readonly kind: "array"
@@ -94,6 +114,18 @@ export type UpdateContext<S extends FieldShape> = {
   readonly $unset?: NonEmpty<{ readonly [P in UpdateDescendantPaths<S, "unset">]: 1 }>
   readonly $inc?: NonEmpty<{
     readonly [P in UpdateDescendantPaths<S, "inc">]: FieldValueOf<FieldAtPath<S, P>>
+  }>
+  readonly $mul?: NonEmpty<{
+    readonly [P in UpdateNumericPath<S>]: FieldValueOf<FieldAtPath<S, P>>
+  }>
+  readonly $min?: NonEmpty<{
+    readonly [P in UpdateComparisonPath<S>]: UpdateComparisonValue<FieldAtPath<S, P>>
+  }>
+  readonly $max?: NonEmpty<{
+    readonly [P in UpdateComparisonPath<S>]: UpdateComparisonValue<FieldAtPath<S, P>>
+  }>
+  readonly $currentDate?: NonEmpty<{
+    readonly [P in UpdateCurrentDatePath<S>]: true | { readonly $type: "date" }
   }>
   readonly $push?: NonEmpty<{
     readonly [P in UpdatePushPath<S>]: UpdatePushValue<FieldAtPath<S, P>>
@@ -141,13 +173,17 @@ function mapUpdate(
       operator !== "$set" &&
       operator !== "$unset" &&
       operator !== "$inc" &&
+      operator !== "$mul" &&
+      operator !== "$min" &&
+      operator !== "$max" &&
+      operator !== "$currentDate" &&
       operator !== "$push" &&
       operator !== "$addToSet"
     )
       inputError(
         `update.${operator}`,
         "unsupportedOperator",
-        "$set, $unset, $inc, $push or $addToSet",
+        "$set, $unset, $inc, $mul, $min, $max, $currentDate, $push or $addToSet",
         "string",
         undefined,
         operation,
@@ -213,6 +249,70 @@ function mapUpdate(
             path,
             "typeMismatch",
             field.kind,
+            actualKind(value),
+            fieldStoredPath,
+            operation,
+          )
+        mappedValues[resolved.storedPath] = value
+        continue
+      }
+      if (operator === "$mul") {
+        if (
+          (field.kind !== "number" && field.kind !== "decimal128") ||
+          field.isNullable ||
+          field.isOptional
+        )
+          inputError(
+            path,
+            "unsupportedMultiply",
+            "required non-nullable number or Decimal128 field",
+            actualKind(value),
+            fieldStoredPath,
+            operation,
+          )
+        if (!matchesField(field.kind, value))
+          inputError(
+            path,
+            "typeMismatch",
+            field.kind,
+            actualKind(value),
+            fieldStoredPath,
+            operation,
+          )
+        mappedValues[resolved.storedPath] = value
+        continue
+      }
+      if (operator === "$min" || operator === "$max") {
+        if (field.kind === "object" || field.kind === "array")
+          inputError(
+            path,
+            "unsupportedComparison",
+            "scalar field",
+            field.kind,
+            fieldStoredPath,
+            operation,
+          )
+        mappedValues[resolved.storedPath] = prepareUpdateFieldValue(
+          field,
+          value,
+          path,
+          resolved.storedPath,
+          operation,
+        )
+        continue
+      }
+      if (operator === "$currentDate") {
+        const validDateForm =
+          value === true ||
+          (plainRecord(value) &&
+            Object.keys(ownDataSnapshot(value, operation, `update.${operator}.${path}`, "input"))
+              .length === 1 &&
+            (value as Record<string, unknown>).$type === "date")
+        if (field.kind !== "date" || !validDateForm)
+          inputError(
+            path,
+            "unsupportedCurrentDate",
+            "date field and true or {$type: 'date'}",
             actualKind(value),
             fieldStoredPath,
             operation,

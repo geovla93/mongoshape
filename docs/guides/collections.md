@@ -8,12 +8,13 @@ Save this as `shop.ts` to use the examples in the [query](queries.md), [write](w
 
 ```ts
 import type { Db } from "mongodb"
-import { array, collection, mongoshape, number, object, objectId, oneOf, string } from "mongoshape"
+import { array, collection, date, mongoshape, number, object, objectId, oneOf, string } from "mongoshape"
 
 export const orders = collection("orders", {
   id: objectId("_id"),
   customerId: string("customer_id"),
   amount: number(),
+  updatedAt: date("updated_at").optional(),
   status: oneOf(["open", "paid"]).default("open"),
   tags: array(string()).default([]),
   shipping: object("shipping_address", {

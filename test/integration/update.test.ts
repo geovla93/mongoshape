@@ -11,6 +11,8 @@ const makePartialUpdateFixture = async (name: string) => {
     customerId: api.string("customer_id"),
     amount: api.number(),
     decimalAmount: api.decimal128(),
+    updatedAt: api.date("updated_at"),
+    processedAt: api.date("processed_at").optional(),
     nullableAmount: api.number().nullable(),
     optionalAmount: api.number().optional(),
     status: api.oneOf(["open", "paid"]),
@@ -40,6 +42,7 @@ const makePartialUpdateFixture = async (name: string) => {
       customer_id: `c${index}`,
       amount: 10 + index,
       decimalAmount: api.Decimal128.fromString("1.0"),
+      updated_at: new Date("2025-01-01T00:00:00.000Z"),
       nullableAmount: 2,
       optionalAmount: 3,
       status: index === 0 ? "paid" : "open",
@@ -187,6 +190,36 @@ it("increments required numeric fields with the matching numeric value type", as
       api.MongoShapeValidationError,
     )
   expect(updateOneSpy).not.toHaveBeenCalled()
+})
+
+it("applies numeric, comparison and current date updates without insert defaults", async () => {
+  const { bound, defaultCalls, ids, native } = await makePartialUpdateFixture(
+    "partial_update_scalar_operators",
+  )
+  const oldDate = new Date("2025-01-01T00:00:00.000Z")
+  await expect(
+    bound.updateOne(
+      { id: ids[1] },
+      {
+        $mul: { amount: 3, decimalAmount: api.Decimal128.fromString("2") },
+        $min: { optionalAmount: 2, updatedAt: new Date("2024-01-01T00:00:00.000Z") },
+        $max: { status: "paid" },
+        $currentDate: { processedAt: true },
+      },
+    ),
+  ).resolves.toStrictEqual({ matchedCount: 1, modifiedCount: 1 })
+  const saved = await native.findOne({ _id: ids[1] })
+  expect(saved).toMatchObject({
+    amount: 33,
+    decimalAmount: api.Decimal128.fromString("2.0"),
+    optionalAmount: 2,
+    status: "paid",
+  })
+  expect(saved!.updated_at.getTime()).toBe(
+    Math.min(oldDate.getTime(), Date.parse("2024-01-01T00:00:00.000Z")),
+  )
+  expect(saved!.processed_at).toBeInstanceOf(Date)
+  expect(defaultCalls()).toBe(0)
 })
 
 it("updates a selected field while preserving a malformed unrelated stored field", async () => {

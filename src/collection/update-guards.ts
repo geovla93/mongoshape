@@ -34,42 +34,29 @@ type UpdateMapWithinPathConflict<U, K extends PropertyKey> = U extends unknown
     ? UpdateWithinPathConflictInMaps<U[K]>
     : never
   : never
-type UpdateConflicts<U> =
-  | UpdatePathConflict<
-      UpdatePathsOf<U, "$set">,
-      UpdatePathsOf<U, "$unset"> | UpdatePathsOf<U, "$inc">
-    >
-  | UpdatePathConflict<UpdatePathsOf<U, "$unset">, UpdatePathsOf<U, "$inc">>
-  | UpdatePathConflict<
-      UpdatePathsOf<U, "$push">,
-      | UpdatePathsOf<U, "$set">
-      | UpdatePathsOf<U, "$unset">
-      | UpdatePathsOf<U, "$inc">
-      | UpdatePathsOf<U, "$addToSet">
-    >
-  | UpdatePathConflict<
-      UpdatePathsOf<U, "$set"> | UpdatePathsOf<U, "$unset"> | UpdatePathsOf<U, "$inc">,
-      UpdatePathsOf<U, "$push"> | UpdatePathsOf<U, "$addToSet">
-    >
-  | UpdatePathConflict<
-      UpdatePathsOf<U, "$addToSet">,
-      | UpdatePathsOf<U, "$set">
-      | UpdatePathsOf<U, "$unset">
-      | UpdatePathsOf<U, "$inc">
-      | UpdatePathsOf<U, "$push">
-    >
-  | UpdatePathConflict<
-      | UpdatePathsOf<U, "$set">
-      | UpdatePathsOf<U, "$unset">
-      | UpdatePathsOf<U, "$inc">
-      | UpdatePathsOf<U, "$push">,
-      UpdatePathsOf<U, "$addToSet">
-    >
-  | UpdateMapWithinPathConflict<U, "$addToSet">
-  | UpdateMapWithinPathConflict<U, "$push">
-  | UpdateMapWithinPathConflict<U, "$set">
-  | UpdateMapWithinPathConflict<U, "$unset">
-  | UpdateMapWithinPathConflict<U, "$inc">
+type UpdateOperator =
+  | "$set"
+  | "$unset"
+  | "$inc"
+  | "$mul"
+  | "$min"
+  | "$max"
+  | "$currentDate"
+  | "$push"
+  | "$addToSet"
+type UpdatePathsExcept<U, Excluded extends UpdateOperator> = {
+  [Operator in UpdateOperator]: Operator extends Excluded ? never : UpdatePathsOf<U, Operator>
+}[UpdateOperator]
+type UpdateOperatorPathConflicts<U> = {
+  [Operator in UpdateOperator]: UpdatePathConflict<
+    UpdatePathsOf<U, Operator>,
+    UpdatePathsExcept<U, Operator>
+  >
+}[UpdateOperator]
+type UpdateOperatorWithinPathConflicts<U> = {
+  [Operator in UpdateOperator]: UpdateMapWithinPathConflict<U, Operator>
+}[UpdateOperator]
+type UpdateConflicts<U> = UpdateOperatorPathConflicts<U> | UpdateOperatorWithinPathConflicts<U>
 type InvalidUpdateAlternative<U> = U extends unknown
   ? UpdateConflicts<U> extends never
     ? never
@@ -138,6 +125,10 @@ type UpdateGuardPaths<U> =
   | UpdatePathsOf<U, "$set">
   | UpdatePathsOf<U, "$unset">
   | UpdatePathsOf<U, "$inc">
+  | UpdatePathsOf<U, "$mul">
+  | UpdatePathsOf<U, "$min">
+  | UpdatePathsOf<U, "$max">
+  | UpdatePathsOf<U, "$currentDate">
   | UpdatePathsOf<U, "$push">
   | UpdatePathsOf<U, "$addToSet">
 type UpdateGuardErrors<S extends FieldShape, F, U> = {

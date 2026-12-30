@@ -84,6 +84,11 @@ const adjusted = await db.shopOrders.updateMany(
 )
 await db.shopOrders.updateOne({ id: orderId }, { $push: { tags: "priority" } })
 await db.shopOrders.updateOne({ id: orderId }, { $addToSet: { tags: "priority" } })
+await db.shopOrders.updateOne(
+  { id: orderId },
+  { $mul: { amount: 2 }, $currentDate: { updatedAt: true } },
+)
+await db.shopOrders.updateOne({ id: orderId }, { $min: { amount: 100 } })
 ```
 
 | Operator | Use |
@@ -91,6 +96,9 @@ await db.shopOrders.updateOne({ id: orderId }, { $addToSet: { tags: "priority" }
 | `$set` | Assign a complete value to a declared field. |
 | `$unset` | Remove an optional field, including one with an insert default. |
 | `$inc` | Increment a required, non-nullable number or Decimal128 field with the matching numeric type. |
+| `$mul` | Multiply a required, non-nullable number or Decimal128 field with the matching numeric type. |
+| `$min` / `$max` | Replace a scalar field only when the supplied value is lower or higher. Values must match the declared field type. |
+| `$currentDate` | Set a declared Date field to the current date. Use `true` or `{ $type: "date" }`. |
 | `$push` | Append one scalar to a required, non-nullable array of scalars. Duplicates are allowed. |
 | `$addToSet` | Append a scalar only if absent. Existing duplicates remain and order is unspecified. |
 

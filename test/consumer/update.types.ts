@@ -6,6 +6,7 @@ import {
   number,
   decimal128,
   string,
+  date,
   object,
   array,
   oneOf,
@@ -54,6 +55,7 @@ const partialUpdateShape = collection("partial-update-shape", {
   id: objectId("_id"),
   amount: number(),
   amountDecimal: decimal128(),
+  updatedAt: date("updated_at"),
   nullableAmount: number().nullable(),
   optionalAmount: number().optional(),
   note: string().optional().default("new"),
@@ -207,6 +209,40 @@ void partialUpdateBound.updateMany(
     $unset: { note: 1 },
     $inc: { amount: 2 },
   },
+)
+void partialUpdateBound.updateOne(
+  { amount: 1 },
+  {
+    $mul: { amountDecimal: Decimal128.fromString("1.5") },
+    $min: { amount: 4 },
+    $max: { nullableAmount: null },
+    $currentDate: { updatedAt: true },
+  },
+)
+// @ts-expect-error Multiplication operands must match a required numeric field.
+void partialUpdateBound.updateOne({ amount: 1 }, { $mul: { amount: "2" } })
+// @ts-expect-error Optional numbers are not safe multiplication targets.
+void partialUpdateBound.updateOne({ amount: 1 }, { $mul: { optionalAmount: 2 } })
+// @ts-expect-error Current date only accepts declared Date fields.
+void partialUpdateBound.updateOne({ amount: 1 }, { $currentDate: { amount: true } })
+void partialUpdateBound.updateOne(
+  { guardedBox: { $hasValue: true } },
+  { $max: { "guardedBox.count": 4 } },
+)
+void partialUpdateBound.updateOne(
+  { amount: 1 },
+  // @ts-expect-error One path cannot have two update operators.
+  { $min: { amount: 1 }, $max: { amount: 2 } },
+)
+void partialUpdateBound.updateOne(
+  { amount: 1 },
+  // @ts-expect-error New operators share the existing cross-operator path conflict rule.
+  { $set: { amount: 2 }, $mul: { amount: 3 } },
+)
+void partialUpdateBound.updateOne(
+  { amount: 1 },
+  // @ts-expect-error An optional nested parent needs an unconditional guard for every operator.
+  { $min: { "shipping.postalCode": "10558" } },
 )
 void partialUpdateBound.updateOne({ amount: 1 }, { $push: { tags: "sale" } })
 const conditionalPushUpdate: { $push: { tags: "sale" } } | { $set: { amount: 2 } } =
