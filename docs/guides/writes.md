@@ -125,7 +125,7 @@ await db.shopOrders.updateOne(
 )
 ```
 
-The same parent condition applies to dotted `$unset`, `$inc`, `$mul`, `$min`, `$max`, `$currentDate`, `$push`, and `$addToSet` paths. If the order has no address, set the whole field with `$set: { shipping: { postalCode: "11527", city: "Athens" } }`.
+The same parent condition applies to dotted `$unset`, `$inc`, `$mul`, `$min`, `$max`, `$currentDate`, `$push`, and `$addToSet` paths. If the order has no address, set the whole field with `$set: { shipping: { postalCode: "11527", country: "GR" } }`.
 
 ## Delete matching documents
 

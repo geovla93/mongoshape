@@ -121,16 +121,7 @@ type MissingUpdateGuard<
       : false
     : never
   : never
-type UpdateGuardPaths<U> =
-  | UpdatePathsOf<U, "$set">
-  | UpdatePathsOf<U, "$unset">
-  | UpdatePathsOf<U, "$inc">
-  | UpdatePathsOf<U, "$mul">
-  | UpdatePathsOf<U, "$min">
-  | UpdatePathsOf<U, "$max">
-  | UpdatePathsOf<U, "$currentDate">
-  | UpdatePathsOf<U, "$push">
-  | UpdatePathsOf<U, "$addToSet">
+type UpdateGuardPaths<U> = UpdatePathsOf<U, UpdateOperator>
 type UpdateGuardErrors<S extends FieldShape, F, U> = {
   [Path in UpdateGuardPaths<U> & string]: MissingUpdateGuard<S, Path, F>
 }[UpdateGuardPaths<U> & string]

@@ -211,14 +211,14 @@ it("completes scalar update operators and diagnoses invalid update operands", ()
   probe.setSource(diagnosticSource)
   const diagnostics = probe.diagnostics()
   expect(diagnostics).toHaveLength(4)
-  expect(diagnostics.map((diagnostic) => diagnostic.start)).toEqual(
-    expect.arrayContaining([
-      diagnosticSource.indexOf('amount: "bad"'),
-      diagnosticSource.lastIndexOf('amount: "bad"'),
-      diagnosticSource.indexOf("$currentDate: { amount"),
-      diagnosticSource.indexOf("$max: { id"),
-    ]),
+  const sourceLines = diagnosticSource.split("\n")
+  const actualLines = diagnostics
+    .map((diagnostic) => diagnostic.file?.getLineAndCharacterOfPosition(diagnostic.start!).line)
+    .sort()
+  const expectedLines = ["$mul:", "$min:", "$currentDate:", "$max:"].map((operator) =>
+    sourceLines.findIndex((line) => line.includes(operator)),
   )
+  expect(actualLines).toEqual(expectedLines.sort())
 }, 120_000)
 
 it("keeps custom root identifier inference and diagnoses missing IDs and mixed-kind joins", () => {

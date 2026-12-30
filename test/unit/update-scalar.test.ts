@@ -21,7 +21,7 @@ const scalarUpdates = collection("scalar-updates", {
   label: string(),
   optionalAmount: number().optional(),
   box: object({ value: number("stored_value") }),
-  shipping: object({ value: number(), at: date() }).optional(),
+  shipping: object("shipping_address", { value: number("shipping_value"), at: date() }).optional(),
 })
 
 it("maps numeric multiplication through updateOne", async () => {
@@ -130,9 +130,9 @@ it("maps a guarded nested scalar update and keeps root IDs immutable", async () 
   ).resolves.toStrictEqual({ matchedCount: 1, modifiedCount: 1 })
   expect(updateOne).toHaveBeenCalledExactlyOnceWith(
     {
-      $and: [{ total_amount: 1 }, { shipping: { $exists: true, $ne: null } }],
+      $and: [{ total_amount: 1 }, { shipping_address: { $exists: true, $ne: null } }],
     },
-    { $min: { "shipping.value": 3 } },
+    { $min: { "shipping_address.shipping_value": 3 } },
   )
   await expect(
     bound.updateOne({ amount: 1 }, { $max: { id: "root-id" } } as never),
