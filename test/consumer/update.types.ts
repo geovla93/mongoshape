@@ -212,6 +212,16 @@ void partialUpdateBound.updateMany(
 )
 void partialUpdateBound.updateOne(
   { amount: 1 },
+  { $push: { addresses: { $each: [{ postalCode: "10558" }, { postalCode: "11527" }] } } },
+)
+void partialUpdateBound.updateMany({}, { $addToSet: { tags: { $each: ["sale", "paid"] } } })
+void partialUpdateBound.updateOne({ amount: 1 }, { $pull: { tags: { $in: ["sale", "paid"] } } })
+void partialUpdateBound.updateOne(
+  { amount: 1 },
+  { $pull: { addresses: { postalCode: { $in: ["10558", "11527"] } } } },
+)
+void partialUpdateBound.updateOne(
+  { amount: 1 },
   {
     $mul: { amountDecimal: Decimal128.fromString("1.5") },
     $min: { amount: 4 },

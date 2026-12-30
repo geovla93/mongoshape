@@ -44,6 +44,7 @@ type UpdateOperator =
   | "$currentDate"
   | "$push"
   | "$addToSet"
+  | "$pull"
 type UpdatePathsExcept<U, Excluded extends UpdateOperator> = {
   [Operator in UpdateOperator]: Operator extends Excluded ? never : UpdatePathsOf<U, Operator>
 }[UpdateOperator]

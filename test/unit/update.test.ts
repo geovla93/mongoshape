@@ -1,5 +1,6 @@
 import { expect, it, vi } from "vitest"
-import { collection, mongoshape, number, objectId, string } from "../../src/index.ts"
+import { ObjectId } from "mongodb"
+import { array, collection, mongoshape, number, object, objectId, string } from "../../src/index.ts"
 import { driverDb } from "../helpers/driver.ts"
 
 const orders = collection("orders", {
@@ -30,4 +31,77 @@ it("rejects an acknowledged update with a missing modified count", async () => {
     phase: "result",
     reason: "invalidUpdateResult",
   })
+})
+
+it("maps each pushed embedded value without applying insert defaults", async () => {
+  const updateOne = vi
+    .fn()
+    .mockResolvedValue({ acknowledged: true, matchedCount: 1, modifiedCount: 1 })
+  const definition = collection("orders", {
+    id: objectId("_id"),
+    items: array(
+      "item_list",
+      object("item_list", {
+        productId: string("product_id"),
+        quantity: number(),
+        label: string().optional().default("new"),
+      }),
+    ),
+  })
+  const bound = mongoshape(driverDb({ updateOne }), { schema: { orders: definition } }).orders
+
+  await expect(
+    bound.updateOne(
+      { id: new ObjectId() },
+      { $push: { items: { $each: [{ productId: "p1", quantity: 2 }] } } },
+    ),
+  ).resolves.toStrictEqual({ matchedCount: 1, modifiedCount: 1 })
+  expect(updateOne).toHaveBeenCalledWith(
+    { _id: expect.anything() },
+    { $push: { item_list: { $each: [{ product_id: "p1", quantity: 2 }] } } },
+  )
+  await expect(
+    bound.updateOne(
+      { id: new ObjectId() },
+      { $addToSet: { items: { productId: "p2", quantity: 1 } } },
+    ),
+  ).resolves.toStrictEqual({ matchedCount: 1, modifiedCount: 1 })
+  expect(updateOne).toHaveBeenCalledWith(
+    { _id: expect.anything() },
+    { $addToSet: { item_list: { product_id: "p2", quantity: 1 } } },
+  )
+})
+
+it("maps a pull element condition and rejects invalid batch elements before execution", async () => {
+  const updateOne = vi
+    .fn()
+    .mockResolvedValue({ acknowledged: true, matchedCount: 1, modifiedCount: 1 })
+  const definition = collection("orders", {
+    id: objectId("_id"),
+    addresses: array(
+      "address_list",
+      object({ postalCode: string("postal_code"), score: number() }),
+    ),
+  })
+  const bound = mongoshape(driverDb({ updateOne }), { schema: { orders: definition } }).orders
+
+  await expect(
+    bound.updateOne(
+      { id: new ObjectId() },
+      { $pull: { addresses: { postalCode: { $in: ["10558", "11527"] }, score: { $gte: 2 } } } },
+    ),
+  ).resolves.toStrictEqual({ matchedCount: 1, modifiedCount: 1 })
+  expect(updateOne).toHaveBeenCalledWith(
+    { _id: expect.anything() },
+    { $pull: { address_list: { postal_code: { $in: ["10558", "11527"] }, score: { $gte: 2 } } } },
+  )
+
+  await expect(
+    bound.updateOne(
+      { id: new ObjectId() },
+      // @ts-expect-error Invalid embedded values must be rejected.
+      { $push: { addresses: { $each: [{ postalCode: "10558", score: "high" }] } } },
+    ),
+  ).rejects.toMatchObject({ reason: "typeMismatch" })
+  expect(updateOne).toHaveBeenCalledTimes(1)
 })

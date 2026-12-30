@@ -11,11 +11,11 @@ export type ValuesAtKey<T, K extends PropertyKey> = T extends unknown
   : never
 
 export type Exact<T, Allowed> = T &
-  Record<Exclude<KeysOfUnion<T>, keyof Allowed>, never> &
+  Record<Exclude<KeysOfUnion<T>, KeysOfUnion<Allowed>>, never> &
   (NonNullable<T> extends Record<string, unknown>
     ? {
-        [K in keyof T & keyof Allowed]?: NonNullable<T[K]> extends readonly (infer Item)[]
-          ? NonNullable<Allowed[K]> extends readonly (infer AllowedItem)[]
+        [K in keyof T & KeysOfUnion<Allowed>]?: NonNullable<T[K]> extends readonly (infer Item)[]
+          ? NonNullable<ValuesAtKey<Allowed, K>> extends readonly (infer AllowedItem)[]
             ? | (
                   | Exact<Exclude<Item, null | undefined>, Exclude<AllowedItem, null | undefined>>
                   | Extract<Item, null | undefined>
@@ -23,8 +23,9 @@ export type Exact<T, Allowed> = T &
               | Extract<T[K], null | undefined>
             : T[K]
           : NonNullable<T[K]> extends Record<string, unknown>
-            ? NonNullable<Allowed[K]> extends Record<string, unknown>
-              ? Exact<NonNullable<T[K]>, NonNullable<Allowed[K]>> | Extract<T[K], null | undefined>
+            ? NonNullable<ValuesAtKey<Allowed, K>> extends Record<string, unknown>
+              ? | Exact<NonNullable<T[K]>, NonNullable<ValuesAtKey<Allowed, K>>>
+                | Extract<T[K], null | undefined>
               : T[K]
             : T[K]
       }

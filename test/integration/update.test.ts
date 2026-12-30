@@ -145,7 +145,6 @@ it("rejects invalid push targets and operands before driver work", async () => {
   for (const [filter, update] of [
     [{ amount: 10 }, { $push: { amount: 1 } }],
     [{ amount: 10 }, { $push: { tags: 1 } }],
-    [{ amount: 10 }, { $push: { tags: { $each: ["paid"] } } }],
     [{ amount: 10 }, { $push: { tags: "paid" }, $set: { tags: ["paid"] } }],
     [{ amount: 10 }, { $push: {} }],
   ]) {
@@ -165,6 +164,58 @@ it("rejects invalid push targets and operands before driver work", async () => {
   )
   expect(updateOneSpy).not.toHaveBeenCalled()
   expect(updateManySpy).not.toHaveBeenCalled()
+})
+
+it("adds batches of embedded values and pulls matching mapped elements", async () => {
+  let defaultCalls = 0
+  const definition = api.collection("partial_update_array_mutations", {
+    id: api.objectId("_id"),
+    addresses: api.array(
+      "address_list",
+      api.object({
+        postalCode: api.string("postal_code"),
+        label: api
+          .string()
+          .optional()
+          .default(() => {
+            defaultCalls++
+            return "new"
+          }),
+      }),
+    ),
+    tags: api.array(api.string().nullable()),
+  })
+  const native = first.collection("partial_update_array_mutations")
+  const id = new api.ObjectId()
+  await native.insertOne({ _id: id, address_list: [{ postal_code: "10558" }], tags: ["old", null] })
+  const bound = api.mongoshape(first, { schema: { orders: definition } }).orders
+  const updateOneSpy = vi.spyOn(api.Collection.prototype, "updateOne")
+
+  await bound.updateOne(
+    { id },
+    { $push: { addresses: { $each: [{ postalCode: "11527" }, { postalCode: "17564" }] } } },
+  )
+  await bound.updateOne({ id }, { $addToSet: { addresses: { postalCode: "13564" } } })
+  await bound.updateOne({ id }, { $addToSet: { tags: { $each: [null, "new"] } } })
+  await bound.updateOne(
+    { id },
+    { $pull: { addresses: { postalCode: { $in: ["10558", "17564"] } } } },
+  )
+
+  expect(await native.findOne({ _id: id })).toMatchObject({
+    address_list: [{ postal_code: "11527" }, { postal_code: "13564" }],
+    tags: ["old", null, "new"],
+  })
+  expect(defaultCalls).toBe(0)
+  expect(updateOneSpy).toHaveBeenCalledTimes(4)
+  await expect(
+    bound.updateOne(
+      { id },
+      // @ts-expect-error Embedded update values must satisfy required child types.
+      { $push: { addresses: { $each: [{ postalCode: 2 }] } } },
+    ),
+  ).rejects.toMatchObject({ reason: "typeMismatch" })
+  expect(updateOneSpy).toHaveBeenCalledTimes(4)
 })
 
 it("increments required numeric fields with the matching numeric value type", async () => {

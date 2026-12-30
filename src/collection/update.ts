@@ -8,7 +8,13 @@ import {
 } from "../field-model.js"
 import type { AtLeastOne } from "./constraints.js"
 import { joinPath, type FieldAtPath } from "./field-path.js"
-import { mapFilter, type Filter } from "./filter.js"
+import {
+  mapElementCondition,
+  mapFilter,
+  type ElementConditionFor,
+  type Filter,
+  type ScalarElementCondition,
+} from "./filter.js"
 import { createUpdatePathResolver, hasFilterCondition } from "./update-guards.js"
 import {
   MongoShapeValidationError,
@@ -82,15 +88,32 @@ type UpdatePushPath<S extends FieldShape> = {
     readonly isOptional: false
     readonly isNullable: false
   }
-    ? E extends { readonly kind: "object" | "array" }
+    ? E extends { readonly kind: "array" }
       ? never
       : P
     : never
 }[UpdateSetPath<S>]
 type UpdatePushValue<F> = F extends { readonly kind: "array"; readonly element?: infer E }
-  ? E extends FieldShape[string]
-    ? FieldValueOf<E> | (E extends { readonly isNullable: true } ? null : never)
+  ? UpdateArrayElement<E> | { readonly $each: readonly UpdateArrayElement<E>[] }
+  : never
+type UpdateArrayElement<E> = E extends { readonly kind: "object"; readonly children?: infer C }
+  ? NonNullable<C> extends FieldShape
+    ? DocumentOf<NonNullable<C>>
     : never
+  : E extends { readonly kind: "array" }
+    ? never
+    : FieldValueOf<E> | (E extends { readonly isNullable: true } ? null : never)
+type UpdatePullPath<S extends FieldShape> = {
+  [P in UpdateSetPath<S>]: FieldAtPath<S, P> extends { readonly kind: "array" } ? P : never
+}[UpdateSetPath<S>]
+type UpdatePullValue<F> = F extends { readonly element?: infer E }
+  ? E extends { readonly kind: "object" }
+    ? ElementConditionFor<F>
+    : E extends FieldShape[string]
+      ? | ScalarElementCondition<E>
+        | FieldValueOf<E>
+        | (E extends { readonly isNullable: true } ? null : never)
+      : never
   : never
 const UPDATE_OPERATORS = [
   "$set",
@@ -102,6 +125,7 @@ const UPDATE_OPERATORS = [
   "$currentDate",
   "$push",
   "$addToSet",
+  "$pull",
 ] as const
 
 export type UpdateContext<S extends FieldShape> = {
@@ -129,6 +153,9 @@ export type UpdateContext<S extends FieldShape> = {
   }>
   readonly $addToSet?: NonEmpty<{
     readonly [P in UpdatePushPath<S>]: UpdatePushValue<FieldAtPath<S, P>>
+  }>
+  readonly $pull?: NonEmpty<{
+    readonly [P in UpdatePullPath<S>]: UpdatePullValue<FieldAtPath<S, P>>
   }>
 }
 export type UpdateArgument<S extends FieldShape> = NonEmpty<UpdateContext<S>>
@@ -295,24 +322,90 @@ function mapUpdate(
           field.isNullable ||
           field.isOptional ||
           !field.element ||
-          field.element.kind === "object" ||
           field.element.kind === "array"
         )
           inputError(
             path,
             "unsupportedPush",
-            "required non-nullable array of scalars",
+            "required non-nullable array of scalar or embedded document values",
             actualKind(value),
             fieldStoredPath,
             operation,
           )
-        mappedValues[resolved.storedPath] = prepareUpdateFieldValue(
-          field.element!,
-          value,
-          path,
-          resolved.storedPath,
-          operation,
+        let items: readonly unknown[] | undefined
+        if (plainRecord(value) && Object.hasOwn(value, "$each")) {
+          const each = ownDataSnapshot(value, operation, `update.${operator}.${path}`, "input")
+          if (
+            Object.keys(each).length !== 1 ||
+            !Object.hasOwn(each, "$each") ||
+            !Array.isArray(each.$each)
+          )
+            inputError(
+              path,
+              "invalidArrayUpdate",
+              "single {$each: array} modifier",
+              actualKind(value),
+              resolved.storedPath,
+              operation,
+            )
+          items = arrayItems(
+            each.$each as readonly unknown[],
+            operation,
+            "input",
+            path,
+            resolved.storedPath,
+          )
+        }
+        const mappedItems = (items ?? [value]).map((item, index) =>
+          prepareUpdateFieldValue(
+            field.element!,
+            item,
+            `${path}.${index}`,
+            `${resolved.storedPath}.${index}`,
+            operation,
+          ),
         )
+        mappedValues[resolved.storedPath] = items ? { $each: mappedItems } : mappedItems[0]
+        continue
+      }
+      if (operator === "$pull") {
+        const element = field.kind === "array" ? field.element : undefined
+        if (!element)
+          return inputError(
+            path,
+            "unsupportedPull",
+            "array field with scalar or embedded document elements",
+            actualKind(value),
+            fieldStoredPath,
+            operation,
+          )
+        if (element.kind === "array")
+          return inputError(
+            path,
+            "unsupportedPull",
+            "array field with scalar or embedded document elements",
+            actualKind(value),
+            fieldStoredPath,
+            operation,
+          )
+        if (element.kind === "object" || plainRecord(value)) {
+          mappedValues[resolved.storedPath] = mapElementCondition(
+            field,
+            value,
+            path,
+            resolved.storedPath,
+            operation,
+            false,
+          )
+        } else {
+          mappedValues[resolved.storedPath] = prepareUpdateFieldValue(
+            element,
+            value,
+            path,
+            resolved.storedPath,
+            operation,
+          )
+        }
         continue
       }
       mappedValues[resolved.storedPath] = prepareUpdateFieldValue(
