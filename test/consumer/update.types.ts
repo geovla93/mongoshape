@@ -31,6 +31,8 @@ const paymentUpsertId: ObjectId | null = (await paymentUpsert).upsertedId
 void paymentUpsertId
 const paymentUpsertCount: number = (await paymentUpsert).upsertedCount
 void paymentUpsertCount
+// @ts-expect-error $setOnInsert requires an upsert option.
+void paymentOrdersBound.updateOne({ customerId: "c1" }, { $setOnInsert: { status: "open" } })
 void paymentOrdersBound.updateOne(
   { customerId: "c1" },
   // @ts-expect-error A custom root ID in $setOnInsert must match the declared identifier type.
@@ -118,6 +120,12 @@ void positionalTypeBound.updateOne(
   { id: new ObjectId() },
   { $set: { "names.$[name].name": "Ada" } },
   { arrayFilters: [{ "name.name": "before" }] },
+)
+void positionalTypeBound.updateOne(
+  { id: new ObjectId() },
+  // @ts-expect-error Positional update paths cannot be used with upsert.
+  { $set: { "names.$[].name": "Ada" } },
+  { upsert: true },
 )
 void positionalTypeBound.updateOne(
   { id: new ObjectId() },

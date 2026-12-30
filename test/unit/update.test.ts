@@ -1,6 +1,17 @@
 import { expect, it, vi } from "vitest"
-import { ObjectId } from "mongodb"
-import { array, collection, mongoshape, number, object, objectId, string } from "../../src/index.ts"
+import { Decimal128, ObjectId, UUID } from "mongodb"
+import {
+  array,
+  collection,
+  decimal128,
+  mongoshape,
+  number,
+  object,
+  objectId,
+  oneOf,
+  string,
+  uuid,
+} from "../../src/index.ts"
 import { driverDb } from "../helpers/driver.ts"
 
 const orders = collection("orders", {
@@ -85,8 +96,13 @@ it("rejects set-on-insert without upsert and conflicting custom IDs locally", as
     upsertedId: null,
   })
   const bound = mongoshape(driverDb({ updateOne }), { schema: { orders } }).orders
+  const updateAtRuntime = bound.updateOne as unknown as (
+    filter: unknown,
+    update: unknown,
+    options: unknown,
+  ) => Promise<unknown>
   await expect(
-    bound.updateOne({ customerId: "c1" }, { $setOnInsert: { amount: 25 } }, {}),
+    updateAtRuntime({ customerId: "c1" }, { $setOnInsert: { amount: 25 } }, {}),
   ).rejects.toMatchObject({ reason: "upsertRequired" })
   const filterId = new ObjectId()
   await expect(
@@ -97,6 +113,147 @@ it("rejects set-on-insert without upsert and conflicting custom IDs locally", as
     ),
   ).rejects.toMatchObject({ reason: "incompatibleUpsertId" })
   expect(updateOne).not.toHaveBeenCalled()
+})
+
+it("rejects duplicate unconditional equalities and non-boolean upsert options before driver work", async () => {
+  const updateOne = vi.fn()
+  const bound = mongoshape(driverDb({ updateOne }), { schema: { orders } }).orders
+  const id = new ObjectId()
+  await expect(
+    bound.updateOne(
+      { $and: [{ id }, { id: new ObjectId() }], customerId: "c1" },
+      { $set: { amount: 25 } },
+      { upsert: true },
+    ),
+  ).rejects.toMatchObject({ reason: "ambiguousUpsertEquality" })
+  await expect(
+    bound.updateOne({ customerId: "c1" }, { $set: { amount: 25 } }, {
+      upsert: "yes",
+    } as unknown as { upsert: boolean }),
+  ).rejects.toMatchObject({ reason: "invalidOption", path: "upsert" })
+  expect(updateOne).not.toHaveBeenCalled()
+})
+
+it("accepts equivalent UUID filter and insert IDs and returns typed string and UUID upsert IDs", async () => {
+  const stringId = vi.fn().mockResolvedValue({
+    acknowledged: true,
+    matchedCount: 0,
+    modifiedCount: 0,
+    upsertedCount: 1,
+    upsertedId: "created",
+  })
+  const stringDefinition = collection("string-ids", { id: string("_id"), label: string() })
+  const stringBound = mongoshape(driverDb({ updateOne: stringId }), {
+    schema: { stringDefinition },
+  }).stringDefinition
+  const stringResult = await stringBound.updateOne(
+    { id: "created", label: "new" },
+    { $setOnInsert: { id: "created" } },
+    { upsert: true },
+  )
+  const stringResultId: string | null = stringResult.upsertedId
+  expect(stringResultId).toBe("created")
+
+  const uuidValue = new UUID("00112233-4455-6677-8899-aabbccddeeff")
+  const uuidId = vi.fn().mockResolvedValue({
+    acknowledged: true,
+    matchedCount: 0,
+    modifiedCount: 0,
+    upsertedCount: 1,
+    upsertedId: uuidValue,
+  })
+  const uuidDefinition = collection("uuid-ids", { id: uuid("_id"), label: string() })
+  const uuidBound = mongoshape(driverDb({ updateOne: uuidId }), {
+    schema: { uuidDefinition },
+  }).uuidDefinition
+  const uuidResult = await uuidBound.updateOne(
+    { id: new UUID(uuidValue.toString()), label: "new" },
+    { $setOnInsert: { id: new UUID(uuidValue.toString()) } },
+    { upsert: true },
+  )
+  const uuidResultId: UUID | null = uuidResult.upsertedId
+  expect(uuidResultId).toBe(uuidValue)
+  expect(uuidId).toHaveBeenCalledOnce()
+})
+
+it("supports updateMany upserts with typed result fields", async () => {
+  const updateMany = vi.fn().mockResolvedValue({
+    acknowledged: true,
+    matchedCount: 0,
+    modifiedCount: 0,
+    upsertedCount: 0,
+    upsertedId: null,
+  })
+  const bound = mongoshape(driverDb({ updateMany }), { schema: { orders } }).orders
+  const result = await bound.updateMany(
+    { customerId: "c1" },
+    { $set: { amount: 25 } },
+    { upsert: true },
+  )
+  const typedId: ObjectId | null = result.upsertedId
+  expect(typedId).toBeNull()
+  expect(updateMany).toHaveBeenCalledOnce()
+})
+
+it("validates Decimal128 multiplication and both possible min and max values without reading", async () => {
+  const updateOne = vi.fn().mockResolvedValue({
+    acknowledged: true,
+    matchedCount: 0,
+    modifiedCount: 0,
+    upsertedCount: 0,
+    upsertedId: null,
+  })
+  const findOne = vi.fn()
+  const definition = collection("decimal-upserts", {
+    id: objectId("_id"),
+    amount: oneOf(["low", "high"]),
+    decimalAmount: decimal128(),
+  })
+  const bound = mongoshape(driverDb({ updateOne, findOne }), { schema: { definition } }).definition
+  await bound.updateOne(
+    { id: new ObjectId(), amount: "low" },
+    { $min: { amount: "high" }, $mul: { decimalAmount: Decimal128.fromString("2.50") } },
+    { upsert: true },
+  )
+  await bound.updateOne(
+    { id: new ObjectId(), amount: "low" },
+    { $max: { amount: "high" }, $mul: { decimalAmount: Decimal128.fromString("2.50") } },
+    { upsert: true },
+  )
+  expect(updateOne).toHaveBeenCalledTimes(2)
+  expect(findOne).not.toHaveBeenCalled()
+})
+
+it("validates embedded $set and array additions without remapping stored child names", async () => {
+  const updateOne = vi.fn().mockResolvedValue({
+    acknowledged: true,
+    matchedCount: 0,
+    modifiedCount: 0,
+    upsertedCount: 0,
+    upsertedId: null,
+  })
+  const definition = collection("embedded-upserts", {
+    id: objectId("_id"),
+    profile: object({ city: string("city_name") }),
+    items: array(object({ sku: string("sku_code"), quantity: number() })),
+  })
+  const bound = mongoshape(driverDb({ updateOne }), { schema: { definition } }).definition
+  await bound.updateOne(
+    { id: new ObjectId() },
+    {
+      $set: { profile: { city: "Athens" } },
+      $push: { items: { sku: "p1", quantity: 2 } },
+    },
+    { upsert: true },
+  )
+  expect(updateOne).toHaveBeenCalledWith(
+    { _id: expect.any(ObjectId) },
+    {
+      $set: { profile: { city_name: "Athens" } },
+      $push: { items: { sku_code: "p1", quantity: 2 } },
+    },
+    { upsert: true },
+  )
 })
 
 it("does not infer required values from disjunctions and requires custom upsert IDs", async () => {
@@ -121,6 +278,52 @@ it("does not infer required values from disjunctions and requires custom upsert 
     stringIdBound.updateOne({ label: "new" }, { $set: { label: "new" } }, { upsert: true }),
   ).rejects.toMatchObject({ reason: "missingField", path: "id" })
   expect(updateOne).not.toHaveBeenCalled()
+})
+
+it("rejects singleton membership and all predicates that can seed unsafe array fields", async () => {
+  const updateOne = vi.fn()
+  const definition = collection("array-filter-upserts", {
+    id: objectId("_id"),
+    label: string(),
+    tags: array(string()).optional(),
+  })
+  const bound = mongoshape(driverDb({ updateOne }), { schema: { definition } }).definition
+  await expect(
+    bound.updateOne({ tags: { $in: ["abc"] } }, { $set: { label: "new" } }, { upsert: true }),
+  ).rejects.toMatchObject({ reason: "ambiguousUpsertPredicate" })
+  await expect(
+    bound.updateOne({ tags: { $all: ["abc"] } }, { $set: { label: "new" } }, { upsert: true }),
+  ).rejects.toMatchObject({ reason: "ambiguousUpsertPredicate" })
+  await expect(
+    bound.updateOne(
+      { $and: [{ tags: { $in: ["abc"] } }] },
+      { $set: { label: "new" } },
+      { upsert: true },
+    ),
+  ).rejects.toMatchObject({ reason: "ambiguousUpsertPredicate" })
+  expect(updateOne).not.toHaveBeenCalled()
+})
+
+it("allows disjunctions and scalar membership when updates supply all required values", async () => {
+  const updateOne = vi.fn().mockResolvedValue({
+    acknowledged: true,
+    matchedCount: 0,
+    modifiedCount: 0,
+    upsertedCount: 0,
+    upsertedId: null,
+  })
+  const bound = mongoshape(driverDb({ updateOne }), { schema: { orders } }).orders
+  await bound.updateOne(
+    { $or: [{ customerId: "first" }, { customerId: "second" }] },
+    { $set: { customerId: "new", amount: 25 } },
+    { upsert: true },
+  )
+  await bound.updateOne(
+    { customerId: { $in: ["first"] } },
+    { $set: { customerId: "new", amount: 25 } },
+    { upsert: true },
+  )
+  expect(updateOne).toHaveBeenCalledTimes(2)
 })
 
 it("prepares untouched insert defaults in $setOnInsert and checks factories early", async () => {
@@ -153,6 +356,135 @@ it("prepares untouched insert defaults in $setOnInsert and checks factories earl
     { $set: { amount: 25 }, $setOnInsert: { status: "open", _id: expect.any(ObjectId) } },
     { upsert: true },
   )
+})
+
+it("keeps explicit nullable nulls and never restores defaults touched by update operators", async () => {
+  const updateOne = vi.fn().mockResolvedValue({
+    acknowledged: true,
+    matchedCount: 0,
+    modifiedCount: 0,
+    upsertedCount: 0,
+    upsertedId: null,
+  })
+  const defaultFactory = vi.fn(() => "default")
+  const arrayFactory = vi.fn(() => ["initial"])
+  const definition = collection("nullable-defaults", {
+    id: objectId("_id"),
+    customerId: string("customer_id"),
+    requiredNullable: string("required_nullable").nullable(),
+    defaulted: string("defaulted").optional().default(defaultFactory),
+    values: array("values", string()).optional().default(arrayFactory),
+  })
+  const bound = mongoshape(driverDb({ updateOne }), { schema: { definition } }).definition
+  await bound.updateOne(
+    { customerId: "c1" },
+    { $unset: { defaulted: 1 }, $pull: { values: "initial" } },
+    { upsert: true },
+  )
+  expect(updateOne).toHaveBeenCalledWith(
+    { customer_id: "c1" },
+    {
+      $unset: { defaulted: "" },
+      $pull: { values: "initial" },
+      $setOnInsert: { _id: expect.any(ObjectId), required_nullable: null },
+    },
+    { upsert: true },
+  )
+  expect(defaultFactory).not.toHaveBeenCalled()
+  expect(arrayFactory).not.toHaveBeenCalled()
+})
+
+it("does not generate defaults for fields already supplied by filter equalities", async () => {
+  const updateOne = vi.fn().mockResolvedValue({
+    acknowledged: true,
+    matchedCount: 0,
+    modifiedCount: 0,
+    upsertedCount: 0,
+    upsertedId: null,
+  })
+  const factory = vi.fn(() => "open")
+  const definition = collection("equality-defaults", {
+    id: objectId("_id"),
+    status: string().default(factory),
+    amount: number(),
+  })
+  const bound = mongoshape(driverDb({ updateOne }), { schema: { definition } }).definition
+  await bound.updateOne(
+    { id: new ObjectId(), status: "paid" },
+    { $set: { amount: 25 } },
+    { upsert: true },
+  )
+  expect(factory).not.toHaveBeenCalled()
+  expect(updateOne.mock.calls[0]?.[1]).toEqual({ $set: { amount: 25 } })
+})
+
+it("keeps an object default from overlapping a child assignment", async () => {
+  const updateOne = vi.fn().mockResolvedValue({
+    acknowledged: true,
+    matchedCount: 0,
+    modifiedCount: 0,
+    upsertedCount: 0,
+    upsertedId: null,
+  })
+  const factory = vi.fn(() => ({ city: "Athens" }))
+  const definition = collection("object-defaults", {
+    id: objectId("_id"),
+    profile: object({ city: string("city_name") }).default(factory),
+  })
+  const bound = mongoshape(driverDb({ updateOne }), { schema: { definition } }).definition
+  await bound.updateOne(
+    { id: new ObjectId() },
+    { $set: { "profile.city": "Thessaloniki" } },
+    { upsert: true },
+  )
+  expect(factory).not.toHaveBeenCalled()
+  expect(updateOne.mock.calls[0]?.[1]).toEqual({ $set: { "profile.city_name": "Thessaloniki" } })
+})
+
+it("sends nullable object defaults and leaves an unset optional parent absent", async () => {
+  const updateOne = vi.fn().mockResolvedValue({
+    acknowledged: true,
+    matchedCount: 0,
+    modifiedCount: 0,
+    upsertedCount: 0,
+    upsertedId: null,
+  })
+  const optionalFactory = vi.fn(() => ({ city: "Athens" }))
+  const definition = collection("nullable-object-defaults", {
+    id: objectId("_id"),
+    nullableProfile: object({ city: string("city_name") })
+      .nullable()
+      .default(null),
+    optionalProfile: object({ city: string("city_name") })
+      .optional()
+      .default(optionalFactory),
+  })
+  const bound = mongoshape(driverDb({ updateOne }), { schema: { definition } }).definition
+  await bound.updateOne(
+    { id: new ObjectId() },
+    { $unset: { optionalProfile: 1 } },
+    { upsert: true },
+  )
+  expect(optionalFactory).not.toHaveBeenCalled()
+  expect(updateOne.mock.calls[0]?.[1]).toEqual({
+    $unset: { optionalProfile: "" },
+    $setOnInsert: { nullableProfile: null },
+  })
+})
+
+it("rejects a pull from an absent required nullable array without restoring its default", async () => {
+  const updateOne = vi.fn()
+  const factory = vi.fn(() => ["initial"])
+  const definition = collection("pulled-nullable-arrays", {
+    id: objectId("_id"),
+    values: array(string()).nullable().default(factory),
+  })
+  const bound = mongoshape(driverDb({ updateOne }), { schema: { definition } }).definition
+  await expect(
+    bound.updateOne({ id: new ObjectId() }, { $pull: { values: "initial" } }, { upsert: true }),
+  ).rejects.toMatchObject({ reason: "missingField", path: "values" })
+  expect(factory).not.toHaveBeenCalled()
+  expect(updateOne).not.toHaveBeenCalled()
 })
 
 it("maps each pushed embedded value without applying insert defaults", async () => {

@@ -96,7 +96,11 @@ await db.shopOrders.updateOne(
 await db.shopOrders.updateOne({ id: orderId }, { $min: { amount: 100 } })
 ```
 
-With `{ upsert: true }`, MongoShape prepares and validates the possible inserted document before sending the update. Direct equality conditions, `$eq` conditions and unconditional `$and` clauses can supply fields. `$set` and `$setOnInsert` supply update values; ranges and `$or` branches cannot establish required values. Untouched insert defaults are sent with `$setOnInsert`. A default factory can run even when the update matches an existing document. The result then includes `upsertedCount` and a typed `upsertedId` (`null` when no document was inserted).
+With `{ upsert: true }`, MongoShape prepares and validates the possible inserted document before sending the update. Direct equality conditions, `$eq` conditions and unconditional `$and` clauses can supply fields. Ranges and disjunctions cannot establish required values. For array fields, `$all` and singleton or duplicate-only `$in` predicates are rejected because MongoDB can seed a scalar value in the inserted document.
+
+Validation includes every supported update operator. This covers assignments, removals, numeric and date changes, array additions and removals, and `$min` / `$max`. Untouched insert defaults are sent with `$setOnInsert`. A default is not restored when an update operator touches or removes its field.
+
+A default factory can run even when the update matches an existing document. Keep default factories side-effect-free. The result then includes `upsertedCount` and a typed `upsertedId` (`null` when no document was inserted).
 
 ```ts
 const created = await db.shopOrders.updateOne(

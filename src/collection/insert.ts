@@ -115,6 +115,7 @@ function prepareDocument(
   operation: string,
   pathPrefix = "",
   storedPrefix = "",
+  skipDefaults: ReadonlySet<string> = new Set(),
 ): Record<string, unknown> {
   const output: Record<string, unknown> = Object.create(null) as Record<string, unknown>
   for (const [key, field] of Object.entries(fields)) {
@@ -122,7 +123,22 @@ function prepareDocument(
     const stored = field.storedName ?? key
     const storedPath = joinPath(storedPrefix, stored)
     if (!Object.hasOwn(input, key)) {
-      if (field.hasDefault) {
+      const skipDefault = [...skipDefaults].some(
+        (touched) =>
+          touched === path || touched.startsWith(`${path}.`) || path.startsWith(`${touched}.`),
+      )
+      if (skipDefault && (field.isOptional || (!pathPrefix && stored === "_id"))) continue
+      if (skipDefault)
+        throw new MongoShapeValidationError({
+          operation,
+          phase: "input",
+          path,
+          reason: "missingField",
+          expected: field.kind,
+          actual: "missing",
+          ...(storedPath === path ? {} : { storedPath }),
+        })
+      if (field.hasDefault && !skipDefault) {
         let raw = field.defaultValue
         if (typeof raw === "function") {
           if (raw.constructor?.name === "AsyncFunction") {
@@ -176,7 +192,7 @@ function prepareDocument(
       continue
     }
     const value = input[key]
-    output[stored] = prepareFieldValue(field, value, operation, path, storedPath)
+    output[stored] = prepareFieldValue(field, value, operation, path, storedPath, skipDefaults)
   }
   return output
 }
@@ -187,14 +203,22 @@ function prepareFieldValue(
   operation: string,
   path: string,
   stored: string,
+  skipDefaults: ReadonlySet<string> = new Set(),
 ): unknown {
   if (value === null) return null
   if (field.kind === "object" && field.children && plainRecord(value))
-    return prepareDocument(field.children, value, operation, path, stored)
+    return prepareDocument(field.children, value, operation, path, stored, skipDefaults)
   if (field.kind === "array" && field.element && Array.isArray(value)) {
     const element = field.element
     return value.map((item, index) =>
-      prepareFieldValue(element, item, operation, `${path}.${index}`, `${stored}.${index}`),
+      prepareFieldValue(
+        element,
+        item,
+        operation,
+        `${path}.${index}`,
+        `${stored}.${index}`,
+        skipDefaults,
+      ),
     )
   }
   return value
@@ -238,9 +262,10 @@ export function prepareUpdateUpsert(
   fields: FieldShape,
   input: Record<string, unknown>,
   operation: "updateOne" | "updateMany",
+  skipDefaults: ReadonlySet<string> = new Set(),
 ) {
   const supplied = preflightDocument(fields, input, operation, "input")
-  const document = prepareDocument(fields, supplied, operation)
+  const document = prepareDocument(fields, supplied, operation, "", "", skipDefaults)
   const key = rootIdKey(fields)
   const rootField = fields[key]!
   if (!Object.hasOwn(supplied, key)) {

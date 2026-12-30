@@ -1,4 +1,4 @@
-import { ObjectId, type Collection as DriverCollection } from "mongodb"
+import { Decimal128, ObjectId, UUID, type Collection as DriverCollection } from "mongodb"
 import {
   matchesField,
   type DocumentOf,
@@ -759,7 +759,38 @@ function readPath(target: Record<string, unknown>, path: string): unknown {
 function sameRootId(left: unknown, right: unknown): boolean {
   if (left === right) return true
   if (left instanceof ObjectId && right instanceof ObjectId) return left.equals(right)
+  if (left instanceof UUID && right instanceof UUID) return left.equals(right)
   return false
+}
+
+function fieldAtApplicationPath(fields: FieldShape, path: string): FieldShape[string] | undefined {
+  let shape = fields
+  let field: FieldShape[string] | undefined
+  for (const part of path.split(".")) {
+    field = shape[part]
+    if (!field) return undefined
+    if (field.kind === "object" && field.children) shape = field.children
+    else if (field.kind === "array" && field.element?.kind === "object" && field.element.children)
+      shape = field.element.children
+    else shape = {}
+  }
+  return field
+}
+
+function storedValueToApplication(field: FieldShape[string] | undefined, value: unknown): unknown {
+  if (value === null || !field) return value
+  if (field.kind === "object" && field.children && plainRecord(value)) {
+    const application: Record<string, unknown> = Object.create(null) as Record<string, unknown>
+    for (const [key, child] of Object.entries(field.children)) {
+      const stored = child.storedName ?? key
+      if (Object.hasOwn(value, stored))
+        application[key] = storedValueToApplication(child, value[stored])
+    }
+    return application
+  }
+  if (field.kind === "array" && field.element && Array.isArray(value))
+    return value.map((item) => storedValueToApplication(field.element, item))
+  return value
 }
 
 function collectInsertEqualities(
@@ -767,11 +798,13 @@ function collectInsertEqualities(
   filter: Record<string, unknown>,
   candidate: Record<string, unknown>,
   operation: "updateOne" | "updateMany",
+  equalities: Map<string, string> = new Map(),
 ): void {
   for (const [path, condition] of Object.entries(filter)) {
     if (path === "$and" && Array.isArray(condition)) {
       for (const branch of condition)
-        if (plainRecord(branch)) collectInsertEqualities(fields, branch, candidate, operation)
+        if (plainRecord(branch))
+          collectInsertEqualities(fields, branch, candidate, operation, equalities)
       continue
     }
     if (path.startsWith("$")) continue
@@ -781,8 +814,75 @@ function collectInsertEqualities(
       if (Object.hasOwn(entries, "$eq")) value = entries.$eq
       else if (Object.keys(entries).some((key) => key.startsWith("$"))) continue
     }
-    writePath(candidate, applicationPath(fields, path), value)
+    const applicationFieldPath = applicationPath(fields, path)
+    for (const existing of equalities.keys()) {
+      if (
+        existing === applicationFieldPath ||
+        existing.startsWith(`${applicationFieldPath}.`) ||
+        applicationFieldPath.startsWith(`${existing}.`)
+      )
+        inputError(
+          `filter.${path}`,
+          "ambiguousUpsertEquality",
+          "one unconditional equality per field path",
+          `multiple equalities for ${applicationFieldPath}`,
+          undefined,
+          operation,
+        )
+    }
+    equalities.set(applicationFieldPath, path)
+    writePath(
+      candidate,
+      applicationFieldPath,
+      storedValueToApplication(fieldAtApplicationPath(fields, applicationFieldPath), value),
+    )
   }
+}
+
+function assertSafeUpsertFilter(
+  fields: FieldShape,
+  filter: Record<string, unknown>,
+  operation: "updateOne" | "updateMany",
+): void {
+  const visit = (value: unknown, path: string, fieldPath = ""): void => {
+    if (Array.isArray(value)) {
+      value.forEach((item, index) => visit(item, `${path}.${index}`))
+      return
+    }
+    if (!plainRecord(value)) return
+    for (const [key, nested] of Object.entries(value)) {
+      if ((key === "$and" || key === "$or" || key === "$nor") && Array.isArray(nested)) {
+        nested.forEach((branch, index) => visit(branch, `${path}.${key}.${index}`))
+        continue
+      }
+      if (key === "$all" || key === "$in") {
+        const applicationFieldPath = applicationPath(fields, fieldPath)
+        const field = fieldAtApplicationPath(fields, applicationFieldPath)
+        const candidates = Array.isArray(nested) ? nested : []
+        const uniqueCandidates = new Set(candidates.map((candidate) => JSON.stringify(candidate)))
+        if (
+          field?.kind === "array" &&
+          (key === "$all" || (candidates.length > 0 && uniqueCandidates.size === 1))
+        )
+          inputError(
+            `${path}.${key}`,
+            "ambiguousUpsertPredicate",
+            "direct equality, $eq or unconditional $and for array fields",
+            key,
+            undefined,
+            operation,
+          )
+      } else if (key === "$elemMatch") {
+        continue
+      } else if (key.startsWith("$")) {
+        visit(nested, `${path}.${key}`, fieldPath)
+      } else {
+        const nestedFieldPath = fieldPath ? `${fieldPath}.${key}` : key
+        visit(nested, `${path}.${key}`, nestedFieldPath)
+      }
+    }
+  }
+  visit(filter, "filter")
 }
 
 function addDefaultsForUpsert(
@@ -790,18 +890,17 @@ function addDefaultsForUpsert(
   candidate: Record<string, unknown>,
   mappedUpdate: Record<string, unknown>,
   operation: "updateOne" | "updateMany",
+  equalities: ReadonlyMap<string, string>,
 ): void {
-  const prepared = prepareUpdateUpsert(fields, candidate, operation)
   const touched = new Set<string>()
-  const removed = new Set<string>()
-  for (const [operator, rawValues] of Object.entries(mappedUpdate)) {
+  for (const rawValues of Object.values(mappedUpdate)) {
     if (!plainRecord(rawValues)) continue
     for (const path of Object.keys(rawValues)) {
-      const app = applicationPath(fields, path)
-      touched.add(app)
-      if (operator === "$unset") removed.add(app)
+      const applicationFieldPath = applicationPath(fields, path)
+      touched.add(applicationFieldPath)
     }
   }
+  const prepared = prepareUpdateUpsert(fields, candidate, operation, touched)
   const addMissing = (
     shape: FieldShape,
     source: Record<string, unknown>,
@@ -813,33 +912,50 @@ function addDefaultsForUpsert(
       const appPath = appPrefix ? `${appPrefix}.${key}` : key
       const storedPath = storedPrefix ? `${storedPrefix}.${stored}` : stored
       const value = source[stored]
+      const isTouched = [...touched].some(
+        (path) =>
+          path === appPath || path.startsWith(`${appPath}.`) || appPath.startsWith(`${path}.`),
+      )
+      const equalitySupplied = [...equalities.keys()].some(
+        (path) =>
+          path === appPath || path.startsWith(`${appPath}.`) || appPath.startsWith(`${path}.`),
+      )
+      if (field.kind === "object" && field.hasDefault && value === null) {
+        if (!isTouched && !equalitySupplied) getOrCreateSetOnInsert(mappedUpdate)[storedPath] = null
+        continue
+      }
+      if (field.kind === "object" && field.hasDefault && field.children) {
+        if (plainRecord(value) && !isTouched && !equalitySupplied)
+          getOrCreateSetOnInsert(mappedUpdate)[storedPath] = value
+        else if (plainRecord(value)) addMissing(field.children, value, appPath, storedPath)
+        continue
+      }
       if (field.kind === "object" && field.children && plainRecord(value)) {
         addMissing(field.children, value, appPath, storedPath)
         continue
       }
-      if (!field.hasDefault || touched.has(appPath) || removed.has(appPath)) continue
-      const current = mappedUpdate.$setOnInsert
-      const setOnInsert = plainRecord(current)
-        ? current
-        : ((mappedUpdate.$setOnInsert = Object.create(null) as Record<string, unknown>) as Record<
-            string,
-            unknown
-          >)
-      setOnInsert[storedPath] = value
+      if (
+        (!field.hasDefault && !(field.isNullable && !field.isOptional && value === null)) ||
+        isTouched ||
+        equalitySupplied
+      )
+        continue
+      getOrCreateSetOnInsert(mappedUpdate)[storedPath] = value
     }
   }
   addMissing(fields, prepared)
   const rootId = Object.entries(fields).find(([key, field]) => (field.storedName ?? key) === "_id")
   if (rootId && !Object.hasOwn(candidate, rootId[0])) {
-    const setOnInsert = mappedUpdate.$setOnInsert
-    const target = plainRecord(setOnInsert)
-      ? setOnInsert
-      : ((mappedUpdate.$setOnInsert = Object.create(null) as Record<string, unknown>) as Record<
-          string,
-          unknown
-        >)
-    target._id = prepared._id
+    getOrCreateSetOnInsert(mappedUpdate)._id = prepared._id
   }
+}
+
+function getOrCreateSetOnInsert(mappedUpdate: Record<string, unknown>): Record<string, unknown> {
+  const current = mappedUpdate.$setOnInsert
+  if (plainRecord(current)) return current
+  const created: Record<string, unknown> = Object.create(null) as Record<string, unknown>
+  mappedUpdate.$setOnInsert = created
+  return created
 }
 
 export async function executeUpdate<S extends FieldShape>(
@@ -863,6 +979,15 @@ export async function executeUpdate<S extends FieldShape>(
     "arrayFilters",
     "upsert",
   ])
+  if (Object.hasOwn(driverOptions, "upsert") && typeof driverOptions.upsert !== "boolean")
+    inputError(
+      "upsert",
+      "invalidOption",
+      "boolean",
+      actualKind(driverOptions.upsert),
+      undefined,
+      operation,
+    )
   const session = driverOptions.session as import("mongodb").ClientSession | undefined
   assertAcknowledgedConcern(native.writeConcern, session, operation)
   const filterSnapshot = snapshotUpdateInput(filter, operation, "filter") as Record<string, unknown>
@@ -912,7 +1037,9 @@ export async function executeUpdate<S extends FieldShape>(
         operation,
       )
     const candidate: Record<string, unknown> = Object.create(null) as Record<string, unknown>
-    collectInsertEqualities(fields, mappedFilter, candidate, operation)
+    const equalities = new Map<string, string>()
+    assertSafeUpsertFilter(fields, mappedFilter, operation)
+    collectInsertEqualities(fields, mappedFilter, candidate, operation, equalities)
     for (const [operator, values] of Object.entries(mappedUpdate)) {
       for (const [storedPath, value] of Object.entries(values)) {
         const path = applicationPath(fields, storedPath)
@@ -943,7 +1070,8 @@ export async function executeUpdate<S extends FieldShape>(
           if (typeof current === "number" && typeof value === "number")
             writePath(candidate, path, operator === "$inc" ? current + value : current * value)
           else if (operator === "$inc") writePath(candidate, path, value)
-          else writePath(candidate, path, 0)
+          else if (current === undefined)
+            writePath(candidate, path, value instanceof Decimal128 ? Decimal128.fromString("0") : 0)
           continue
         }
         if (operator === "$currentDate") {
@@ -951,19 +1079,26 @@ export async function executeUpdate<S extends FieldShape>(
           continue
         }
         if (operator === "$push" || operator === "$addToSet") {
-          const each = plainRecord(value) && Array.isArray(value.$each) ? value.$each : [value]
+          const field = fieldAtApplicationPath(fields, path)
+          const element = field?.kind === "array" ? field.element : undefined
+          const rawEach = plainRecord(value) && Array.isArray(value.$each) ? value.$each : [value]
+          const each = rawEach.map((item) => storedValueToApplication(element, item))
           const current = readPath(candidate, path)
           writePath(candidate, path, [...(Array.isArray(current) ? current : []), ...each])
           continue
         }
         if (operator === "$min" || operator === "$max") {
-          writePath(candidate, path, value)
+          if (readPath(candidate, path) === undefined) writePath(candidate, path, value)
           continue
         }
-        writePath(candidate, path, value)
+        writePath(
+          candidate,
+          path,
+          storedValueToApplication(fieldAtApplicationPath(fields, path), value),
+        )
       }
     }
-    addDefaultsForUpsert(fields, candidate, mappedUpdate, operation)
+    addDefaultsForUpsert(fields, candidate, mappedUpdate, operation, equalities)
   }
   if (Object.hasOwn(mappedUpdate, "$setOnInsert") && driverOptions.upsert !== true)
     inputError(
@@ -1181,7 +1316,9 @@ export async function executeUpdate<S extends FieldShape>(
       ? {
           ...checked,
           upsertedCount: result.upsertedCount,
-          upsertedId: (result.upsertedId ?? null) as never,
+          upsertedId: (result.upsertedId ?? null) as
+            | import("../field-model.js").RootIdValue<S>
+            | null,
         }
       : checked
   ) as

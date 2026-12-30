@@ -10,6 +10,7 @@ it("inserts only the validated possible document and returns its ID", async () =
     id: api.objectId("_id"),
     customerId: api.string("customer_id"),
     amount: api.number(),
+    nullableNote: api.string("nullable_note").nullable(),
     status: api.string().default(() => {
       defaultCalls++
       return "open"
@@ -31,6 +32,7 @@ it("inserts only the validated possible document and returns its ID", async () =
     customer_id: "c1",
     amount: 25,
     status: "open",
+    nullable_note: null,
   })
 
   await native.insertOne({ _id: new api.ObjectId(), customer_id: "c2", amount: 10, status: "old" })
@@ -62,8 +64,31 @@ it("rejects incomplete and positional upserts before sending a command", async (
     bound.updateOne({ amount: { $gt: 10 } }, { $set: { customerId: "c1" } }, { upsert: true }),
   )
   expect(error.reason).toBe("missingField")
+  const updateAtRuntime = bound.updateOne as unknown as (
+    filter: unknown,
+    update: unknown,
+    options: unknown,
+  ) => Promise<unknown>
   await expect(
-    bound.updateOne({ customerId: "c1" }, { $set: { "tags.$[]": "new" } }, { upsert: true }),
+    updateAtRuntime({ customerId: "c1" }, { $set: { "tags.$[]": "new" } }, { upsert: true }),
   ).rejects.toMatchObject({ reason: "positionalUpsert" })
   expect(updateSpy).not.toHaveBeenCalled()
+})
+
+it("supports updateMany upserts from unconditional $and and $eq custom ID predicates", async () => {
+  const definition = api.collection("string_operator_upserts", {
+    id: api.string("_id"),
+    label: api.string(),
+  })
+  const native = first.collection("string_operator_upserts")
+  const bound = api.mongoshape(first, { schema: { orders: definition } }).orders
+  const result = await bound.updateMany(
+    { $and: [{ id: { $eq: "created" } }, { label: "new" }] },
+    { $setOnInsert: { label: "new" } },
+    { upsert: true },
+  )
+  const typedId: string | null = result.upsertedId
+  expect(typedId).toBe("created")
+  expect(result.upsertedCount).toBe(1)
+  expect(await native.findOne({ label: "new" })).toStrictEqual({ _id: "created", label: "new" })
 })

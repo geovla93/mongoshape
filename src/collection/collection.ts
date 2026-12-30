@@ -50,6 +50,22 @@ type DistinctValues<S extends FieldShape, Path extends string> = Path extends un
   ? ScalarValue<FieldAtPath<S, Path>>[]
   : never
 
+type UpdatePathKeys<U> = U extends object
+  ? { [Operator in keyof U]: U[Operator] extends object ? keyof U[Operator] : never }[keyof U]
+  : never
+type UpdateRequiresUpsert<U, Args> =
+  Extract<UpdatePathKeys<U>, `${string}.$${string}`> extends never
+    ? "$setOnInsert" extends keyof U
+      ? Args extends [{ readonly upsert: true }]
+        ? unknown
+        : never
+      : unknown
+    : Args extends [{ readonly upsert: true }]
+      ? never
+      : "$setOnInsert" extends keyof U
+        ? never
+        : unknown
+
 interface FindQuery<S extends FieldShape, D = DocumentOf<S>> extends AsyncIterable<D> {
   toArray(): Promise<D[]>
 }
@@ -84,7 +100,8 @@ export type Collection<
       U &
       NoInfer<Exact<U, UpdateArgument<S>>> &
       UpdateArgument<S> &
-      UpdatePathsValid<U>,
+      UpdatePathsValid<U> &
+      UpdateRequiresUpsert<U, Args>,
     ...options: Args & NoInfer<ExactOptions<Args, UpdateOptions<S, U>, S>>
   ): Promise<
     Args extends [UpdateOptions<S, U>]
@@ -104,7 +121,8 @@ export type Collection<
       U &
       NoInfer<Exact<U, UpdateArgument<S>>> &
       UpdateArgument<S> &
-      UpdatePathsValid<U>,
+      UpdatePathsValid<U> &
+      UpdateRequiresUpsert<U, Args>,
     ...options: Args & NoInfer<ExactOptions<Args, UpdateOptions<S, U>, S>>
   ): Promise<
     Args extends [UpdateOptions<S, U>]
@@ -252,7 +270,7 @@ export function createCollection<S extends FieldShape, Registry extends Record<s
       options?: UpdateOptions<S>,
     ): Promise<UpdateResult<RootIdValue<S>, true> | UpdateResult<RootIdValue<S>>> {
       assertArgumentCount(arguments, 3, "filter, update and options", "updateOne")
-      return executeUpdate(fields, native, filter, update, options, "updateOne") as never
+      return executeUpdate(fields, native, filter, update, options, "updateOne")
     },
     async updateMany(
       filter: Filter<S>,
@@ -260,7 +278,7 @@ export function createCollection<S extends FieldShape, Registry extends Record<s
       options?: UpdateOptions<S>,
     ): Promise<UpdateResult<RootIdValue<S>, true> | UpdateResult<RootIdValue<S>>> {
       assertArgumentCount(arguments, 3, "filter, update and options", "updateMany")
-      return executeUpdate(fields, native, filter, update, options, "updateMany") as never
+      return executeUpdate(fields, native, filter, update, options, "updateMany")
     },
     async deleteOne(filter: Filter<S>, options?: DriverOperationOptions<S>): Promise<number> {
       assertArgumentCount(arguments, 2, "filter and options", "deleteOne")
