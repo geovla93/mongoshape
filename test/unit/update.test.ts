@@ -34,6 +34,83 @@ it("maps both sides of a partial update without reading the document", async () 
   )
 })
 
+it("replaces a complete document with mapped fields and forwards driver options", async () => {
+  const replaceOne = vi.fn().mockResolvedValue({
+    acknowledged: true,
+    matchedCount: 1,
+    modifiedCount: 1,
+    upsertedCount: 0,
+    upsertedId: null,
+  })
+  const bound = mongoshape(driverDb({ replaceOne }), { schema: { orders } }).orders
+  await expect(
+    bound.replaceOne({ customerId: "c1" }, { customerId: "c1", amount: 25 }, { maxTimeMS: 500 }),
+  ).resolves.toStrictEqual({ matchedCount: 1, modifiedCount: 1 })
+  expect(replaceOne).toHaveBeenCalledExactlyOnceWith(
+    { customer_id: "c1" },
+    { customer_id: "c1", total_amount: 25 },
+    { maxTimeMS: 500 },
+  )
+})
+
+it("rejects incomplete replacements and replacement upserts without an ID equality", async () => {
+  const replaceOne = vi.fn()
+  const replacementShape = collection("replacement_orders", {
+    id: string("_id"),
+    customerId: string("customer_id"),
+    amount: number(),
+  })
+  const bound = mongoshape(driverDb({ replaceOne }), {
+    schema: { replacementShape },
+  }).replacementShape
+  const replaceAtRuntime = bound.replaceOne as unknown as (
+    filter: unknown,
+    replacement: unknown,
+    options?: unknown,
+  ) => Promise<unknown>
+  await expect(replaceAtRuntime({ customerId: "c1" }, { customerId: "c1" })).rejects.toMatchObject({
+    operation: "replaceOne",
+    reason: "missingField",
+    path: "amount",
+  })
+  await expect(
+    replaceAtRuntime({ customerId: "c1" }, { customerId: "c1", amount: 25 }, { upsert: true }),
+  ).rejects.toMatchObject({ operation: "replaceOne", reason: "missingUpsertId" })
+  await expect(replaceAtRuntime({}, { customerId: "c1", amount: 25 })).rejects.toMatchObject({
+    operation: "replaceOne",
+    reason: "emptyFilter",
+  })
+  expect(replaceOne).not.toHaveBeenCalled()
+})
+
+it("returns a typed ID for a replacement upsert from an unconditional ID equality", async () => {
+  const replaceOne = vi.fn().mockResolvedValue({
+    acknowledged: true,
+    matchedCount: 0,
+    modifiedCount: 0,
+    upsertedCount: 1,
+    upsertedId: "created",
+  })
+  const stringOrders = collection("orders", { id: string("_id"), amount: number() })
+  const bound = mongoshape(driverDb({ replaceOne }), { schema: { stringOrders } }).stringOrders
+  const result = await bound.replaceOne(
+    { $and: [{ id: { $eq: "created" } }] },
+    { amount: 25 },
+    { upsert: true },
+  )
+  expect(result).toStrictEqual({
+    matchedCount: 0,
+    modifiedCount: 0,
+    upsertedCount: 1,
+    upsertedId: "created",
+  })
+  expect(replaceOne).toHaveBeenCalledExactlyOnceWith(
+    { $and: [{ _id: { $eq: "created" } }] },
+    { amount: 25 },
+    { upsert: true },
+  )
+})
+
 it("rejects an acknowledged update with a missing modified count", async () => {
   const updateMany = vi.fn().mockResolvedValue({ acknowledged: true, matchedCount: 1 })
   const bound = mongoshape(driverDb({ updateMany }), { schema: { orders } }).orders

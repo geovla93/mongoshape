@@ -6,6 +6,7 @@ type WriteOperation =
   | "insertMany"
   | "updateOne"
   | "updateMany"
+  | "replaceOne"
   | "deleteOne"
   | "deleteMany"
 

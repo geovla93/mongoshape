@@ -229,6 +229,16 @@ export type InsertDocument<S extends FieldShape, Root extends boolean = true> = 
       | (IsNullable<S[K]> extends true ? null : never)
   }
 >
+type ReplacementOptionalKeys<S extends FieldShape> = {
+  [K in keyof S]: IsOptional<S[K]> extends true ? K : never
+}[keyof S]
+export type ReplacementDocument<S extends FieldShape> = Simplify<
+  {
+    -readonly [K in Exclude<keyof S, RootKey<S> | ReplacementOptionalKeys<S>>]: FullValue<S[K]>
+  } & {
+    -readonly [K in ReplacementOptionalKeys<S>]?: FullValue<S[K]>
+  }
+>
 export function matchesField(
   kind: FieldKind,
   value: unknown,

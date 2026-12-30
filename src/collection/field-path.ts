@@ -39,6 +39,7 @@ export type FieldPathOperation =
   | "distinct"
   | "updateOne"
   | "updateMany"
+  | "replaceOne"
   | "deleteOne"
   | "deleteMany"
   | "aggregate"

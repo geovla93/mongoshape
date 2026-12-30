@@ -111,6 +111,29 @@ const created = await db.shopOrders.updateOne(
 console.log(created.upsertedCount, created.upsertedId)
 ```
 
+## Replace a complete document
+
+`replaceOne` sends a complete replacement without first reading the match. The existing `_id` stays in place. Every non-optional field must be present in the replacement, including fields with insert defaults; replacement writes never run those defaults. Optional fields may be omitted. Omitted declared fields and undeclared fields disappear from the replaced document.
+
+```ts
+const replaced = await db.shopOrders.replaceOne(
+  { id: orderId },
+  { customerId: "c1", amount: 65, status: "paid", tags: [] },
+)
+console.log(replaced.matchedCount, replaced.modifiedCount)
+```
+
+For a dotted partial update, sibling fields stay in storage. Replacing the complete document removes omitted fields, including undeclared data. A replacement upsert uses the same complete body for a match or insert and never applies insert defaults. ObjectId IDs can be generated; string and UUID IDs must come from an equality on the declared ID in the filter.
+
+```ts
+const createdOrder = await db.shopOrders.replaceOne(
+  { customerId: "c5" },
+  { customerId: "c5", amount: 45, status: "open", tags: [] },
+  { upsert: true },
+)
+console.log(createdOrder.upsertedCount, createdOrder.upsertedId)
+```
+
 A required field that comes only from a range or disjunction makes the possible insert incomplete, so the call fails locally. `$setOnInsert` requires `upsert: true`. Positional updates cannot be used with upserts.
 
 | Operator | Use |

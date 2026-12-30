@@ -215,6 +215,57 @@ it("completes upsert update operators and types custom root IDs", async () => {
   expect(diagnostics[0]!.start).toBeLessThan(diagnosticSource.length)
 })
 
+it("completes replacement fields and diagnoses incomplete custom-ID upserts", async () => {
+  const consumerRequire = createRequire(join(shopApp.consumerDirectory, "package.json"))
+  const ts: typeof tsApi = consumerRequire("typescript")
+  const fileName = join(shopApp.consumerDirectory, "replacement-editor-probe.ts")
+  const source = [
+    'import { collection, string, mongoshape } from "mongoshape"',
+    'import type { Db } from "mongodb"',
+    'const definition = collection("orders", { id: string("_id"), label: string(), status: string().default("open") })',
+    "declare const native: Db",
+    "const bound = mongoshape(native, { schema: { orders: definition } }).orders",
+    "bound.replaceOne({  }, {  }, {  })",
+  ].join("\n")
+  const options = ts.getParsedCommandLineOfConfigFile(
+    join(shopApp.consumerDirectory, "tsconfig.json"),
+    {},
+    {
+      ...ts.sys,
+      onUnRecoverableConfigFileDiagnostic: (diagnostic) => {
+        throw new Error(ts.flattenDiagnosticMessageText(diagnostic.messageText, "\n"))
+      },
+    },
+  )!.options
+  const probe = createCompletionProbe(
+    ts,
+    { [fileName]: source },
+    options,
+    shopApp.consumerDirectory,
+  )
+  const filterPosition = source.indexOf("{  }") + 2
+  expect(probe.entriesAt(fileName, filterPosition)).toEqual(expect.arrayContaining(["id", "label"]))
+  const replacementPosition = source.indexOf("{  }, {  }") + "{  }, { ".length
+  expect(probe.entriesAt(fileName, replacementPosition)).toEqual(
+    expect.arrayContaining(["label", "status"]),
+  )
+  expect(probe.entriesAt(fileName, replacementPosition)).not.toContain("id")
+  const optionPosition = source.lastIndexOf("{  }") + 2
+  expect(probe.entriesAt(fileName, optionPosition)).toContain("upsert")
+
+  const invalidSource = source.replace(
+    "bound.replaceOne({  }, {  }, {  })",
+    'bound.replaceOne({ label: "new" }, { label: "new", status: "open" }, { upsert: true })\nbound.replaceOne({ id: "known" }, { label: "new" }, { upsert: true })',
+  )
+  probe.setSource(invalidSource)
+  await writeFile(fileName, invalidSource)
+  const diagnostics = ts.getPreEmitDiagnostics(ts.createProgram([fileName], options))
+  expect(diagnostics).toHaveLength(2)
+  for (const diagnostic of diagnostics)
+    expect(diagnostic.start).toBeGreaterThan(invalidSource.indexOf("bound.replaceOne"))
+  await rm(fileName, { force: true })
+})
+
 it("completes scalar update operators and diagnoses invalid update operands", () => {
   const consumerRequire = createRequire(join(shopApp.consumerDirectory, "package.json"))
   const ts: typeof tsApi = consumerRequire("typescript")

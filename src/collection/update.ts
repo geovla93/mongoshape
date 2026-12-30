@@ -660,7 +660,7 @@ function prepareUpdateFieldValue(
   return value
 }
 
-function assertUpdateResult(
+export function assertUpdateResult(
   result: {
     acknowledged: boolean
     matchedCount: number
@@ -668,7 +668,7 @@ function assertUpdateResult(
     upsertedCount?: number
     upsertedId?: unknown
   },
-  operation: "updateOne" | "updateMany",
+  operation: "updateOne" | "updateMany" | "replaceOne",
   upsert: boolean,
 ): UpdateResult {
   assertAcknowledgedResult(result, operation)

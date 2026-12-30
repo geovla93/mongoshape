@@ -109,6 +109,116 @@ function preflightDocument(
   return copy
 }
 
+function preflightReplacementValue(
+  field: FieldShape[string],
+  value: unknown,
+  path: string,
+  stored: string,
+  operation: string,
+): unknown {
+  if (value === null && field.isNullable) return null
+  if (field.kind === "object" && field.children) {
+    if (!plainRecord(value))
+      throw typeMismatch(operation, "input", path, stored, "object", actualKind(value))
+    return preflightReplacementDocument(field.children, value, operation, path, stored)
+  }
+  if (field.kind === "array" && field.element) {
+    if (!Array.isArray(value))
+      throw typeMismatch(operation, "input", path, stored, "array", actualKind(value))
+    return arrayItems(value, operation, "input", path, stored).map((item, index) =>
+      preflightReplacementValue(
+        field.element!,
+        item,
+        `${path}.${index}`,
+        `${stored}.${index}`,
+        operation,
+      ),
+    )
+  }
+  if (!matchesField(field.kind, value, field.choices))
+    throw typeMismatch(operation, "input", path, stored, field.kind, actualKind(value))
+  return value
+}
+
+function preflightReplacementDocument(
+  fields: FieldShape,
+  input: Record<string, unknown>,
+  operation: string,
+  pathPrefix = "",
+  storedPrefix = "",
+): Record<string, unknown> {
+  const snapshot = ownDataSnapshot(
+    input,
+    operation,
+    pathPrefix || "replacement",
+    "input",
+    storedPrefix || undefined,
+    fields,
+  )
+  const checked: Record<string, unknown> = Object.create(null) as Record<string, unknown>
+  for (const key of Object.keys(snapshot))
+    if (!Object.hasOwn(fields, key))
+      throw new MongoShapeValidationError({
+        operation,
+        phase: "input",
+        path: joinPath(pathPrefix, key),
+        reason: "unknownField",
+        expected: "declared field",
+        actual: actualKind(snapshot[key]),
+      })
+  for (const [key, field] of Object.entries(fields)) {
+    const path = joinPath(pathPrefix, key)
+    const stored = field.storedName ?? key
+    const storedPath = joinPath(storedPrefix, stored)
+    if (!Object.hasOwn(snapshot, key)) {
+      if (field.isOptional) continue
+      throw new MongoShapeValidationError({
+        operation,
+        phase: "input",
+        path,
+        reason: "missingField",
+        expected: field.kind,
+        actual: "missing",
+        ...(storedPath === path ? {} : { storedPath }),
+      })
+    }
+    checked[key] = preflightReplacementValue(field, snapshot[key], path, storedPath, operation)
+  }
+  return checked
+}
+
+export function prepareReplacement(fields: FieldShape, input: Record<string, unknown>) {
+  const operation = "replaceOne"
+  const root = rootIdKey(fields)
+  const replacementFields = Object.fromEntries(
+    Object.entries(fields).filter(([key]) => key !== root),
+  ) as FieldShape
+  const checked = preflightReplacementDocument(replacementFields, input, operation)
+  return mapReplacementDocument(replacementFields, checked)
+}
+
+function mapReplacementValue(field: FieldShape[string], value: unknown): unknown {
+  if (value === null) return null
+  if (field.kind === "object" && field.children && plainRecord(value))
+    return mapReplacementDocument(field.children, value)
+  if (field.kind === "array" && field.element && Array.isArray(value))
+    return value.map((item) => mapReplacementValue(field.element!, item))
+  return value
+}
+
+function mapReplacementDocument(
+  fields: FieldShape,
+  input: Record<string, unknown>,
+): Record<string, unknown> {
+  const output: Record<string, unknown> = Object.create(null) as Record<string, unknown>
+  for (const [key, field] of Object.entries(fields)) {
+    if (!Object.hasOwn(input, key)) continue
+    const value = input[key]
+    output[field.storedName ?? key] = mapReplacementValue(field, value)
+  }
+  return output
+}
+
 function prepareDocument(
   fields: FieldShape,
   input: Record<string, unknown>,

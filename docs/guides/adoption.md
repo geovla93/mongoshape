@@ -112,6 +112,19 @@ console.log(payment.modifiedCount, legacy?.amount) // 1, still the string "45"
 
 A customer-only read still succeeds. A full read or an amount-only read fails at `amount`. MongoShape leaves fields outside the partial update unchanged.
 
+Use a replacement only when the endpoint intends to take ownership of the complete document. It preserves the root ID and removes omitted fields, including undeclared values. The replacement includes fields with insert defaults because defaults only apply to inserts.
+
+```ts
+const replacement = await db.orders.replaceOne(
+  { id: legacyId },
+  { customerId: "c1", status: "paid", amount: 45, tags: [] },
+)
+const replacedStoredOrder = await nativeOrders.findOne({ _id: legacyId })
+console.log(replacement.modifiedCount, replacedStoredOrder?.amount) // 1, number 45
+```
+
+The earlier dotted update kept the legacy string amount and any unnamed fields. This replacement stores a complete valid order and removes fields it does not name. For an upsert with a string or UUID root ID, include an equality on that ID in the filter. An ObjectId can be generated when the filter has no ID equality.
+
 ## Check source data before relying on totals
 
 After the payment update, the paid `c1` orders have amounts `65` and `"45"`.

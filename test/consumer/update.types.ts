@@ -1,5 +1,5 @@
 import { paymentOrdersBound, type Equal, readSession, db, nativeDb } from "./fixtures.types.js"
-import { ObjectId, Decimal128 } from "mongodb"
+import { ObjectId, Decimal128, UUID } from "mongodb"
 import {
   collection,
   objectId,
@@ -10,6 +10,7 @@ import {
   object,
   array,
   oneOf,
+  uuid,
   mongoshape,
 } from "mongoshape"
 
@@ -41,6 +42,63 @@ void paymentOrdersBound.updateOne(
 )
 void paymentOrdersBound.updateOne({ customerId: "c1" }, { $set: { status: "paid" } })
 void paymentOrdersBound.updateMany({}, { $set: { status: "paid" } })
+const replacementOrders = collection("replacement-orders", {
+  id: string("_id"),
+  label: string("display_label"),
+  status: string().default("open"),
+  optionalNote: string().optional(),
+})
+const replacementBound = mongoshape(nativeDb, { schema: { replacementOrders } }).replacementOrders
+const replacement = replacementBound.replaceOne(
+  { id: { $eq: "order-1" } },
+  { label: "Order", status: "paid" },
+)
+const replacementResult: Equal<
+  Awaited<typeof replacement>,
+  { matchedCount: number; modifiedCount: number }
+> = true
+void replacementResult
+const replacementUpsert = replacementBound.replaceOne(
+  { $and: [{ id: "order-2" }] },
+  { label: "New", status: "open" },
+  { upsert: true, session: readSession },
+)
+const replacementUpsertId: string | null = (await replacementUpsert).upsertedId
+void replacementUpsertId
+const generatedIdReplacement = collection("generated-id-replacement", {
+  _id: objectId(),
+  label: string(),
+})
+void mongoshape(nativeDb, { schema: { generatedIdReplacement } }).generatedIdReplacement.replaceOne(
+  { label: "new" },
+  { label: "new" },
+  { upsert: true },
+)
+const uuidReplacement = collection("uuid-replacement", { id: uuid("_id"), label: string() })
+const uuidReplacementBound = mongoshape(nativeDb, { schema: { uuidReplacement } }).uuidReplacement
+void uuidReplacementBound.replaceOne({ id: new UUID() }, { label: "new" }, { upsert: true })
+// @ts-expect-error UUID replacement upserts need an ID equality filter.
+void uuidReplacementBound.replaceOne({ label: "new" }, { label: "new" }, { upsert: true })
+void replacementBound.replaceOne(
+  // @ts-expect-error Replacement upserts require an equality on the declared root ID.
+  { label: "New" },
+  { label: "New", status: "open" },
+  { upsert: true },
+)
+// @ts-expect-error Replacement fields with insert defaults are still required.
+void replacementBound.replaceOne({ id: "order-1" }, { label: "Incomplete" })
+void replacementBound.replaceOne(
+  { id: "order-1" },
+  // @ts-expect-error Replacement inputs cannot provide the immutable root ID.
+  { id: "different", label: "Order", status: "open" },
+)
+void replacementBound.replaceOne(
+  { id: "order-1" },
+  // @ts-expect-error Replacement inputs reject undeclared fields.
+  { label: "Order", status: "open", legacy: true },
+)
+// @ts-expect-error replaceOne requires a visibly non-empty filter.
+void replacementBound.replaceOne({}, { label: "Order", status: "open" })
 const deleteOneCount: Equal<Awaited<ReturnType<typeof paymentOrdersBound.deleteOne>>, number> = true
 const deleteManyCount: Equal<
   Awaited<ReturnType<typeof paymentOrdersBound.deleteMany>>,
