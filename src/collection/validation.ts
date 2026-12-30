@@ -206,8 +206,6 @@ export const ownDataSnapshot = (
   return snapshot
 }
 
-export type SessionOptions = { readonly session?: ClientSession }
-
 export function readOptionValues(
   options: unknown,
   operation: string,
@@ -248,11 +246,4 @@ export function readOptionValues(
     )
   }
   return values
-}
-
-export function validateSessionOptions(
-  options: SessionOptions | undefined,
-  operation: string,
-): ClientSession | undefined {
-  return readOptionValues(options, operation, ["session"])?.session as ClientSession | undefined
 }

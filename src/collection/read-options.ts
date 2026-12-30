@@ -51,7 +51,7 @@ export type FindOneOptions<
   P extends Projection<S> = Projection<S>,
 > = FindOneBase<S, P> &
   (
-    | { readonly allowDiskUse?: undefined }
+    | { readonly allowDiskUse?: never }
     | { readonly allowDiskUse: boolean; readonly sort: AtLeastOne<Sort<S>> }
   )
 
@@ -120,7 +120,9 @@ type PageSizeOptionConstraint<Option> = false extends (
   Option extends unknown
     ? MaxTimeLiteralValid<ValuesAtKey<Option, "maxTimeMS">> extends true
       ? PageSizeLiteralValid<ValuesAtKey<Option, "skip">, 0> extends true
-        ? PageSizeLiteralValid<ValuesAtKey<Option, "limit">, 1>
+        ? PageSizeLiteralValid<ValuesAtKey<Option, "limit">, 1> extends true
+          ? PageSizeLiteralValid<ValuesAtKey<Option, "batchSize">, 0>
+          : false
         : false
       : false
     : never

@@ -37,6 +37,8 @@ void bound.find({}, { allowDiskUse: true })
 void bound.findOne({}, { allowDiskUse: true })
 // @ts-expect-error allowDiskUse requires a sort even when false.
 void bound.find({}, { allowDiskUse: false })
+// @ts-expect-error allowDiskUse cannot be undefined to bypass its sort requirement.
+void bound.findOne({}, { sort: { customerId: 1 }, allowDiskUse: undefined })
 // @ts-expect-error hint objects must be nonempty.
 void bound.find({}, { hint: {} })
 // @ts-expect-error all hint keys must be declared.
@@ -51,3 +53,11 @@ void bound.find({}, { maxTimeMS: -1 })
 void bound.find({}, { maxTimeMS: 1.5 })
 // @ts-expect-error maxTimeMS cannot exceed the server limit.
 void bound.find({}, { maxTimeMS: 2_147_483_648 })
+// @ts-expect-error batchSize cannot be negative.
+void bound.find({}, { batchSize: -1 })
+// @ts-expect-error batchSize cannot be fractional.
+void bound.find({}, { batchSize: 1.5 })
+// @ts-expect-error aggregate batchSize cannot be negative.
+void bound.aggregate({ batchSize: -1 })
+// @ts-expect-error aggregate batchSize cannot be fractional.
+void bound.aggregate({ batchSize: 1.5 })
