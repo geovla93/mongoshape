@@ -42,6 +42,7 @@ import {
   validateDriverOptions,
   type DriverOperationOptions,
   type InsertOptions,
+  insertOptionKeys,
 } from "./driver-options.js"
 
 type DistinctValues<S extends FieldShape, Path extends string> = Path extends unknown
@@ -197,10 +198,7 @@ export function createCollection<S extends FieldShape, Registry extends Record<s
           undefined,
           "insertOne",
         )
-      const driverOptions = validateDriverOptions(fields, options, "insertOne", [
-        "session",
-        "maxTimeMS",
-      ])
+      const driverOptions = validateDriverOptions(fields, options, "insertOne", insertOptionKeys)
       const session = driverOptions.session as import("mongodb").ClientSession | undefined
       assertAcknowledgedConcern(native.writeConcern, session, "insertOne")
       const { document, rootId } = prepareInsert(fields, input)
@@ -227,10 +225,7 @@ export function createCollection<S extends FieldShape, Registry extends Record<s
         )
       if (inputs.length === 0)
         inputError("inputs", "emptyBatch", "nonempty array", "empty array", undefined, "insertMany")
-      const driverOptions = validateDriverOptions(fields, options, "insertMany", [
-        "session",
-        "maxTimeMS",
-      ])
+      const driverOptions = validateDriverOptions(fields, options, "insertMany", insertOptionKeys)
       const session = driverOptions.session as import("mongodb").ClientSession | undefined
       assertAcknowledgedConcern(native.writeConcern, session, "insertMany")
       const documents = prepareInsertBatch(fields, inputs)

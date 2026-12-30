@@ -1,6 +1,6 @@
 import type { CollationOptions, ClientSession } from "mongodb"
 import type { FieldShape } from "../field-model.js"
-import { fieldEntries, resolveFieldPath, type ScalarFieldPath } from "./field-path.js"
+import { fieldEntries, resolveFieldPath, type IndexFieldPath } from "./field-path.js"
 import {
   actualKind,
   inputError,
@@ -9,7 +9,41 @@ import {
   readOptionValues,
 } from "./validation.js"
 
-export type Hint<S extends FieldShape> = string | Partial<Record<ScalarFieldPath<S>, 1 | -1>>
+export type HintDirection = 1 | -1 | "hashed" | "2d" | "2dsphere"
+export type Hint<S extends FieldShape> =
+  | string
+  | import("./constraints.js").AtLeastOne<Partial<Record<IndexFieldPath<S>, HintDirection>>>
+type RequiredHintKeys<A> = A extends object
+  ? { [K in keyof A]-?: {} extends Pick<A, K> ? never : K }[keyof A]
+  : never
+type HintAlternativeValid<S extends FieldShape, A> = A extends string
+  ? string extends A
+    ? true
+    : A extends ""
+      ? false
+      : true
+  : A extends object
+    ? [RequiredHintKeys<A>] extends [never]
+      ? false
+      : Exclude<keyof A, IndexFieldPath<S>> extends never
+        ? Exclude<A[keyof A], HintDirection | undefined> extends never
+          ? true
+          : false
+        : false
+    : false
+export type HintOptionConstraint<Option, S extends FieldShape> = false extends (
+  Option extends unknown
+    ? import("./constraints.js").ValuesAtKey<Option, "hint"> extends infer HintValue
+      ? HintValue extends undefined
+        ? true
+        : HintValue extends unknown
+          ? HintAlternativeValid<S, HintValue>
+          : never
+      : never
+    : never
+)
+  ? never
+  : unknown
 export type DriverOperationOptions<S extends FieldShape> = {
   readonly session?: ClientSession
   readonly maxTimeMS?: number
@@ -17,29 +51,10 @@ export type DriverOperationOptions<S extends FieldShape> = {
   readonly collation?: CollationOptions
 }
 export type InsertOptions = { readonly session?: ClientSession; readonly maxTimeMS?: number }
+export const insertOptionKeys = ["session", "maxTimeMS"] as const
 
-function snapshotDocument(
-  value: unknown,
-  path: string,
-  operation: string,
-): Record<string, unknown> {
-  if (!plainRecord(value))
-    return inputError(
-      path,
-      "invalidOption",
-      "plain object",
-      actualKind(value),
-      undefined,
-      operation,
-    )
-  const result: Record<string, unknown> = Object.create(null) as Record<string, unknown>
-  const entries = ownDataSnapshot(value, operation, path, "input")
-  for (const [key, item] of Object.entries(entries)) {
-    if (plainRecord(item)) result[key] = snapshotDocument(item, `${path}.${key}`, operation)
-    else if (Array.isArray(item)) result[key] = item.slice()
-    else result[key] = item
-  }
-  return result
+function isHintDirection(value: unknown): value is import("mongodb").IndexDirection {
+  return value === 1 || value === -1 || value === "hashed" || value === "2d" || value === "2dsphere"
 }
 
 export function validateDriverOptions(
@@ -53,22 +68,33 @@ export function validateDriverOptions(
     Object.hasOwn(values, "maxTimeMS") &&
     (typeof values.maxTimeMS !== "number" ||
       !Number.isInteger(values.maxTimeMS) ||
-      values.maxTimeMS < 0)
+      values.maxTimeMS < 0 ||
+      values.maxTimeMS > 2_147_483_647)
   )
     inputError(
       "maxTimeMS",
       "invalidOption",
-      "nonnegative integer",
+      "integer from 0 to 2147483647",
       actualKind(values.maxTimeMS),
       undefined,
       operation,
     )
   if (Object.hasOwn(values, "hint")) {
     const hint = values.hint
-    if (typeof hint === "string") values.hint = hint
-    else {
-      if (!plainRecord(hint))
+    if (typeof hint === "string") {
+      if (hint.length === 0)
         inputError(
+          "hint",
+          "invalidOption",
+          "nonempty index name",
+          "empty string",
+          undefined,
+          operation,
+        )
+      values.hint = hint
+    } else {
+      if (!plainRecord(hint))
+        return inputError(
           "hint",
           "invalidOption",
           "index name or key document",
@@ -76,8 +102,10 @@ export function validateDriverOptions(
           undefined,
           operation,
         )
-      const hintRecord = hint as Record<string, unknown>
-      const mapped: Record<string, 1 | -1> = Object.create(null) as Record<string, 1 | -1>
+      const hintRecord = hint
+      const mapped: Record<string, import("mongodb").IndexDirection> = Object.create(
+        null,
+      ) as Record<string, import("mongodb").IndexDirection>
       const keys = Reflect.ownKeys(hintRecord)
       if (keys.length === 0)
         inputError(
@@ -105,26 +133,32 @@ export function validateDriverOptions(
           "string",
           "invalidOption",
         )
-        if (
-          resolved.field.kind === "object" ||
-          resolved.field.kind === "array" ||
-          (direction !== 1 && direction !== -1)
-        )
-          inputError(
+        if (!isHintDirection(direction))
+          return inputError(
             `hint.${path}`,
             "invalidOption",
-            "scalar field path with direction 1 or -1",
+            "declared field path with a supported index direction",
             actualKind(direction),
             resolved.storedPath,
             operation,
           )
-        mapped[resolved.storedPath] = direction as 1 | -1
+        mapped[resolved.storedPath] = direction
       }
       values.hint = mapped
     }
   }
   if (Object.hasOwn(values, "collation")) {
-    const collation = snapshotDocument(values.collation, "collation", operation)
+    const rawCollation = values.collation
+    if (!plainRecord(rawCollation))
+      return inputError(
+        "collation",
+        "invalidOption",
+        "flat collation object",
+        actualKind(rawCollation),
+        undefined,
+        operation,
+      )
+    const collation = ownDataSnapshot(rawCollation, operation, "collation", "input")
     const accepted = new Set([
       "locale",
       "caseLevel",
@@ -137,6 +171,15 @@ export function validateDriverOptions(
       "backwards",
     ])
     for (const [key, value] of Object.entries(collation)) {
+      if (value !== null && typeof value === "object")
+        inputError(
+          `collation.${key}`,
+          "invalidOption",
+          "primitive collation value",
+          actualKind(value),
+          undefined,
+          operation,
+        )
       if (!accepted.has(key))
         inputError(
           `collation.${key}`,

@@ -1711,6 +1711,7 @@ export function createAggregate<S extends FieldShape, Registry extends Record<st
     "allowDiskUse",
   ])
   const { batchSize, ...commandOptions } = driverOptions
+  const aggregateBatchSize = batchSize as number | undefined
   const origin = {}
   const executable = (
     builder: AggregateStageBuilder<FieldShape>,
@@ -1719,7 +1720,11 @@ export function createAggregate<S extends FieldShape, Registry extends Record<st
     const consume = async function* (): AsyncIterableIterator<DocumentOf<FieldShape>> {
       const cursor = native.aggregate(state.stages as Document[], {
         ...commandOptions,
-        ...(batchSize === undefined ? {} : { cursor: { batchSize: batchSize as number } }),
+        ...(aggregateBatchSize === 0
+          ? { cursor: { batchSize: 0 } }
+          : aggregateBatchSize === undefined
+            ? {}
+            : { batchSize: aggregateBatchSize }),
         ...bsonReadOptions,
       })
       yield* validatedCursorRows(cursor, (raw) =>

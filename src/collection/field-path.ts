@@ -11,6 +11,12 @@ export type ScalarFieldPath<S extends FieldShape, Prefix extends string = ""> = 
       : `${Prefix}${K}`
 }[keyof S & string]
 
+export type IndexFieldPath<S extends FieldShape, Prefix extends string = ""> = {
+  [K in keyof S & string]: S[K] extends { readonly kind: "object"; readonly children?: infer C }
+    ? `${Prefix}${K}` | (C extends FieldShape ? IndexFieldPath<C, `${Prefix}${K}.`> : never)
+    : `${Prefix}${K}`
+}[keyof S & string]
+
 export type FieldAtPath<
   S extends FieldShape,
   Path extends string,

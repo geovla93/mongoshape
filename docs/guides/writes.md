@@ -96,7 +96,15 @@ await db.shopOrders.updateOne({ id: orderId }, { $addToSet: { tags: "priority" }
 
 Both array operators accept nullable elements when declared. Array element paths are unsupported. Partial updates preserve unnamed fields, skip insert defaults, and cannot change root IDs. A malformed field outside the update can still fail validation on a later read.
 
-`updateOne` and `updateMany` accept `maxTimeMS`, `hint` and `collation` with the optional session. Hints can use a literal index name or a key document in application names; MongoShape maps key paths to stored names. Invalid and unsupported options fail before the driver call. An empty filter on `updateMany` can change every document. A multi-document update can leave some changes applied when the driver reports an error. Inspect any attached partial result before deciding whether to retry. Even `$addToSet` only prevents adding another equal value.
+`updateOne` and `updateMany` accept `maxTimeMS`, `hint` and `collation` with the optional session. Hints can use a literal index name or a nonempty key document in declared field names, including arrays and embedded documents. MongoShape maps key paths to stored names. `maxTimeMS` is an integer from 0 to 2147483647. Invalid and unsupported options fail before the driver call. `updateOne` rejects an empty filter. An empty filter on `updateMany` can change every document. A multi-document update can leave some changes applied when the driver reports an error. Inspect any attached partial result before deciding whether to retry. Even `$addToSet` only prevents adding another equal value.
+
+```ts
+await db.shopOrders.updateOne(
+  { id: orderId, status: "open" },
+  { $set: { status: "paid" } },
+  { hint: { id: 1 }, maxTimeMS: 5000 },
+)
+```
 
 ## Update a nested field
 

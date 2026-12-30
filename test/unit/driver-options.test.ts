@@ -53,8 +53,9 @@ it("maps and snapshots options for each execution of lazy find and aggregate que
     hint: { customer_id: 1 },
     collation: { locale: "en" },
     maxTimeMS: 100,
-    cursor: { batchSize: 5 },
+    batchSize: 5,
   })
+  expect(aggregate.mock.calls[0]![1]).not.toHaveProperty("cursor")
   expect(find.mock.calls[1]![1]).toHaveProperty("session", session)
   expect(aggregate.mock.calls[1]![1]).toHaveProperty("session", session)
   expect(aggregate.mock.calls[2]![1]).toMatchObject({ cursor: { batchSize: 0 } })
@@ -85,6 +86,54 @@ it("rejects unsupported and invalid operation options before driver work", async
   })
   expect(find).not.toHaveBeenCalled()
   expect(updateOne).not.toHaveBeenCalled()
+})
+
+it("rejects malformed hints, numeric values and nested or cyclic collations", () => {
+  const bound = mongoshape(driverDb({ find: vi.fn() }), { schema: { orders } }).orders
+  const cyclic: Record<string, unknown> = { locale: "en" }
+  cyclic.extra = cyclic
+  for (const hint of [
+    "",
+    {},
+    { customerId: 0 },
+    { customerId: "bogus" },
+    { customerId: 1, missing: 1 },
+  ]) {
+    expect(() => bound.find({}, { hint } as never)).toThrow()
+  }
+  for (const batchSize of [-1, 1.5, Number.NaN, Number.POSITIVE_INFINITY]) {
+    expect(() => bound.find({}, { batchSize })).toThrow()
+  }
+  for (const maxTimeMS of [-1, 1.5, Number.NaN, Infinity, 2_147_483_648]) {
+    expect(() => bound.find({}, { maxTimeMS })).toThrow()
+  }
+  expect(() => bound.find({}, { maxTimeMS: 2_147_483_647 })).not.toThrow()
+  expect(() =>
+    bound.find({}, { collation: { locale: "en", extra: { nested: true } } } as never),
+  ).toThrow()
+  expect(() => bound.find({}, { collation: cyclic } as never)).toThrow()
+})
+
+it("requires a sort when find options enable disk use", async () => {
+  const bound = mongoshape(driverDb({ find: vi.fn() }), { schema: { orders } }).orders
+  // @ts-expect-error allowDiskUse requires a sort.
+  expect(() => bound.find({}, { allowDiskUse: true })).toThrow(
+    expect.objectContaining({ path: "allowDiskUse", reason: "invalidOption" }),
+  )
+  // @ts-expect-error allowDiskUse requires a sort.
+  expect(() => bound.find({}, { allowDiskUse: false })).toThrow(
+    expect.objectContaining({ path: "allowDiskUse", reason: "invalidOption" }),
+  )
+  // @ts-expect-error allowDiskUse requires a sort.
+  await expect(bound.findOne({}, { allowDiskUse: true })).rejects.toMatchObject({
+    path: "allowDiskUse",
+    reason: "invalidOption",
+  })
+  // @ts-expect-error allowDiskUse requires a sort.
+  await expect(bound.findOne({}, { allowDiskUse: false })).rejects.toMatchObject({
+    path: "allowDiskUse",
+    reason: "invalidOption",
+  })
 })
 
 it("snapshots option object properties once when creating a lazy query", () => {

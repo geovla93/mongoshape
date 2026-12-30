@@ -1,10 +1,10 @@
 import type { ClientSession } from "mongodb"
 import type { FieldShape } from "../field-model.js"
-import type { KeysOfUnion, ValuesAtKey } from "./constraints.js"
+import type { AtLeastOne, CompareDigits, KeysOfUnion, ValuesAtKey } from "./constraints.js"
 import { fieldEntries, resolveFieldPath, type ScalarFieldPath } from "./field-path.js"
 import { mapFilter, type Filter } from "./filter.js"
 import { mapProjection, type Projection, type ProjectionOptionConstraint } from "./projection.js"
-import { validateDriverOptions, type Hint } from "./driver-options.js"
+import { validateDriverOptions, type Hint, type HintOptionConstraint } from "./driver-options.js"
 import { actualKind, inputError, plainRecord, ownKeys } from "./validation.js"
 
 type OperationOptions<S extends FieldShape, P extends Projection<S> = Projection<S>> = {
@@ -35,17 +35,25 @@ type AtMostThirtyTwoSortKeys<Keys, Count extends unknown[] = []> = [Keys] extend
       : AtMostThirtyTwoSortKeys<Exclude<Keys, LastOfUnion<Keys>>, [...Count, unknown]>
 export type SortWidthValid<A> = AtMostThirtyTwoSortKeys<SortKeys<A>>
 
-export type FindOneOptions<S extends FieldShape, P extends Projection<S> = Projection<S>> = {
+type FindOneBase<S extends FieldShape, P extends Projection<S>> = {
   readonly session?: ClientSession
   readonly maxTimeMS?: number
   readonly hint?: Hint<S>
   readonly collation?: import("mongodb").CollationOptions
-  readonly allowDiskUse?: boolean
   readonly sort?: Sort<S>
 } & (
   | { readonly projection?: never; readonly includeUndeclared?: boolean }
   | { readonly projection?: P; readonly includeUndeclared?: false }
 )
+
+export type FindOneOptions<
+  S extends FieldShape,
+  P extends Projection<S> = Projection<S>,
+> = FindOneBase<S, P> &
+  (
+    | { readonly allowDiskUse?: undefined }
+    | { readonly allowDiskUse: boolean; readonly sort: AtLeastOne<Sort<S>> }
+  )
 
 export type FindOptions<
   S extends FieldShape,
@@ -54,7 +62,6 @@ export type FindOptions<
   readonly skip?: number
   readonly limit?: number
   readonly batchSize?: number
-  readonly allowDiskUse?: boolean
 }
 type SortOptionConstraint<Option, S extends FieldShape> = false extends (
   Option extends unknown ? SortValueValid<ValuesAtKey<Option, "sort">, S> : never
@@ -96,10 +103,25 @@ type PageSizeLiteralValid<Value, Minimum extends 0 | 1> = [Exclude<Value, undefi
           : true
         : false
       : false
+type MaxTimeLiteralValid<Value> = [Exclude<Value, undefined>] extends [never]
+  ? true
+  : number extends Exclude<Value, undefined>
+    ? true
+    : Exclude<Value, undefined> extends number
+      ? `${Exclude<Value, undefined>}` extends `${bigint}`
+        ? `${Exclude<Value, undefined>}` extends `-${string}`
+          ? false
+          : CompareDigits<`${Exclude<Value, undefined>}`, "2147483647"> extends "greater"
+            ? false
+            : true
+        : false
+      : false
 type PageSizeOptionConstraint<Option> = false extends (
   Option extends unknown
-    ? PageSizeLiteralValid<ValuesAtKey<Option, "skip">, 0> extends true
-      ? PageSizeLiteralValid<ValuesAtKey<Option, "limit">, 1>
+    ? MaxTimeLiteralValid<ValuesAtKey<Option, "maxTimeMS">> extends true
+      ? PageSizeLiteralValid<ValuesAtKey<Option, "skip">, 0> extends true
+        ? PageSizeLiteralValid<ValuesAtKey<Option, "limit">, 1>
+        : false
       : false
     : never
 )
@@ -118,6 +140,7 @@ export type ExactOptions<
           Allowed &
           Record<Exclude<KeysOfUnion<Option>, keyof Allowed>, never> &
           ProjectionOptionConstraint<Option, S> &
+          HintOptionConstraint<Option, S> &
           SortOptionConstraint<Option, S> &
           PageSizeOptionConstraint<Option>,
       ]
@@ -136,7 +159,7 @@ export function validateReadOptions(
     skip?: number
     limit?: number
     maxTimeMS?: number
-    hint?: string | Record<string, 1 | -1>
+    hint?: string | Record<string, import("mongodb").IndexDirection>
     collation?: import("mongodb").CollationOptions
     batchSize?: number
     allowDiskUse?: boolean
@@ -190,6 +213,15 @@ export function validateReadOptions(
     ? mapProjection(fields, values.projection, operation)
     : undefined
   const sort = Object.hasOwn(values, "sort") ? mapSort(fields, values.sort, operation) : undefined
+  if (Object.hasOwn(values, "allowDiskUse") && sort === undefined)
+    inputError(
+      "allowDiskUse",
+      "invalidOption",
+      "sort when allowDiskUse is supplied",
+      "missing sort",
+      undefined,
+      operation,
+    )
   const skip = Object.hasOwn(values, "skip")
     ? validatePageSize(values.skip, "skip", operation, 0)
     : undefined
@@ -206,7 +238,7 @@ export function validateReadOptions(
       ...(driver.maxTimeMS === undefined ? {} : { maxTimeMS: driver.maxTimeMS as number }),
       ...(driver.hint === undefined
         ? {}
-        : { hint: driver.hint as string | Record<string, 1 | -1> }),
+        : { hint: driver.hint as string | Record<string, import("mongodb").IndexDirection> }),
       ...(driver.collation === undefined
         ? {}
         : { collation: driver.collation as import("mongodb").CollationOptions }),
@@ -320,7 +352,6 @@ export function prepareFilteredRead(
   options: import("./driver-options.js").DriverOperationOptions<FieldShape> | undefined,
   operation: "countDocuments" | "distinct",
 ): {
-  session: ClientSession | undefined
   mappedFilter: Record<string, unknown>
   driverOptions: Record<string, unknown>
 } {
@@ -333,7 +364,6 @@ export function prepareFilteredRead(
     "collation",
     ...(operation === "countDocuments" ? ["allowDiskUse"] : []),
   ])
-  const session = driverOptions.session as ClientSession | undefined
   const mappedFilter = mapFilter(fields, filter, operation, false)
-  return { session, mappedFilter, driverOptions }
+  return { mappedFilter, driverOptions }
 }

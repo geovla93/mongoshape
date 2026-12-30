@@ -20,10 +20,10 @@ const db = bindShop(nativeDb)
 
 ## Group paid orders
 
-Call `aggregate()` to start a pipeline. Options belong on the parent call: use `session`, `maxTimeMS`, `hint`, `collation`, `batchSize` or `allowDiskUse` there. Aggregate batch size is passed in the cursor options, including zero, which asks MongoDB to return an initially empty batch. A key document hint uses source collection field names and is mapped before the command; a literal index name passes through unchanged. Options are captured when the lazy query is created and reused for each execution. Pipeline branches do not get independent command options. Filters and group references use application names. MongoShape maps them to stored names before the driver call. The group replaces the order shape with its `_id` key and accumulator fields, so the next filter can use `total` but cannot use `status` or `amount`.
+Call `aggregate()` to start a pipeline. Put `session`, `maxTimeMS`, `hint`, `collation`, `batchSize` or `allowDiskUse` on the parent call. `maxTimeMS` is an integer from 0 to 2147483647. Positive batch sizes are forwarded on the aggregate command and subsequent `getMore` commands. Zero is passed through cursor options to ask MongoDB for an initially empty batch. A key document hint uses source collection field names and is mapped before the command, even when later stages change the row shape. A literal index name passes through unchanged. Options are captured when the lazy query is created and reused for each execution. Pipeline branches do not get independent command options. Filters and group references use application names. MongoShape maps them to stored names before the driver call. The group replaces the order shape with its `_id` key and accumulator fields, so the next filter can use `total` but cannot use `status` or `amount`.
 
 ```ts
-const totals = db.shopOrders.aggregate()
+const totals = db.shopOrders.aggregate({ batchSize: 100, maxTimeMS: 5000 })
   .match({ status: "paid" })
   .group({ _id: "$customerId", total: { $sum: "$amount" } })
 

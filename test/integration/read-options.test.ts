@@ -143,20 +143,24 @@ it("rejects malformed sorts and page sizes before driver work", async () => {
     { limit: 0 },
     { limit: -1 },
     { limit: 1.5 },
-    { batchSize: 1 },
   ]) {
     // @ts-expect-error invalid sort or paging options
     expect(() => bound.find({}, options)).toThrow(api.MongoShapeValidationError)
     // @ts-expect-error invalid sort or paging options
     await expect(bound.findOne({}, options)).rejects.toBeInstanceOf(api.MongoShapeValidationError)
   }
+  await expect(bound.find({}, { batchSize: 1 }).toArray()).resolves.toBeDefined()
+  // @ts-expect-error batchSize is available only on find.
+  await expect(bound.findOne({}, { batchSize: 1 })).rejects.toBeInstanceOf(
+    api.MongoShapeValidationError,
+  )
   // @ts-expect-error invalid sort or paging options
   await expect(bound.findOne({}, { skip: 1 })).rejects.toBeInstanceOf(api.MongoShapeValidationError)
   // @ts-expect-error invalid sort or paging options
   await expect(bound.findOne({}, { limit: 1 })).rejects.toBeInstanceOf(
     api.MongoShapeValidationError,
   )
-  expect(find).not.toHaveBeenCalled()
+  expect(find).toHaveBeenCalledTimes(1)
   expect(findOne).not.toHaveBeenCalled()
 })
 
